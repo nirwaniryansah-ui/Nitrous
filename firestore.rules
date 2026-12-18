@@ -1,0 +1,943 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isOwner(userId) {
+      return isVerified() && request.auth.uid == userId;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerified() && request.auth.token.email == 'nirwaniryansah@gmail.com';
+    }
+
+    function hasUserProfile() {
+      return isVerified() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function getUserData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function userRole() {
+      return hasUserProfile() ? getUserData().role : 'None';
+    }
+
+    function isActiveUser() {
+      return isVerified() && (
+        isBootstrappedAdmin() ||
+        (hasUserProfile() && getUserData().status == 'Active')
+      );
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        isBootstrappedAdmin() ||
+        (hasUserProfile() && getUserData().role == 'Administrator' && getUserData().status == 'Active')
+      );
+    }
+
+    function isManagerOrSupervisorOrAdmin() {
+      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+    }
+
+    function canInspect() {
+      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor', 'Quality Inspector']);
+    }
+
+    function canEvaluateQuality() {
+      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+    }
+
+    function canManageNcrCapa() {
+      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor', 'Quality Inspector']);
+    }
+
+    function canApproveCapaOrCloseNcr() {
+      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+    }
+
+    function canManageDocuments() {
+      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+    }
+
+    function canAudit() {
+      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Auditor']);
+    }
+
+    function isValidOrg(data) {
+      return data.organizationId is string && data.organizationId == 'PT_TTRI_QMGP';
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['BAJA LEBAR', 'BAJA BALOK', 'BAJA BULAT'];
+    }
+
+    function isValidRole(role) {
+      return role in ['Administrator', 'QM-GP Manager', 'Quality Supervisor', 'Quality Inspector', 'Quality Analyst', 'Auditor'];
+    }
+
+    // --- Collection Rules (Validation Helpers Scoped Per Match Block) ---
+
+    // 1. Users & Isolated Private PII
+    match /users/{userId} {
+      function isValidUserPublic(data) {
+        return data.keys().hasAll(['uid', 'displayName', 'role', 'division', 'status', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly(['uid', 'displayName', 'role', 'division', 'status', 'createdAt', 'updatedAt'])
+          && isValidId(data.uid)
+          && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+          && isValidRole(data.role)
+          && data.division is string && data.division == 'QM-GP'
+          && data.status in ['Active', 'Suspended']
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(userId) && (isOwner(userId) || isActiveUser());
+      allow list: if isActiveUser() && existing().division == 'QM-GP';
+      allow create: if isValidId(userId)
+        && isVerified()
+        && isValidUserPublic(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrappedAdmin() && incoming().uid == request.auth.uid) ||
+          (isOwner(userId) && incoming().role == 'Quality Inspector' && incoming().status == 'Active') ||
+          isAdmin()
+        );
+      allow update: if isValidId(userId)
+        && isValidUserPublic(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isOwner(userId)
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(userId) && isAdmin() && userId != request.auth.uid;
+
+      match /private/{docId} {
+        function isValidUserPrivate(data) {
+          return data.keys().hasAll(['uid', 'email', 'updatedAt'])
+            && data.keys().hasOnly(['uid', 'email', 'employeeCode', 'phone', 'updatedAt'])
+            && isValidId(data.uid)
+            && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+            && (!('employeeCode' in data) || (data.employeeCode is string && data.employeeCode.size() <= 40))
+            && (!('phone' in data) || (data.phone is string && data.phone.size() <= 40))
+            && data.updatedAt is timestamp;
+        }
+
+        allow get: if isValidId(userId) && isValidId(docId) && (isOwner(userId) || isAdmin());
+        allow list: if isOwner(userId) || isAdmin();
+        allow create: if isValidId(userId) && docId == 'info'
+          && (isOwner(userId) || isAdmin())
+          && isValidUserPrivate(incoming())
+          && incoming().uid == userId
+          && incoming().updatedAt == request.time;
+        allow update: if isValidId(userId) && docId == 'info'
+          && (isOwner(userId) || isAdmin())
+          && isValidUserPrivate(incoming())
+          && incoming().uid == existing().uid
+          && incoming().updatedAt == request.time;
+        allow delete: if isValidId(userId) && isAdmin();
+      }
+    }
+
+    // 2. Products Master Data
+    match /products/{productId} {
+      function isValidProduct(data) {
+        return data.keys().hasAll(['organizationId', 'code', 'name', 'category', 'specRevision', 'isActive', 'createdBy', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly([
+            'organizationId', 'code', 'name', 'category', 'specRevision',
+            'customerName', 'steelGrade', 'standardReference',
+            'customerDetail', 'specificationDetail', 'toleranceDetail',
+            'standardLengthMm', 'standardWidthMm', 'standardThicknessMm', 'standardDiameterMm',
+            'toleranceMinMm', 'toleranceMaxMm', 'standardWeightKg', 'weightTolerancePct',
+            'isActive', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.code is string && data.code.size() >= 2 && data.code.size() <= 40
+          && data.name is string && data.name.size() >= 2 && data.name.size() <= 150
+          && isValidCategory(data.category)
+          && data.specRevision is string && data.specRevision.size() >= 1 && data.specRevision.size() <= 40
+          && (!('customerName' in data) || (data.customerName is string && data.customerName.size() <= 150))
+          && (!('steelGrade' in data) || (data.steelGrade is string && data.steelGrade.size() <= 60))
+          && (!('standardReference' in data) || (data.standardReference is string && data.standardReference.size() <= 80))
+          && (!('customerDetail' in data) || data.customerDetail is map)
+          && (!('specificationDetail' in data) || data.specificationDetail is map)
+          && (!('toleranceDetail' in data) || data.toleranceDetail is map)
+          && (!('standardLengthMm' in data) || data.standardLengthMm is number)
+          && (!('standardWidthMm' in data) || data.standardWidthMm is number)
+          && (!('standardThicknessMm' in data) || data.standardThicknessMm is number)
+          && (!('standardDiameterMm' in data) || data.standardDiameterMm is number)
+          && (!('toleranceMinMm' in data) || data.toleranceMinMm is number)
+          && (!('toleranceMaxMm' in data) || data.toleranceMaxMm is number)
+          && (!('standardWeightKg' in data) || data.standardWeightKg is number)
+          && (!('weightTolerancePct' in data) || data.weightTolerancePct is number)
+          && data.isActive is bool
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(productId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(productId)
+        && isManagerOrSupervisorOrAdmin()
+        && isValidProduct(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(productId)
+        && isManagerOrSupervisorOrAdmin()
+        && isValidProduct(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(productId) && isAdmin();
+    }
+
+    // 3. Production Lots
+    match /production_lots/{lotId} {
+      function isValidProductionLot(data) {
+        return data.keys().hasAll(['organizationId', 'lotNumber', 'productionNumber', 'heatNumber', 'productName', 'category', 'quantity', 'createdBy', 'createdAt', 'updatedAt'])
+          && data.keys().hasOnly([
+            'organizationId', 'lotNumber', 'productionNumber', 'heatNumber', 'productId',
+            'productName', 'category', 'quantity', 'unit', 'location', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.lotNumber is string && data.lotNumber.size() >= 1 && data.lotNumber.size() <= 60
+          && data.productionNumber is string && data.productionNumber.size() >= 1 && data.productionNumber.size() <= 60
+          && data.heatNumber is string && data.heatNumber.size() >= 1 && data.heatNumber.size() <= 60
+          && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
+          && isValidCategory(data.category)
+          && data.quantity is number && data.quantity >= 0
+          && (!('productId' in data) || isValidId(data.productId))
+          && (!('unit' in data) || (data.unit is string && data.unit.size() <= 20))
+          && (!('location' in data) || (data.location is string && data.location.size() <= 120))
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(lotId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(lotId)
+        && canInspect()
+        && isValidProductionLot(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(lotId)
+        && canInspect()
+        && isValidProductionLot(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(lotId) && isAdmin();
+    }
+
+    // 4. Production Quality Inspection Records
+    match /inspection_records/{inspectionId} {
+      function isValidInspection(data) {
+        return data.keys().hasAll([
+            'organizationId', 'inspectionNumber', 'inspectionDate', 'category', 'productName',
+            'productionNumber', 'lotNumber', 'heatNumber', 'quantity', 'inspectorId',
+            'inspectorName', 'location', 'evaluationStatus', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'inspectionNumber', 'inspectionDate', 'category', 'groupUnit', 'picData', 'productId',
+            'productName', 'productionNumber', 'lotNumber', 'heatNumber', 'quantity', 'unit',
+            'inspectorId', 'inspectorName', 'location', 'productionReference', 'specRevision',
+            'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection', 'dimensionalPoints',
+            'weightInspection', 'additionalTesting', 'physicalCondition', 'photoIds',
+            'evaluationStatus', 'evaluationNotes', 'evaluatedBy', 'evaluatedByName',
+            'evaluatedAt', 'syncOrigin', 'clientLocalId', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.inspectionNumber is string && data.inspectionNumber.size() >= 3 && data.inspectionNumber.size() <= 60
+          && data.inspectionDate is string && data.inspectionDate.size() >= 4 && data.inspectionDate.size() <= 40
+          && isValidCategory(data.category)
+          && (!('groupUnit' in data) || data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C'])
+          && (!('picData' in data) || data.picData is map)
+          && (!('productId' in data) || (data.productId is string && data.productId.size() <= 128))
+          && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
+          && data.productionNumber is string && data.productionNumber.size() >= 1 && data.productionNumber.size() <= 60
+          && data.lotNumber is string && data.lotNumber.size() >= 1 && data.lotNumber.size() <= 60
+          && data.heatNumber is string && data.heatNumber.size() >= 1 && data.heatNumber.size() <= 60
+          && data.quantity is number && data.quantity >= 0
+          && (!('unit' in data) || (data.unit is string && data.unit.size() <= 20))
+          && isValidId(data.inspectorId)
+          && data.inspectorName is string && data.inspectorName.size() >= 1 && data.inspectorName.size() <= 120
+          && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+          && (!('productionReference' in data) || (data.productionReference is string && data.productionReference.size() <= 120))
+          && (!('specRevision' in data) || (data.specRevision is string && data.specRevision.size() <= 40))
+          && (!('dailyInspection' in data) || data.dailyInspection is map)
+          && (!('defectSummary' in data) || data.defectSummary is map)
+          && (!('targetEvaluation' in data) || data.targetEvaluation is map)
+          && (!('visualInspection' in data) || data.visualInspection is map)
+          && (!('dimensionalPoints' in data) || (data.dimensionalPoints is list && data.dimensionalPoints.size() <= 30 && (data.dimensionalPoints.size() == 0 || data.dimensionalPoints[0] is map)))
+          && (!('weightInspection' in data) || data.weightInspection is map)
+          && (!('additionalTesting' in data) || data.additionalTesting is map)
+          && (!('physicalCondition' in data) || data.physicalCondition is map)
+          && (!('photoIds' in data) || (data.photoIds is list && data.photoIds.size() <= 25 && (data.photoIds.size() == 0 || data.photoIds[0] is string)))
+          && data.evaluationStatus in ['OK', 'NG', 'HOLD', 'PENDING']
+          && (!('evaluationNotes' in data) || (data.evaluationNotes is string && data.evaluationNotes.size() <= 1500))
+          && (!('evaluatedBy' in data) || (data.evaluatedBy is string && data.evaluatedBy.size() <= 128))
+          && (!('evaluatedByName' in data) || (data.evaluatedByName is string && data.evaluatedByName.size() <= 120))
+          && (!('evaluatedAt' in data) || (data.evaluatedAt is string && data.evaluatedAt.size() <= 40))
+          && (!('syncOrigin' in data) || (data.syncOrigin is string && data.syncOrigin.size() <= 40))
+          && (!('clientLocalId' in data) || (data.clientLocalId is string && data.clientLocalId.size() <= 128))
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(inspectionId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(inspectionId)
+        && canInspect()
+        && isValidInspection(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          incoming().evaluationStatus in ['PENDING', 'HOLD'] ||
+          canEvaluateQuality()
+        );
+      allow update: if isValidId(inspectionId)
+        && isValidInspection(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            canEvaluateQuality()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'evaluationStatus', 'evaluationNotes', 'evaluatedBy', 'evaluatedByName', 'evaluatedAt',
+              'groupUnit', 'picData', 'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection',
+              'dimensionalPoints', 'weightInspection', 'additionalTesting', 'physicalCondition', 'photoIds', 'updatedAt'
+            ])
+          ) ||
+          (
+            canInspect()
+            && existing().evaluationStatus in ['PENDING', 'HOLD']
+            && incoming().evaluationStatus in ['PENDING', 'HOLD']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'groupUnit', 'picData', 'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection',
+              'dimensionalPoints', 'weightInspection', 'additionalTesting', 'physicalCondition',
+              'photoIds', 'evaluationStatus', 'evaluationNotes', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(inspectionId) && isAdmin();
+    }
+
+    // 5. Operational Conditions
+    match /operational_conditions/{conditionId} {
+      function isValidOperationalCondition(data) {
+        return data.keys().hasAll([
+            'organizationId', 'conditionNumber', 'recordedAt', 'location', 'weather',
+            'deliveryCongestion', 'inspectionAreaAvailability', 'operationalImpact',
+            'delayMinutes', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'conditionNumber', 'recordedAt', 'location', 'weather',
+            'deliveryCongestion', 'inspectionAreaAvailability', 'operationalImpact',
+            'delayMinutes', 'remarks', 'photoIds', 'clientLocalId', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.conditionNumber is string && data.conditionNumber.size() >= 3 && data.conditionNumber.size() <= 60
+          && data.recordedAt is string && data.recordedAt.size() >= 4 && data.recordedAt.size() <= 40
+          && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+          && data.weather in ['Cerah', 'Mendung', 'Hujan']
+          && data.deliveryCongestion in ['Normal', 'Padat', 'Sangat Padat']
+          && data.inspectionAreaAvailability in ['Cukup', 'Terbatas', 'Tidak Tersedia']
+          && data.operationalImpact in ['Inspection delayed', 'Inspection postponed', 'Inspection interrupted', 'No impact']
+          && data.delayMinutes is number && data.delayMinutes >= 0 && data.delayMinutes <= 10000
+          && (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 1000))
+          && (!('photoIds' in data) || (data.photoIds is list && data.photoIds.size() <= 10 && (data.photoIds.size() == 0 || data.photoIds[0] is string)))
+          && (!('clientLocalId' in data) || (data.clientLocalId is string && data.clientLocalId.size() <= 128))
+          && isValidId(data.recordedBy)
+          && data.recordedByName is string && data.recordedByName.size() >= 1 && data.recordedByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(conditionId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(conditionId)
+        && canInspect()
+        && isValidOperationalCondition(incoming())
+        && incoming().recordedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(conditionId)
+        && isValidOperationalCondition(incoming())
+        && incoming().recordedBy == existing().recordedBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            (isOwner(existing().recordedBy) || canEvaluateQuality())
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'weather', 'deliveryCongestion', 'inspectionAreaAvailability',
+              'operationalImpact', 'delayMinutes', 'remarks', 'photoIds', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(conditionId) && isAdmin();
+    }
+
+    // 6. Inspection Photos
+    match /inspection_photos/{photoId} {
+      function isValidInspectionPhoto(data) {
+        return data.keys().hasAll(['organizationId', 'entityType', 'entityId', 'fileName', 'storageUrl', 'uploadedBy', 'uploadedByName', 'uploadedAt', 'createdAt'])
+          && data.keys().hasOnly(['organizationId', 'entityType', 'entityId', 'fileName', 'storageUrl', 'storagePath', 'caption', 'uploadedBy', 'uploadedByName', 'uploadedAt', 'createdAt'])
+          && isValidOrg(data)
+          && data.entityType in ['INSPECTION', 'OPERATIONAL', 'NCR', 'AUDIT']
+          && isValidId(data.entityId)
+          && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+          && data.storageUrl is string && data.storageUrl.size() >= 5 && data.storageUrl.size() <= 180000
+          && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300))
+          && (!('caption' in data) || (data.caption is string && data.caption.size() <= 300))
+          && isValidId(data.uploadedBy)
+          && data.uploadedByName is string && data.uploadedByName.size() >= 1 && data.uploadedByName.size() <= 120
+          && data.uploadedAt is string && data.uploadedAt.size() <= 40
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(photoId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(photoId)
+        && (canInspect() || canAudit())
+        && isValidInspectionPhoto(incoming())
+        && incoming().uploadedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(photoId) && (isAdmin() || isOwner(existing().uploadedBy));
+    }
+
+    // 7. NCR Records
+    match /ncr_records/{ncrId} {
+      function isValidNcr(data) {
+        return data.keys().hasAll([
+            'organizationId', 'ncrNumber', 'inspectionId', 'productName', 'category',
+            'description', 'severity', 'responsiblePerson', 'targetDate', 'status',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'ncrNumber', 'reportType', 'violationCategory', 'employeeIdCard', 'groupUnit',
+            'inspectionId', 'inspectionNumber', 'productName',
+            'category', 'lotNumber', 'description', 'severity', 'rootCause', 'responsiblePerson',
+            'targetDate', 'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.ncrNumber is string && data.ncrNumber.size() >= 3 && data.ncrNumber.size() <= 60
+          && (!('reportType' in data) || data.reportType in ['Prestasi', 'Pelanggaran'])
+          && (!('violationCategory' in data) || (data.violationCategory is string && data.violationCategory.size() <= 150))
+          && (!('employeeIdCard' in data) || (data.employeeIdCard is string && data.employeeIdCard.size() <= 60))
+          && (!('groupUnit' in data) || (data.groupUnit is string && data.groupUnit.size() <= 30))
+          && data.inspectionId is string && data.inspectionId.size() >= 1 && data.inspectionId.size() <= 128
+          && (!('inspectionNumber' in data) || (data.inspectionNumber is string && data.inspectionNumber.size() <= 60))
+          && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
+          && isValidCategory(data.category)
+          && (!('lotNumber' in data) || (data.lotNumber is string && data.lotNumber.size() <= 60))
+          && data.description is string && data.description.size() >= 3 && data.description.size() <= 2000
+          && data.severity in ['Minor', 'Major', 'Critical']
+          && (!('rootCause' in data) || (data.rootCause is string && data.rootCause.size() <= 2000))
+          && data.responsiblePerson is string && data.responsiblePerson.size() >= 1 && data.responsiblePerson.size() <= 120
+          && data.targetDate is string && data.targetDate.size() >= 4 && data.targetDate.size() <= 40
+          && data.status in ['Open', 'In Review', 'CAPA Required', 'Verified', 'Closed']
+          && (!('verificationNotes' in data) || (data.verificationNotes is string && data.verificationNotes.size() <= 1000))
+          && (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 128))
+          && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+          && (!('photoIds' in data) || (data.photoIds is list && data.photoIds.size() <= 15 && (data.photoIds.size() == 0 || data.photoIds[0] is string)))
+          && isValidId(data.createdBy)
+          && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(ncrId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(ncrId)
+        && canManageNcrCapa()
+        && isValidNcr(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status in ['Open', 'In Review', 'CAPA Required'];
+      allow update: if isValidId(ncrId)
+        && isValidNcr(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'Closed' && (
+              (
+                canApproveCapaOrCloseNcr()
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'violationCategory', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate',
+                  'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds', 'updatedAt'
+                ])
+              ) ||
+              (
+                canManageNcrCapa()
+                && incoming().status in ['Open', 'In Review', 'CAPA Required']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'violationCategory', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate', 'photoIds', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(ncrId) && isAdmin();
+    }
+
+    // 8. CAPA Records
+    match /capa_records/{capaId} {
+      function isValidCapa(data) {
+        return data.keys().hasAll([
+            'organizationId', 'capaNumber', 'ncrId', 'ncrNumber', 'correctiveAction',
+            'preventiveAction', 'picName', 'deadline', 'status', 'createdBy', 'createdByName',
+            'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'capaNumber', 'ncrId', 'ncrNumber', 'violationCategory', 'rootCauseAnalysis',
+            'fiveWhy', 'fishbone', 'correctiveAction', 'preventiveAction', 'picName',
+            'deadline', 'effectivenessResult', 'status', 'approvedBy', 'approvedByName',
+            'approvedAt', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.capaNumber is string && data.capaNumber.size() >= 3 && data.capaNumber.size() <= 60
+          && isValidId(data.ncrId)
+          && data.ncrNumber is string && data.ncrNumber.size() >= 3 && data.ncrNumber.size() <= 60
+          && (!('violationCategory' in data) || (data.violationCategory is string && data.violationCategory.size() <= 150))
+          && (!('rootCauseAnalysis' in data) || (data.rootCauseAnalysis is string && data.rootCauseAnalysis.size() <= 3000))
+          && (!('fiveWhy' in data) || data.fiveWhy is map)
+          && (!('fishbone' in data) || data.fishbone is map)
+          && data.correctiveAction is string && data.correctiveAction.size() >= 3 && data.correctiveAction.size() <= 2000
+          && data.preventiveAction is string && data.preventiveAction.size() >= 3 && data.preventiveAction.size() <= 2000
+          && data.picName is string && data.picName.size() >= 1 && data.picName.size() <= 120
+          && data.deadline is string && data.deadline.size() >= 4 && data.deadline.size() <= 40
+          && (!('effectivenessResult' in data) || (data.effectivenessResult is string && data.effectivenessResult.size() <= 2000))
+          && data.status in ['Open', 'In Progress', 'Verification', 'Closed']
+          && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
+          && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
+          && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40))
+          && isValidId(data.createdBy)
+          && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(capaId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(capaId)
+        && canManageNcrCapa()
+        && isValidCapa(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && incoming().status in ['Open', 'In Progress'];
+      allow update: if isValidId(capaId)
+        && isValidCapa(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'Closed' && (
+              (
+                canApproveCapaOrCloseNcr()
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'violationCategory', 'rootCauseAnalysis', 'fiveWhy', 'fishbone', 'correctiveAction', 'preventiveAction',
+                  'picName', 'deadline', 'effectivenessResult', 'status', 'approvedBy',
+                  'approvedByName', 'approvedAt', 'updatedAt'
+                ])
+              ) ||
+              (
+                canManageNcrCapa()
+                && incoming().status in ['Open', 'In Progress', 'Verification']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'violationCategory', 'rootCauseAnalysis', 'fiveWhy', 'fishbone', 'correctiveAction',
+                  'preventiveAction', 'picName', 'deadline', 'effectivenessResult', 'status', 'updatedAt'
+                ])
+              )
+            )
+          )
+        );
+      allow delete: if isValidId(capaId) && isAdmin();
+    }
+
+    // 9. Audit Records
+    match /audit_records/{auditId} {
+      function isValidAudit(data) {
+        return data.keys().hasAll([
+            'organizationId', 'auditNumber', 'title', 'auditType', 'scheduledDate',
+            'auditorId', 'auditorName', 'department', 'status', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'auditNumber', 'title', 'auditType', 'scheduledDate',
+            'auditorId', 'auditorName', 'department', 'checklistItems', 'findings',
+            'correctiveTracking', 'status', 'closedBy', 'closedAt', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.auditNumber is string && data.auditNumber.size() >= 3 && data.auditNumber.size() <= 60
+          && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+          && data.auditType is string && data.auditType.size() >= 2 && data.auditType.size() <= 80
+          && data.scheduledDate is string && data.scheduledDate.size() >= 4 && data.scheduledDate.size() <= 40
+          && isValidId(data.auditorId)
+          && data.auditorName is string && data.auditorName.size() >= 1 && data.auditorName.size() <= 120
+          && data.department is string && data.department.size() >= 1 && data.department.size() <= 120
+          && (!('checklistItems' in data) || (data.checklistItems is list && data.checklistItems.size() <= 50 && (data.checklistItems.size() == 0 || data.checklistItems[0] is map)))
+          && (!('findings' in data) || (data.findings is string && data.findings.size() <= 3000))
+          && (!('correctiveTracking' in data) || (data.correctiveTracking is string && data.correctiveTracking.size() <= 2000))
+          && data.status in ['Planned', 'In Progress', 'Findings Open', 'Closed']
+          && (!('closedBy' in data) || (data.closedBy is string && data.closedBy.size() <= 128))
+          && (!('closedAt' in data) || (data.closedAt is string && data.closedAt.size() <= 40))
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(auditId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(auditId)
+        && canAudit()
+        && isValidAudit(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(auditId)
+        && isValidAudit(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().status != 'Closed'
+            && canAudit()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'auditType', 'scheduledDate', 'auditorId', 'auditorName', 'department',
+              'checklistItems', 'findings', 'correctiveTracking', 'status', 'closedBy', 'closedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(auditId) && isAdmin();
+    }
+
+    // 10. Quality Documents (Controlled Repository)
+    match /documents/{docId} {
+      function isValidDocument(data) {
+        return data.keys().hasAll([
+            'organizationId', 'documentNumber', 'title', 'category', 'revisionNumber',
+            'effectiveDate', 'ownerId', 'ownerName', 'approvalStatus', 'contentSummary',
+            'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'documentNumber', 'title', 'category', 'revisionNumber',
+            'effectiveDate', 'ownerId', 'ownerName', 'approvalStatus', 'contentSummary',
+            'fullTextContent', 'fileUrl', 'fileName', 'revisionNotes', 'revisionHistory',
+            'approvedBy', 'approvedAt', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.documentNumber is string && data.documentNumber.size() >= 3 && data.documentNumber.size() <= 60
+          && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+          && data.category in ['SOP', 'Work Instruction', 'Quality Standard', 'Inspection Standard', 'Inspection Form', 'Internal Guidelines', 'Other Quality Documents']
+          && data.revisionNumber is string && data.revisionNumber.size() >= 1 && data.revisionNumber.size() <= 20
+          && data.effectiveDate is string && data.effectiveDate.size() >= 4 && data.effectiveDate.size() <= 40
+          && isValidId(data.ownerId)
+          && data.ownerName is string && data.ownerName.size() >= 1 && data.ownerName.size() <= 120
+          && data.approvalStatus in ['Draft', 'Pending Approval', 'Approved', 'Obsolete']
+          && data.contentSummary is string && data.contentSummary.size() >= 3 && data.contentSummary.size() <= 1000
+          && (!('fullTextContent' in data) || (data.fullTextContent is string && data.fullTextContent.size() <= 30000))
+          && (!('fileUrl' in data) || (data.fileUrl is string && data.fileUrl.size() <= 450000))
+          && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 200))
+          && (!('revisionNotes' in data) || (data.revisionNotes is string && data.revisionNotes.size() <= 1000))
+          && (!('revisionHistory' in data) || (data.revisionHistory is list && data.revisionHistory.size() <= 30 && (data.revisionHistory.size() == 0 || data.revisionHistory[0] is map)))
+          && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
+          && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40))
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(docId)
+        && canManageDocuments()
+        && isValidDocument(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(docId)
+        && isValidDocument(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            existing().approvalStatus != 'Obsolete'
+            && canManageDocuments()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'title', 'category', 'revisionNumber', 'effectiveDate', 'ownerId', 'ownerName',
+              'approvalStatus', 'contentSummary', 'fullTextContent', 'fileUrl', 'fileName',
+              'revisionNotes', 'revisionHistory', 'approvedBy', 'approvedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(docId) && isAdmin();
+    }
+
+    // 11. Approval Records (Immutable History)
+    match /approval_records/{approvalId} {
+      function isValidApprovalRecord(data) {
+        return data.keys().hasAll([
+            'organizationId', 'entityType', 'entityId', 'entityNumber', 'action',
+            'newStatus', 'approverId', 'approverName', 'approverRole', 'createdAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'entityType', 'entityId', 'entityNumber', 'category',
+            'action', 'previousStatus', 'newStatus', 'approverId', 'approverName',
+            'approverRole', 'notes', 'createdAt'
+          ])
+          && isValidOrg(data)
+          && data.entityType in ['INSPECTION', 'NCR', 'CAPA', 'DOCUMENT', 'AUDIT']
+          && isValidId(data.entityId)
+          && data.entityNumber is string && data.entityNumber.size() >= 1 && data.entityNumber.size() <= 60
+          && (!('category' in data) || (data.category is string && data.category.size() <= 40))
+          && data.action is string && data.action.size() >= 1 && data.action.size() <= 80
+          && (!('previousStatus' in data) || (data.previousStatus is string && data.previousStatus.size() <= 60))
+          && data.newStatus is string && data.newStatus.size() >= 1 && data.newStatus.size() <= 60
+          && isValidId(data.approverId)
+          && data.approverName is string && data.approverName.size() >= 1 && data.approverName.size() <= 120
+          && isValidRole(data.approverRole)
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(approvalId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(approvalId)
+        && isActiveUser()
+        && isValidApprovalRecord(incoming())
+        && incoming().approverId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 12. Activity Logs (Immutable Audit Trail)
+    match /activity_logs/{logId} {
+      function isValidActivityLog(data) {
+        return data.keys().hasAll(['organizationId', 'userId', 'userName', 'userRole', 'action', 'module', 'createdAt'])
+          && data.keys().hasOnly(['organizationId', 'userId', 'userName', 'userRole', 'action', 'module', 'targetId', 'details', 'createdAt'])
+          && isValidOrg(data)
+          && isValidId(data.userId)
+          && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+          && data.userRole is string && data.userRole.size() >= 1 && data.userRole.size() <= 60
+          && data.action is string && data.action.size() >= 1 && data.action.size() <= 120
+          && data.module is string && data.module.size() >= 1 && data.module.size() <= 60
+          && (!('targetId' in data) || (data.targetId is string && data.targetId.size() <= 128))
+          && (!('details' in data) || (data.details is string && data.details.size() <= 1000))
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(logId) && (isAdmin() || isManagerOrSupervisorOrAdmin() || isOwner(existing().userId));
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && (isAdmin() || isManagerOrSupervisorOrAdmin() || existing().userId == request.auth.uid);
+      allow create: if isValidId(logId)
+        && isActiveUser()
+        && isValidActivityLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 13. System Settings & Authority Matrix
+    match /settings/{settingId} {
+      function isValidSettings(data) {
+        return data.keys().hasAll(['organizationId', 'companyName', 'department', 'division', 'updatedBy', 'updatedAt'])
+          && data.keys().hasOnly([
+            'organizationId', 'companyName', 'department', 'division',
+            'brandTitle', 'logoUrl', 'dashboardBgUrl',
+            'authorityMatrix', 'locations', 'madingBulletin', 'updatedBy', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 120
+          && data.department is string && data.department.size() >= 2 && data.department.size() <= 120
+          && data.division is string && data.division.size() >= 2 && data.division.size() <= 40
+          && (!('brandTitle' in data) || (data.brandTitle is string && data.brandTitle.size() >= 2 && data.brandTitle.size() <= 120))
+          && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 180000))
+          && (!('dashboardBgUrl' in data) || (data.dashboardBgUrl is string && data.dashboardBgUrl.size() <= 180000))
+          && (!('authorityMatrix' in data) || data.authorityMatrix is map)
+          && (!('locations' in data) || (data.locations is list && data.locations.size() <= 20 && (data.locations.size() == 0 || data.locations[0] is string)))
+          && (!('madingBulletin' in data) || (
+            data.madingBulletin is map
+            && data.madingBulletin.keys().hasAll(['title', 'body', 'author', 'updatedAt'])
+            && data.madingBulletin.keys().hasOnly(['title', 'body', 'author', 'updatedAt'])
+            && data.madingBulletin.title is string && data.madingBulletin.title.size() <= 150
+            && data.madingBulletin.body is string && data.madingBulletin.body.size() <= 1500
+            && data.madingBulletin.author is string && data.madingBulletin.author.size() <= 120
+            && data.madingBulletin.updatedAt is string && data.madingBulletin.updatedAt.size() <= 40
+          ))
+          && isValidId(data.updatedBy)
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(settingId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(settingId)
+        && isAdmin()
+        && isValidSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId)
+        && isValidSettings(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          (
+            isManagerOrSupervisorOrAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['madingBulletin', 'updatedBy', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // 14. QM-GP Organization Structure Roster
+    match /org_members/{memberId} {
+      function isValidOrgMember(data) {
+        return data.keys().hasAll([
+            'organizationId', 'fullName', 'idCardNumber', 'groupUnit',
+            'position', 'skillLevel', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'fullName', 'idCardNumber', 'groupUnit',
+            'position', 'skillLevel', 'photoUrl', 'notes',
+            'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
+          && data.idCardNumber is string && data.idCardNumber.size() >= 2 && data.idCardNumber.size() <= 60
+          && data.groupUnit in ['PIMPINAN', 'GRUP A', 'GRUP B', 'GRUP C']
+          && data.position in [
+            'Supervisor', 'Admin Statistik', 'Foreman', 'Wakil Foreman',
+            'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Anggota'
+          ]
+          && data.skillLevel is int && data.skillLevel >= 1 && data.skillLevel <= 5
+          && (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 120000))
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(memberId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(memberId)
+        && canEvaluateQuality()
+        && isValidOrgMember(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(memberId)
+        && canEvaluateQuality()
+        && isValidOrgMember(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(memberId) && isAdmin();
+    }
+
+    // 15. Stockpile Daily Targets (Admin Input)
+    match /stockpile_targets/{targetId} {
+      function isValidStockpileTarget(data) {
+        return data.keys().hasAll([
+            'organizationId', 'date', 'totalIncomingBars', 'targetPenerimaanPct',
+            'targetPenerimaanBars', 'createdBy', 'updatedBy', 'updatedByName',
+            'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'date', 'totalIncomingBars', 'targetPenerimaanPct',
+            'targetPenerimaanBars', 'targetBajaExport', 'targetBajaBalok', 'targetBajaBulat',
+            'notes', 'createdBy', 'updatedBy',
+            'updatedByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.date is string && data.date.size() == 10 && data.date.matches('^\\d{4}-\\d{2}-\\d{2}$')
+          && data.totalIncomingBars is number && data.totalIncomingBars >= 0 && data.totalIncomingBars <= 10000000
+          && data.targetPenerimaanPct is number && data.targetPenerimaanPct >= 0 && data.targetPenerimaanPct <= 100
+          && data.targetPenerimaanBars is number && data.targetPenerimaanBars >= 0
+          && (!('targetBajaExport' in data) || (data.targetBajaExport is number && data.targetBajaExport >= 0 && data.targetBajaExport <= 1000000))
+          && (!('targetBajaBalok' in data) || (data.targetBajaBalok is number && data.targetBajaBalok >= 0 && data.targetBajaBalok <= 1000000))
+          && (!('targetBajaBulat' in data) || (data.targetBajaBulat is number && data.targetBajaBulat >= 0 && data.targetBajaBulat <= 1000000))
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 500))
+          && isValidId(data.createdBy)
+          && isValidId(data.updatedBy)
+          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(targetId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(targetId)
+        && isAdmin()
+        && isValidStockpileTarget(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(targetId)
+        && isAdmin()
+        && isValidStockpileTarget(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(targetId) && isAdmin();
+    }
+  }
+}

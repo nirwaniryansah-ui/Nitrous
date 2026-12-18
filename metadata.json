@@ -1,0 +1,6 @@
+{
+  "name": "QM-GP INTELLIGENCE – PT. TTRI",
+  "description": "Platform Manajemen Mutu Digital Divisi QM-GP PT. TTRI untuk inspeksi produksi Baja Lebar, Baja Balok, dan Baja Bulat, pemantauan kondisi operasional, NCR, CAPA, audit mutu, dokumen terkendali, dan asisten AI.",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

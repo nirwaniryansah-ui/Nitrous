@@ -1,0 +1,458 @@
+{
+  "entities": {
+    "UserPublicProfile": {
+      "title": "UserPublicProfile",
+      "description": "Public/internal QM-GP staff directory entry without PII",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": {
+          "type": "string",
+          "enum": ["Administrator", "QM-GP Manager", "Quality Supervisor", "Quality Inspector", "Quality Analyst", "Auditor"]
+        },
+        "division": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Active", "Suspended"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "role", "division", "status", "createdAt", "updatedAt"]
+    },
+    "UserPrivateInfo": {
+      "title": "UserPrivateInfo",
+      "description": "Strictly isolated PII for user account (owner and admin only)",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 200 },
+        "employeeCode": { "type": "string", "maxLength": 40 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "ProductMaster": {
+      "title": "ProductMaster",
+      "description": "Master data specification for Baja Lebar, Baja Balok, and Baja Bulat",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "code": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "name": { "type": "string", "minLength": 2, "maxLength": 150 },
+        "category": { "type": "string", "enum": ["BAJA LEBAR", "BAJA BALOK", "BAJA BULAT"] },
+        "specRevision": { "type": "string", "maxLength": 40 },
+        "customerName": { "type": "string", "maxLength": 150 },
+        "steelGrade": { "type": "string", "maxLength": 60 },
+        "standardReference": { "type": "string", "maxLength": 80 },
+        "customerDetail": { "type": "object" },
+        "specificationDetail": { "type": "object" },
+        "toleranceDetail": { "type": "object" },
+        "standardLengthMm": { "type": "number" },
+        "standardWidthMm": { "type": "number" },
+        "standardThicknessMm": { "type": "number" },
+        "standardDiameterMm": { "type": "number" },
+        "toleranceMinMm": { "type": "number" },
+        "toleranceMaxMm": { "type": "number" },
+        "standardWeightKg": { "type": "number" },
+        "weightTolerancePct": { "type": "number" },
+        "isActive": { "type": "boolean" },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "code", "name", "category", "specRevision", "isActive", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ProductionLot": {
+      "title": "ProductionLot",
+      "description": "Production batch/lot and heat number traceability record",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "lotNumber": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "productionNumber": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "heatNumber": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "maxLength": 150 },
+        "category": { "type": "string", "enum": ["BAJA LEBAR", "BAJA BALOK", "BAJA BULAT"] },
+        "quantity": { "type": "number" },
+        "unit": { "type": "string", "maxLength": 20 },
+        "location": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "lotNumber", "productionNumber", "heatNumber", "productName", "category", "quantity", "createdBy", "createdAt", "updatedAt"]
+    },
+    "InspectionRecord": {
+      "title": "InspectionRecord",
+      "description": "Production quality inspection record for steel products",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "inspectionNumber": { "type": "string", "minLength": 4, "maxLength": 60 },
+        "inspectionDate": { "type": "string", "maxLength": 40 },
+        "category": { "type": "string", "enum": ["BAJA LEBAR", "BAJA BALOK", "BAJA BULAT"] },
+        "groupUnit": { "type": "string", "enum": ["GRUP A", "GRUP B", "GRUP C"] },
+        "picData": { "type": "object" },
+        "productId": { "type": "string", "maxLength": 128 },
+        "productName": { "type": "string", "minLength": 1, "maxLength": 150 },
+        "productionNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "lotNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "heatNumber": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "quantity": { "type": "number" },
+        "inspectorId": { "type": "string", "maxLength": 128 },
+        "inspectorName": { "type": "string", "maxLength": 120 },
+        "location": { "type": "string", "maxLength": 120 },
+        "productionReference": { "type": "string", "maxLength": 120 },
+        "specRevision": { "type": "string", "maxLength": 40 },
+        "dailyInspection": { "type": "object" },
+        "defectSummary": { "type": "object" },
+        "targetEvaluation": { "type": "object" },
+        "evaluationStatus": { "type": "string", "enum": ["OK", "NG", "HOLD", "PENDING"] },
+        "evaluatedBy": { "type": "string", "maxLength": 128 },
+        "evaluatedByName": { "type": "string", "maxLength": 120 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "inspectionNumber", "inspectionDate", "category", "productName", "productionNumber", "lotNumber", "heatNumber", "quantity", "inspectorId", "inspectorName", "location", "evaluationStatus", "createdBy", "createdAt", "updatedAt"]
+    },
+    "OperationalCondition": {
+      "title": "OperationalCondition",
+      "description": "Operational field condition monitoring separate from product quality",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "conditionNumber": { "type": "string", "maxLength": 60 },
+        "recordedAt": { "type": "string", "maxLength": 40 },
+        "location": { "type": "string", "maxLength": 120 },
+        "weather": { "type": "string", "enum": ["Cerah", "Mendung", "Hujan"] },
+        "deliveryCongestion": { "type": "string", "enum": ["Normal", "Padat", "Sangat Padat"] },
+        "inspectionAreaAvailability": { "type": "string", "enum": ["Cukup", "Terbatas", "Tidak Tersedia"] },
+        "operationalImpact": { "type": "string", "enum": ["Inspection delayed", "Inspection postponed", "Inspection interrupted", "No impact"] },
+        "delayMinutes": { "type": "number" },
+        "remarks": { "type": "string", "maxLength": 1000 },
+        "clientLocalId": { "type": "string", "maxLength": 128 },
+        "recordedBy": { "type": "string", "maxLength": 128 },
+        "recordedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "conditionNumber", "recordedAt", "location", "weather", "deliveryCongestion", "inspectionAreaAvailability", "operationalImpact", "delayMinutes", "recordedBy", "recordedByName", "createdAt", "updatedAt"]
+    },
+    "InspectionPhoto": {
+      "title": "InspectionPhoto",
+      "description": "Photo evidence metadata and storage reference",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "entityType": { "type": "string", "enum": ["INSPECTION", "OPERATIONAL", "NCR", "AUDIT"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "storageUrl": { "type": "string", "maxLength": 180000 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "uploadedBy": { "type": "string", "maxLength": 128 },
+        "uploadedByName": { "type": "string", "maxLength": 120 },
+        "uploadedAt": { "type": "string", "maxLength": 40 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "entityType", "entityId", "fileName", "storageUrl", "uploadedBy", "uploadedByName", "uploadedAt", "createdAt"]
+    },
+    "NcrRecord": {
+      "title": "NcrRecord",
+      "description": "Laporan Prestasi dan Pelanggaran Karyawan serta ketidaksesuaian operasional QM-GP",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "ncrNumber": { "type": "string", "maxLength": 60 },
+        "reportType": { "type": "string", "enum": ["Prestasi", "Pelanggaran"] },
+        "violationCategory": { "type": "string", "maxLength": 150 },
+        "employeeIdCard": { "type": "string", "maxLength": 60 },
+        "groupUnit": { "type": "string", "maxLength": 30 },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "inspectionNumber": { "type": "string", "maxLength": 60 },
+        "productName": { "type": "string", "maxLength": 150 },
+        "category": { "type": "string", "enum": ["BAJA LEBAR", "BAJA BALOK", "BAJA BULAT"] },
+        "lotNumber": { "type": "string", "maxLength": 60 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "severity": { "type": "string", "enum": ["Minor", "Major", "Critical"] },
+        "rootCause": { "type": "string", "maxLength": 2000 },
+        "responsiblePerson": { "type": "string", "maxLength": 120 },
+        "targetDate": { "type": "string", "maxLength": 40 },
+        "status": { "type": "string", "enum": ["Open", "In Review", "CAPA Required", "Verified", "Closed"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "ncrNumber", "inspectionId", "productName", "category", "description", "severity", "responsiblePerson", "targetDate", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "CapaRecord": {
+      "title": "CapaRecord",
+      "description": "Evaluasi Tindak Lanjut Temuan Pelanggaran dengan analisis akar masalah",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "capaNumber": { "type": "string", "maxLength": 60 },
+        "ncrId": { "type": "string", "maxLength": 128 },
+        "ncrNumber": { "type": "string", "maxLength": 60 },
+        "violationCategory": { "type": "string", "maxLength": 150 },
+        "rootCauseAnalysis": { "type": "string", "maxLength": 3000 },
+        "correctiveAction": { "type": "string", "maxLength": 2000 },
+        "preventiveAction": { "type": "string", "maxLength": 2000 },
+        "picName": { "type": "string", "maxLength": 120 },
+        "deadline": { "type": "string", "maxLength": 40 },
+        "effectivenessResult": { "type": "string", "maxLength": 2000 },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Verification", "Closed"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "capaNumber", "ncrId", "ncrNumber", "correctiveAction", "preventiveAction", "picName", "deadline", "status", "createdBy", "createdByName", "createdAt", "updatedAt"]
+    },
+    "AuditRecord": {
+      "title": "AuditRecord",
+      "description": "Internal quality audit plan, checklist, findings, and closure",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "auditNumber": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 200 },
+        "auditType": { "type": "string", "maxLength": 80 },
+        "scheduledDate": { "type": "string", "maxLength": 40 },
+        "auditorId": { "type": "string", "maxLength": 128 },
+        "auditorName": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 120 },
+        "findings": { "type": "string", "maxLength": 3000 },
+        "status": { "type": "string", "enum": ["Planned", "In Progress", "Findings Open", "Closed"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "auditNumber", "title", "auditType", "scheduledDate", "auditorId", "auditorName", "department", "status", "createdBy", "createdAt", "updatedAt"]
+    },
+    "QualityDocument": {
+      "title": "QualityDocument",
+      "description": "Controlled quality document for SOP, WI, Standards, and AI RAG",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "documentNumber": { "type": "string", "maxLength": 60 },
+        "title": { "type": "string", "maxLength": 200 },
+        "category": {
+          "type": "string",
+          "enum": ["SOP", "Work Instruction", "Quality Standard", "Inspection Standard", "Inspection Form", "Internal Guidelines", "Other Quality Documents"]
+        },
+        "revisionNumber": { "type": "string", "maxLength": 20 },
+        "effectiveDate": { "type": "string", "maxLength": 40 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "ownerName": { "type": "string", "maxLength": 120 },
+        "approvalStatus": { "type": "string", "enum": ["Draft", "Pending Approval", "Approved", "Obsolete"] },
+        "contentSummary": { "type": "string", "maxLength": 1000 },
+        "fullTextContent": { "type": "string", "maxLength": 30000 },
+        "fileUrl": { "type": "string", "maxLength": 450000 },
+        "fileName": { "type": "string", "maxLength": 200 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "documentNumber", "title", "category", "revisionNumber", "effectiveDate", "ownerId", "ownerName", "approvalStatus", "contentSummary", "createdBy", "createdAt", "updatedAt"]
+    },
+    "ApprovalRecord": {
+      "title": "ApprovalRecord",
+      "description": "Immutable approval history record",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "entityType": { "type": "string", "enum": ["INSPECTION", "NCR", "CAPA", "DOCUMENT", "AUDIT"] },
+        "entityId": { "type": "string", "maxLength": 128 },
+        "entityNumber": { "type": "string", "maxLength": 60 },
+        "action": { "type": "string", "maxLength": 80 },
+        "newStatus": { "type": "string", "maxLength": 60 },
+        "approverId": { "type": "string", "maxLength": 128 },
+        "approverName": { "type": "string", "maxLength": 120 },
+        "approverRole": { "type": "string", "maxLength": 60 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "entityType", "entityId", "entityNumber", "action", "newStatus", "approverId", "approverName", "approverRole", "createdAt"]
+    },
+    "ActivityLog": {
+      "title": "ActivityLog",
+      "description": "Immutable user action audit log",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userRole": { "type": "string", "maxLength": 60 },
+        "action": { "type": "string", "maxLength": 120 },
+        "module": { "type": "string", "maxLength": 60 },
+        "targetId": { "type": "string", "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "userId", "userName", "userRole", "action", "module", "createdAt"]
+    },
+    "SystemSettings": {
+      "title": "SystemSettings",
+      "description": "QM-GP configurable authority matrix, branding logo, dashboard background, and plant settings",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "companyName": { "type": "string", "maxLength": 120 },
+        "department": { "type": "string", "maxLength": 120 },
+        "division": { "type": "string", "maxLength": 40 },
+        "brandTitle": { "type": "string", "maxLength": 120 },
+        "logoUrl": { "type": "string", "maxLength": 180000 },
+        "dashboardBgUrl": { "type": "string", "maxLength": 180000 },
+        "authorityMatrix": { "type": "object" },
+        "locations": { "type": "object" },
+        "madingBulletin": { "type": "object" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["organizationId", "companyName", "department", "division", "updatedBy", "updatedAt"]
+    },
+    "OrgMember": {
+      "title": "OrgMember",
+      "description": "QM-GP Division organization structure member with ID Card, photo, group assignment, and skill level 1-5",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "fullName": { "type": "string", "maxLength": 120 },
+        "idCardNumber": { "type": "string", "maxLength": 60 },
+        "groupUnit": { "type": "string", "enum": ["PIMPINAN", "GRUP A", "GRUP B", "GRUP C"] },
+        "position": {
+          "type": "string",
+          "enum": [
+            "Supervisor",
+            "Admin Statistik",
+            "Foreman",
+            "Wakil Foreman",
+            "Penanggung Jawab",
+            "Wakil Penanggung Jawab",
+            "Anggota"
+          ]
+        },
+        "skillLevel": { "type": "integer", "minimum": 1, "maximum": 5 },
+        "photoUrl": { "type": "string", "maxLength": 120000 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "fullName",
+        "idCardNumber",
+        "groupUnit",
+        "position",
+        "skillLevel",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StockpileTarget": {
+      "title": "StockpileTarget",
+      "description": "Daily incoming steel bar count into stockpile entered by Administrator to calculate 45% Penerimaan target per group",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10, "pattern": "^\\d{4}-\\d{2}-\\d{2}$" },
+        "totalIncomingBars": { "type": "number" },
+        "targetPenerimaanPct": { "type": "number" },
+        "targetPenerimaanBars": { "type": "number" },
+        "targetBajaExport": { "type": "number" },
+        "targetBajaBalok": { "type": "number" },
+        "targetBajaBulat": { "type": "number" },
+        "notes": { "type": "string", "maxLength": 500 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "date",
+        "totalIncomingBars",
+        "targetPenerimaanPct",
+        "targetPenerimaanBars",
+        "createdBy",
+        "updatedBy",
+        "updatedByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserPublicProfile" },
+      "description": "QM-GP user profile and RBAC role assignment"
+    },
+    "/users/{userId}/private/{docId}": {
+      "schema": { "$ref": "#/entities/UserPrivateInfo" },
+      "description": "Strictly isolated PII subcollection for user email and phone"
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/ProductMaster" },
+      "description": "Product master specifications for steel categories"
+    },
+    "/production_lots/{lotId}": {
+      "schema": { "$ref": "#/entities/ProductionLot" },
+      "description": "Production lots and heat number registry"
+    },
+    "/inspection_records/{inspectionId}": {
+      "schema": { "$ref": "#/entities/InspectionRecord" },
+      "description": "Production quality inspection records"
+    },
+    "/operational_conditions/{conditionId}": {
+      "schema": { "$ref": "#/entities/OperationalCondition" },
+      "description": "Operational field condition logs"
+    },
+    "/inspection_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/InspectionPhoto" },
+      "description": "Photo evidence records linked to inspections, NCRs, or audits"
+    },
+    "/ncr_records/{ncrId}": {
+      "schema": { "$ref": "#/entities/NcrRecord" },
+      "description": "Non-Conformity Reports"
+    },
+    "/capa_records/{capaId}": {
+      "schema": { "$ref": "#/entities/CapaRecord" },
+      "description": "CAPA workflows with 5 Why and Fishbone"
+    },
+    "/audit_records/{auditId}": {
+      "schema": { "$ref": "#/entities/AuditRecord" },
+      "description": "Quality audits, checklists, and findings"
+    },
+    "/documents/{docId}": {
+      "schema": { "$ref": "#/entities/QualityDocument" },
+      "description": "Controlled quality documents repository"
+    },
+    "/approval_records/{approvalId}": {
+      "schema": { "$ref": "#/entities/ApprovalRecord" },
+      "description": "Immutable approval history records"
+    },
+    "/activity_logs/{logId}": {
+      "schema": { "$ref": "#/entities/ActivityLog" },
+      "description": "Immutable user activity audit trail"
+    },
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SystemSettings" },
+      "description": "System and authority matrix settings"
+    },
+    "/org_members/{memberId}": {
+      "schema": { "$ref": "#/entities/OrgMember" },
+      "description": "QM-GP Division organization structure roster with ID cards, photos, and skill levels 1-5"
+    },
+    "/stockpile_targets/{targetId}": {
+      "schema": { "$ref": "#/entities/StockpileTarget" },
+      "description": "Daily incoming stockpile steel bar totals entered by Administrator for 45% Penerimaan target tracking"
+    }
+  }
+}
