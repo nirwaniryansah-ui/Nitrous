@@ -21,6 +21,7 @@ import {
   Tooltip,
 } from 'recharts';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   createOperationalCondition,
   deleteCollectionRecord,
@@ -71,6 +72,14 @@ export function OperationalMonitoringView({
   onOfflineQueued,
 }: OperationalMonitoringViewProps) {
   const { profile, permissions, getIdToken } = useAuth();
+  const {
+    tr,
+    weatherLabel,
+    congestionLabel,
+    areaAvailabilityLabel,
+    operationalImpactLabel,
+    locationLabel,
+  } = useLanguage();
   const [showForm, setShowForm] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -122,8 +131,11 @@ export function OperationalMonitoringView({
     conditions.forEach((c) => {
       map[c.operationalImpact] = (map[c.operationalImpact] || 0) + 1;
     });
-    return Object.entries(map).map(([dampak, jumlah]) => ({ dampak, jumlah }));
-  }, [conditions]);
+    return Object.entries(map).map(([dampak, jumlah]) => ({
+      dampak: operationalImpactLabel(dampak),
+      jumlah,
+    }));
+  }, [conditions, operationalImpactLabel]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -179,8 +191,14 @@ export function OperationalMonitoringView({
         onOfflineQueued();
         setSuccessMsg(
           photoFiles.length > 0
-            ? 'Catatan kondisi operasional disimpan di antrean offline. Foto pendukung tidak ikut tersimpan saat offline.'
-            : 'Catatan kondisi operasional disimpan di antrean offline.'
+            ? tr(
+                'Catatan kondisi operasional disimpan di antrean offline. Foto pendukung tidak ikut tersimpan saat offline.',
+                '现场运行记录已存入离线队列。离线状态下暂不上传附件照片。'
+              )
+            : tr(
+                'Catatan kondisi operasional disimpan di antrean offline.',
+                '现场运行记录已存入离线队列。'
+              )
         );
         setConditionNumber(formatCodeNumber('OPS'));
         setDelayMinutes('0');
@@ -196,7 +214,12 @@ export function OperationalMonitoringView({
         role: profile.role,
       });
 
-      setSuccessMsg(`Kondisi operasional ${payload.conditionNumber} berhasil dicatat.`);
+      setSuccessMsg(
+        tr(
+          `Kondisi operasional ${payload.conditionNumber} berhasil dicatat.`,
+          `现场运行状况 ${payload.conditionNumber} 已成功记录。`
+        )
+      );
       setConditionNumber(formatCodeNumber('OPS'));
       setDelayMinutes('0');
       setRemarks('');
@@ -204,7 +227,9 @@ export function OperationalMonitoringView({
       setShowForm(false);
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal mencatat kondisi operasional.');
+      setErrorMsg(
+        err?.message || tr('Gagal mencatat kondisi operasional.', '记录现场运行状况失败。')
+      );
     } finally {
       setSubmitting(false);
     }
@@ -243,10 +268,10 @@ export function OperationalMonitoringView({
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal menjalankan analisis AI');
+      if (!res.ok) throw new Error(json.error || tr('Gagal menjalankan analisis AI', '执行 AI 分析失败'));
       setAiAnalysis(json.analysis);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghubungi asisten AI.');
+      setErrorMsg(err?.message || tr('Gagal menghubungi asisten AI.', '连接智能助手失败。'));
     } finally {
       setAnalyzingAi(false);
     }
@@ -267,11 +292,18 @@ export function OperationalMonitoringView({
           photoIds: deleteTarget.photoIds,
         }
       );
-      setSuccessMsg(`Catatan kondisi ${deleteTarget.conditionNumber} berhasil dihapus.`);
+      setSuccessMsg(
+        tr(
+          `Catatan kondisi ${deleteTarget.conditionNumber} berhasil dihapus.`,
+          `现场运行记录 ${deleteTarget.conditionNumber} 已删除。`
+        )
+      );
       setDeleteTarget(null);
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghapus catatan kondisi operasional.');
+      setErrorMsg(
+        err?.message || tr('Gagal menghapus catatan kondisi operasional.', '删除现场运行记录失败。')
+      );
     } finally {
       setDeleting(false);
     }
@@ -282,10 +314,13 @@ export function OperationalMonitoringView({
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display font-bold text-lg text-[#102A43]">
-            Pemantauan Kondisi Operasional Lapangan
+            {tr('Laporan Operasi Harian Lapangan', '现场每日运行报告')}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Pencatatan hambatan cuaca, kepadatan area pengiriman, dan ketersediaan area inspeksi terpisah dari mutu produk
+            {tr(
+              'Pencatatan hambatan cuaca, kepadatan area pengiriman, dan ketersediaan area inspeksi terpisah dari mutu produk',
+              '记录天气影响、发货区拥堵状况及检验区可用性（与产品质量分开记录）'
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -296,7 +331,11 @@ export function OperationalMonitoringView({
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg border border-[#2563A6] text-[#2563A6] hover:bg-sky-50 text-sm font-medium disabled:opacity-50 min-h-[44px] cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
-            <span>{analyzingAi ? 'Menganalisis...' : 'Analisis AI Keterlambatan'}</span>
+            <span>
+              {analyzingAi
+                ? tr('Menganalisis...', '分析中...')
+                : tr('Analisis AI Keterlambatan', 'AI 延误分析')}
+            </span>
           </button>
           {permissions.canRecordOperational && (
             <button
@@ -305,7 +344,11 @@ export function OperationalMonitoringView({
               className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#1a3a5c] text-white text-sm font-medium min-h-[44px] cursor-pointer"
             >
               {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-              <span>{showForm ? 'Tutup Formulir' : 'Catat Kondisi'}</span>
+              <span>
+                {showForm
+                  ? tr('Tutup Formulir', '关闭表单')
+                  : tr('Catat Kondisi', '记录现场状况')}
+              </span>
             </button>
           )}
         </div>
@@ -327,7 +370,12 @@ export function OperationalMonitoringView({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-sm font-bold text-[#102A43]">
               <Sparkles className="w-4 h-4 text-[#2563A6]" />
-              <span>Analisis Faktor Keterlambatan Operasional (QM-GP AI)</span>
+              <span>
+                {tr(
+                  'Analisis Faktor Keterlambatan Operasional (QM-GP AI)',
+                  '运行延误因素智能分析 (QM-GP AI)'
+                )}
+              </span>
             </div>
             <button
               type="button"
@@ -346,25 +394,26 @@ export function OperationalMonitoringView({
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Total Durasi Delay</div>
+          <div className="text-xs text-slate-500">{tr('Total Durasi Delay', '累计延误时长')}</div>
           <div className="font-display text-2xl font-bold text-[#102A43] tabular-nums mt-1">
-            {stats.totalDelay} <span className="text-sm font-normal">menit</span>
+            {stats.totalDelay}{' '}
+            <span className="text-sm font-normal">{tr('menit', '分钟')}</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Inspeksi Terdampak</div>
+          <div className="text-xs text-slate-500">{tr('Inspeksi Terdampak', '受影响检验数')}</div>
           <div className="font-display text-2xl font-bold text-amber-700 tabular-nums mt-1">
             {stats.affected}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Faktor Cuaca Hujan</div>
+          <div className="text-xs text-slate-500">{tr('Faktor Cuaca Hujan', '降雨天气次数')}</div>
           <div className="font-display text-2xl font-bold text-[#2563A6] tabular-nums mt-1">
             {stats.rainCount}
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">Area Pengiriman Padat</div>
+          <div className="text-xs text-slate-500">{tr('Area Pengiriman Padat', '发货区拥堵次数')}</div>
           <div className="font-display text-2xl font-bold text-red-700 tabular-nums mt-1">
             {stats.congestionCount}
           </div>
@@ -375,11 +424,13 @@ export function OperationalMonitoringView({
       {showForm && (
         <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
           <h3 className="font-display font-bold text-base text-[#102A43]">
-            Formulir Kondisi Operasional Lapangan
+            {tr('Formulir Kondisi Operasional Lapangan', '现场运行状况登记表')}
           </h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Nomor Catatan</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Nomor Catatan', '记录编号')}
+              </span>
               <input
                 type="text"
                 minLength={3}
@@ -390,7 +441,9 @@ export function OperationalMonitoringView({
               />
             </label>
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Tanggal & Waktu</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Tanggal & Waktu', '日期与时间')}
+              </span>
               <input
                 type="datetime-local"
                 value={recordedAt}
@@ -400,7 +453,9 @@ export function OperationalMonitoringView({
               />
             </label>
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Lokasi Area</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Lokasi Area', '作业区域')}
+              </span>
               <select
                 value={location}
                 onChange={(e) => setLocation(e.target.value)}
@@ -408,67 +463,77 @@ export function OperationalMonitoringView({
               >
                 {locationOptions.map((loc) => (
                   <option key={loc} value={loc}>
-                    {loc}
+                    {locationLabel(loc)}
                   </option>
                 ))}
               </select>
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">A. Kondisi Cuaca</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('A. Kondisi Cuaca', 'A. 天气状况')}
+              </span>
               <select
                 value={weather}
                 onChange={(e) => setWeather(e.target.value as WeatherCondition)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
-                <option value="Cerah">Cerah</option>
-                <option value="Mendung">Mendung</option>
-                <option value="Hujan">Hujan</option>
+                <option value="Cerah">{weatherLabel('Cerah')}</option>
+                <option value="Mendung">{weatherLabel('Mendung')}</option>
+                <option value="Hujan">{weatherLabel('Hujan')}</option>
               </select>
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">B. Kepadatan Area Pengiriman</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('B. Kepadatan Area Pengiriman', 'B. 发货区拥堵度')}
+              </span>
               <select
                 value={deliveryCongestion}
                 onChange={(e) => setDeliveryCongestion(e.target.value as DeliveryCongestion)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
-                <option value="Normal">Normal</option>
-                <option value="Padat">Padat</option>
-                <option value="Sangat Padat">Sangat Padat</option>
+                <option value="Normal">{congestionLabel('Normal')}</option>
+                <option value="Padat">{congestionLabel('Padat')}</option>
+                <option value="Sangat Padat">{congestionLabel('Sangat Padat')}</option>
               </select>
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">C. Ketersediaan Area Inspeksi</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('C. Ketersediaan Area Inspeksi', 'C. 检验区可用性')}
+              </span>
               <select
                 value={areaAvailability}
                 onChange={(e) => setAreaAvailability(e.target.value as InspectionAreaAvailability)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
-                <option value="Cukup">Cukup</option>
-                <option value="Terbatas">Terbatas</option>
-                <option value="Tidak Tersedia">Tidak Tersedia</option>
+                <option value="Cukup">{areaAvailabilityLabel('Cukup')}</option>
+                <option value="Terbatas">{areaAvailabilityLabel('Terbatas')}</option>
+                <option value="Tidak Tersedia">{areaAvailabilityLabel('Tidak Tersedia')}</option>
               </select>
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">D. Dampak Operasional</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('D. Dampak Operasional', 'D. 运行影响')}
+              </span>
               <select
                 value={operationalImpact}
                 onChange={(e) => setOperationalImpact(e.target.value as OperationalImpact)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
-                <option value="No impact">No impact</option>
-                <option value="Inspection delayed">Inspection delayed</option>
-                <option value="Inspection postponed">Inspection postponed</option>
-                <option value="Inspection interrupted">Inspection interrupted</option>
+                <option value="No impact">{operationalImpactLabel('No impact')}</option>
+                <option value="Inspection delayed">{operationalImpactLabel('Inspection delayed')}</option>
+                <option value="Inspection postponed">{operationalImpactLabel('Inspection postponed')}</option>
+                <option value="Inspection interrupted">{operationalImpactLabel('Inspection interrupted')}</option>
               </select>
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Durasi Keterlambatan (Menit)</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Durasi Keterlambatan (Menit)', '延误时长（分钟）')}
+              </span>
               <input
                 type="number"
                 min="0"
@@ -479,11 +544,15 @@ export function OperationalMonitoringView({
             </label>
 
             <div className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Foto Pendukung (Opsional)</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Foto Pendukung (Opsional)', '辅助照片（可选）')}
+              </span>
               <label className="flex items-center gap-2 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 cursor-pointer min-h-[42px]">
                 <Camera className="w-4 h-4 text-slate-500" />
                 <span className="truncate">
-                  {photoFiles.length > 0 ? `${photoFiles.length} foto dipilih` : 'Pilih foto kondisi'}
+                  {photoFiles.length > 0
+                    ? tr(`${photoFiles.length} foto dipilih`, `已选择 ${photoFiles.length} 张照片`)
+                    : tr('Pilih foto kondisi', '选择现场照片')}
                 </span>
                 <input
                   type="file"
@@ -497,12 +566,17 @@ export function OperationalMonitoringView({
           </div>
 
           <label className="block">
-            <span className="block text-xs font-medium text-slate-600 mb-1">Catatan Inspektor</span>
+            <span className="block text-xs font-medium text-slate-600 mb-1">
+              {tr('Catatan Inspektor', '检验员备注')}
+            </span>
             <textarea
               rows={2}
               value={remarks}
               onChange={(e) => setRemarks(e.target.value)}
-              placeholder="Jelaskan kendala akses crane, antrean truk pengiriman, atau kondisi cuaca..."
+              placeholder={tr(
+                'Jelaskan kendala akses crane, antrean truk pengiriman, atau kondisi cuaca...',
+                '请说明天车受限、发货车辆排队或天气影响等情况...'
+              )}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
           </label>
@@ -513,14 +587,14 @@ export function OperationalMonitoringView({
               onClick={() => setShowForm(false)}
               className="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 cursor-pointer"
             >
-              Batal
+              {tr('Batal', '取消')}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="px-5 py-2 rounded-lg bg-[#2563A6] text-white text-sm font-semibold hover:bg-[#1e5088] disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? 'Menyimpan...' : 'Simpan Kondisi'}
+              {submitting ? tr('Menyimpan...', '保存中...') : tr('Simpan Kondisi', '保存记录')}
             </button>
           </div>
         </form>
@@ -530,11 +604,11 @@ export function OperationalMonitoringView({
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="bg-white border border-slate-200 rounded-xl p-5">
           <h3 className="font-display font-bold text-sm text-[#102A43] mb-3">
-            Distribusi Dampak Operasional
+            {tr('Distribusi Dampak Operasional', '运行影响分布')}
           </h3>
           {conditions.length === 0 ? (
             <div className="h-56 flex items-center justify-center text-xs text-slate-400 border border-dashed border-slate-200 rounded-lg">
-              Belum ada data operasional
+              {tr('Belum ada data operasional', '暂无运行数据')}
             </div>
           ) : (
             <div className="h-56">
@@ -544,7 +618,12 @@ export function OperationalMonitoringView({
                   <XAxis dataKey="dampak" tick={{ fontSize: 10, fill: '#475569' }} />
                   <YAxis allowDecimals={false} tick={{ fontSize: 11, fill: '#475569' }} />
                   <Tooltip />
-                  <Bar dataKey="jumlah" name="Laporan" fill="#2563A6" radius={[4, 4, 0, 0]} />
+                  <Bar
+                    dataKey="jumlah"
+                    name={tr('Laporan', '报告数')}
+                    fill="#2563A6"
+                    radius={[4, 4, 0, 0]}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             </div>
@@ -556,12 +635,14 @@ export function OperationalMonitoringView({
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                  <th className="py-3 px-4">Kode & Waktu</th>
-                  <th className="py-3 px-4">Lokasi</th>
-                  <th className="py-3 px-4">Cuaca / Area</th>
-                  <th className="py-3 px-4">Dampak</th>
-                  <th className="py-3 px-4 text-right">Delay</th>
-                  {permissions.canDeleteRecords && <th className="py-3 px-4 text-right">Aksi</th>}
+                  <th className="py-3 px-4">{tr('Kode & Waktu', '编号与时间')}</th>
+                  <th className="py-3 px-4">{tr('Lokasi', '区域')}</th>
+                  <th className="py-3 px-4">{tr('Cuaca / Area', '天气 / 场地')}</th>
+                  <th className="py-3 px-4">{tr('Dampak', '影响')}</th>
+                  <th className="py-3 px-4 text-right">{tr('Delay', '延误')}</th>
+                  {permissions.canDeleteRecords && (
+                    <th className="py-3 px-4 text-right">{tr('Aksi', '操作')}</th>
+                  )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -571,7 +652,10 @@ export function OperationalMonitoringView({
                       colSpan={permissions.canDeleteRecords ? 6 : 5}
                       className="py-12 text-center text-slate-500 text-sm"
                     >
-                      Belum ada catatan kondisi operasional lapangan.
+                      {tr(
+                        'Belum ada catatan kondisi operasional lapangan.',
+                        '暂无现场运行状况记录。'
+                      )}
                     </td>
                   </tr>
                 ) : (
@@ -585,7 +669,7 @@ export function OperationalMonitoringView({
                           {(c.recordedAt || '').replace('T', ' ').slice(0, 16)}
                         </div>
                       </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">{c.location}</td>
+                      <td className="py-3 px-4 text-xs text-slate-700">{locationLabel(c.location)}</td>
                       <td className="py-3 px-4 text-xs text-slate-700">
                         <div className="flex items-center gap-1.5 font-medium">
                           {c.weather === 'Cerah' ? (
@@ -595,22 +679,22 @@ export function OperationalMonitoringView({
                           ) : (
                             <CloudRain className="w-3.5 h-3.5 text-blue-600" />
                           )}
-                          <span>{c.weather}</span>
+                          <span>{weatherLabel(c.weather)}</span>
                           <span>·</span>
                           <Truck className="w-3.5 h-3.5 text-slate-500" />
-                          <span>{c.deliveryCongestion}</span>
+                          <span>{congestionLabel(c.deliveryCongestion)}</span>
                         </div>
                         <div className="text-[11px] text-slate-500 mt-0.5">
-                          Area Inspeksi: {c.inspectionAreaAvailability}
+                          {tr('Area Inspeksi', '检验区')}: {areaAvailabilityLabel(c.inspectionAreaAvailability)}
                         </div>
                       </td>
                       <td className="py-3 px-4 text-xs font-medium text-slate-800">
-                        {c.operationalImpact}
+                        {operationalImpactLabel(c.operationalImpact)}
                       </td>
                       <td className="py-3 px-4 text-right font-mono tabular-nums text-xs">
                         <span className="inline-flex items-center gap-1">
                           <Clock className="w-3 h-3 text-slate-400" />
-                          {c.delayMinutes} mnt
+                          {c.delayMinutes} {tr('mnt', '分钟')}
                         </span>
                       </td>
                       {permissions.canDeleteRecords && (
@@ -622,7 +706,7 @@ export function OperationalMonitoringView({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                              <span>Hapus</span>
+                              <span>{tr('Hapus', '删除')}</span>
                             </button>
                           )}
                         </td>
@@ -638,9 +722,9 @@ export function OperationalMonitoringView({
 
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
-        title="Hapus Catatan Kondisi Operasional"
+        title={tr('Hapus Catatan Kondisi Operasional', '删除现场运行记录')}
         itemLabel={
-          deleteTarget ? `${deleteTarget.conditionNumber} · ${deleteTarget.location}` : ''
+          deleteTarget ? `${deleteTarget.conditionNumber} · ${locationLabel(deleteTarget.location)}` : ''
         }
         deleting={deleting}
         onCancel={() => setDeleteTarget(null)}

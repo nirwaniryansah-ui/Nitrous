@@ -273,10 +273,30 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
+  const formatAuthError = (error: any): string => {
+    const code = error?.code || '';
+    const host = typeof window !== 'undefined' ? window.location.hostname : '';
+    if (code === 'auth/unauthorized-domain') {
+      return host
+        ? `Domain "${host}" belum diizinkan pada Firebase Authentication. Tambahkan domain tersebut di Firebase Console (Authentication → Settings → Authorized domains), lalu muat ulang halaman.`
+        : 'Domain aplikasi ini belum diizinkan pada Firebase Authentication. Tambahkan domain di Firebase Console (Authentication → Settings → Authorized domains).';
+    }
+    if (code === 'auth/popup-closed-by-user') {
+      return 'Proses login dibatalkan oleh pengguna.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Koneksi internet bermasalah saat menghubungi layanan login Google. Periksa jaringan lalu coba lagi.';
+    }
+    if (code === 'auth/operation-not-allowed') {
+      return 'Metode login Google belum aktif pada Firebase Authentication proyek ini.';
+    }
+    return error?.message || 'Gagal masuk dengan akun Google.';
+  };
+
   useEffect(() => {
     getRedirectResult(auth).catch((error: any) => {
       if (error?.code && error.code !== 'auth/popup-closed-by-user') {
-        setAuthError(error?.message || 'Gagal menyelesaikan login Google.');
+        setAuthError(formatAuthError(error));
       }
     });
 
@@ -316,12 +336,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           await signInWithRedirect(auth, googleProvider);
         } catch (redirectErr: any) {
-          setAuthError(redirectErr?.message || 'Gagal mengarahkan login Google.');
+          setAuthError(formatAuthError(redirectErr));
         }
-      } else if (error?.code === 'auth/popup-closed-by-user') {
-        setAuthError('Proses login dibatalkan oleh pengguna.');
       } else {
-        setAuthError(error?.message || 'Gagal masuk dengan akun Google.');
+        setAuthError(formatAuthError(error));
       }
     }
   };

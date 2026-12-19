@@ -10,6 +10,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   deleteCollectionRecord,
   listActivityLogs,
@@ -40,6 +41,7 @@ import {
 // ==================== USER MANAGEMENT ====================
 export function UserManagementView() {
   const { profile, permissions } = useAuth();
+  const { tr, userRoleLabel } = useLanguage();
   const [users, setUsers] = useState<Array<UserProfile & { privateInfo?: UserPrivateInfo }>>([]);
   const [loading, setLoading] = useState(true);
   const [savingUid, setSavingUid] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export function UserManagementView() {
       const data = await listUsers(permissions.canManageUsers);
       setUsers(data);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal memuat daftar pengguna.');
+      setErrorMsg(err?.message || tr('Gagal memuat daftar pengguna.', '加载用户列表失败。'));
     } finally {
       setLoading(false);
     }
@@ -80,10 +82,23 @@ export function UserManagementView() {
         email: target.privateInfo?.email,
         actor: { uid: profile.uid, name: profile.displayName, role: profile.role },
       });
-      setFeedback(`Hak akses ${target.displayName} diperbarui menjadi ${newRole} (${newStatus}).`);
+      setFeedback(
+        tr(
+          `Hak akses ${target.displayName} diperbarui menjadi ${newRole} (${newStatus}).`,
+          `${target.displayName} 的权限已更新为 ${userRoleLabel(newRole)}（${
+            newStatus === 'Active' ? '启用' : '已停用'
+          }）。`
+        )
+      );
       await load();
     } catch (err: any) {
-      setErrorMsg(err?.message || `Gagal memperbarui hak akses ${target.displayName}.`);
+      setErrorMsg(
+        err?.message ||
+          tr(
+            `Gagal memperbarui hak akses ${target.displayName}.`,
+            `更新 ${target.displayName} 权限失败。`
+          )
+      );
     } finally {
       setSavingUid(null);
     }
@@ -94,10 +109,16 @@ export function UserManagementView() {
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display font-bold text-lg text-[#102A43]">
-            Manajemen Pengguna & Kontrol Akses (RBAC)
+            {tr(
+              'Manajemen Pengguna & Kontrol Akses (RBAC)',
+              '用户管理与访问控制 (RBAC)'
+            )}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Pengaturan 6 peran resmi Divisi QM-GP yang diberlakukan di tingkat aplikasi dan aturan keamanan Cloud Firestore
+            {tr(
+              'Pengaturan 6 peran resmi Divisi QM-GP yang diberlakukan di tingkat aplikasi dan aturan keamanan Cloud Firestore',
+              '管理 QM-GP 部门的 6 个官方角色（在应用层及 Cloud Firestore 安全规则中同时生效）'
+            )}
           </p>
         </div>
         <button
@@ -106,21 +127,48 @@ export function UserManagementView() {
             const url = window.location.origin;
             try {
               await navigator.clipboard.writeText(url);
-              setFeedback(`Tautan login karyawan berhasil disalin: ${url}`);
+              setFeedback(
+                tr(
+                  `Tautan login karyawan berhasil disalin: ${url}`,
+                  `员工登录链接已复制：${url}`
+                )
+              );
             } catch {
-              setFeedback(`Bagikan tautan login perusahaan ini: ${url}`);
+              setFeedback(
+                tr(
+                  `Bagikan tautan login perusahaan ini: ${url}`,
+                  `请分享以下公司登录链接：${url}`
+                )
+              );
             }
           }}
           className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium text-[#102A43] hover:bg-slate-50 cursor-pointer shrink-0"
         >
           <Share2 className="w-4 h-4 text-[#2563A6]" />
-          <span>Salin Link Login Karyawan</span>
+          <span>{tr('Salin Link Login Karyawan', '复制员工登录链接')}</span>
         </button>
       </div>
 
       {permissions.canManageUsers && (
         <div className="p-4 rounded-xl bg-sky-50/80 border border-sky-200 text-xs text-[#102A43] leading-relaxed">
-          <span className="font-semibold">Alur Penggunaan Perusahaan:</span> Bagikan tautan di atas kepada karyawan Divisi QM-GP. Karyawan yang masuk pertama kali dengan akun Google terverifikasi otomatis terdaftar aktif sebagai <span className="font-semibold">Quality Inspector</span>, dan Administrator dapat mengubah perannya ke <span className="font-semibold">QM-GP Manager</span>, <span className="font-semibold">Quality Supervisor</span>, <span className="font-semibold">Quality Analyst</span>, atau <span className="font-semibold">Auditor</span> melalui tabel di bawah.
+          <span className="font-semibold">
+            {tr('Alur Penggunaan Perusahaan:', '企业使用流程：')}
+          </span>{' '}
+          {tr(
+            'Bagikan tautan di atas kepada karyawan Divisi QM-GP. Karyawan yang masuk pertama kali dengan akun Google terverifikasi otomatis terdaftar aktif sebagai ',
+            '将上方链接分享给 QM-GP 部门员工。员工首次使用已验证的 Google 账号登录后将自动注册并启用为 '
+          )}
+          <span className="font-semibold">{userRoleLabel('Quality Inspector')}</span>
+          {tr(
+            ', dan Administrator dapat mengubah perannya ke ',
+            '，管理员可在下表中将其角色调整为 '
+          )}
+          <span className="font-semibold">{userRoleLabel('QM-GP Manager')}</span>,{' '}
+          <span className="font-semibold">{userRoleLabel('Quality Supervisor')}</span>,{' '}
+          <span className="font-semibold">{userRoleLabel('Quality Analyst')}</span>
+          {tr(', atau ', ' 或 ')}
+          <span className="font-semibold">{userRoleLabel('Auditor')}</span>
+          {tr(' melalui tabel di bawah.', '。')}
         </div>
       )}
 
@@ -139,7 +187,12 @@ export function UserManagementView() {
       {!permissions.canManageUsers && (
         <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-600 flex items-center gap-2">
           <Shield className="w-4 h-4 text-[#2563A6]" />
-          <span>Mode lihat daftar personel. Perubahan peran dan status akun hanya tersedia untuk Administrator.</span>
+          <span>
+            {tr(
+              'Mode lihat daftar personel. Perubahan peran dan status akun hanya tersedia untuk Administrator.',
+              '当前为人员列表只读模式。仅管理员可修改角色与账号状态。'
+            )}
+          </span>
         </div>
       )}
 
@@ -148,24 +201,28 @@ export function UserManagementView() {
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-4">Nama Personel</th>
-                {permissions.canManageUsers && <th className="py-3 px-4">Email Terverifikasi</th>}
-                <th className="py-3 px-4">Peran (Role)</th>
-                <th className="py-3 px-4">Status Akun</th>
-                {permissions.canManageUsers && <th className="py-3 px-4 text-right">Simpan</th>}
+                <th className="py-3 px-4">{tr('Nama Personel', '人员姓名')}</th>
+                {permissions.canManageUsers && (
+                  <th className="py-3 px-4">{tr('Email Terverifikasi', '已验证邮箱')}</th>
+                )}
+                <th className="py-3 px-4">{tr('Peran (Role)', '角色 (Role)')}</th>
+                <th className="py-3 px-4">{tr('Status Akun', '账号状态')}</th>
+                {permissions.canManageUsers && (
+                  <th className="py-3 px-4 text-right">{tr('Simpan', '保存')}</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-slate-500">
-                    Memuat data pengguna...
+                    {tr('Memuat data pengguna...', '正在加载用户数据...')}
                   </td>
                 </tr>
               ) : users.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="py-10 text-center text-slate-500">
-                    Belum ada pengguna terdaftar.
+                    {tr('Belum ada pengguna terdaftar.', '暂无已注册用户。')}
                   </td>
                 </tr>
               ) : (
@@ -202,6 +259,7 @@ function UserRow({
     status: 'Active' | 'Suspended'
   ) => Promise<void>;
 }) {
+  const { tr, userRoleLabel } = useLanguage();
   const [role, setRole] = useState<UserRole>(user.role);
   const [status, setStatus] = useState<'Active' | 'Suspended'>(user.status);
 
@@ -218,7 +276,7 @@ function UserRow({
       </td>
       {canManage && (
         <td className="py-3 px-4 text-xs text-slate-600">
-          {user.privateInfo?.email || '(Terkunci / Privat)'}
+          {user.privateInfo?.email || tr('(Terkunci / Privat)', '（已锁定 / 私密）')}
         </td>
       )}
       <td className="py-3 px-4">
@@ -230,12 +288,14 @@ function UserRow({
           >
             {USER_ROLES.map((r) => (
               <option key={r} value={r}>
-                {r}
+                {userRoleLabel(r)}
               </option>
             ))}
           </select>
         ) : (
-          <span className="text-xs font-semibold text-[#2563A6]">{user.role}</span>
+          <span className="text-xs font-semibold text-[#2563A6]">
+            {userRoleLabel(user.role)}
+          </span>
         )}
       </td>
       <td className="py-3 px-4">
@@ -245,8 +305,8 @@ function UserRow({
             onChange={(e) => setStatus(e.target.value as 'Active' | 'Suspended')}
             className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
           >
-            <option value="Active">Active</option>
-            <option value="Suspended">Suspended</option>
+            <option value="Active">{tr('Active (Aktif)', '启用')}</option>
+            <option value="Suspended">{tr('Suspended (Nonaktif)', '已停用')}</option>
           </select>
         ) : (
           <span
@@ -254,7 +314,7 @@ function UserRow({
               user.status === 'Active' ? 'text-emerald-700' : 'text-red-700'
             }`}
           >
-            {user.status}
+            {user.status === 'Active' ? tr('Active', '启用') : tr('Suspended', '已停用')}
           </span>
         )}
       </td>
@@ -267,7 +327,9 @@ function UserRow({
             className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#102A43] text-white text-xs font-medium disabled:opacity-40 cursor-pointer"
           >
             <Check className="w-3.5 h-3.5" />
-            <span>{saving ? 'Menyimpan...' : 'Simpan'}</span>
+            <span>
+              {saving ? tr('Menyimpan...', '保存中...') : tr('Simpan', '保存')}
+            </span>
           </button>
         </td>
       )}
@@ -292,6 +354,7 @@ export function SettingsView({
   onSeedDemo,
 }: SettingsViewProps) {
   const { profile, permissions } = useAuth();
+  const { tr, userRoleLabel, productCategoryLabel } = useLanguage();
   const [logs, setLogs] = useState<ActivityLog[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRecord[]>([]);
   const [tab, setTab] = useState<'products' | 'authority' | 'logs'>('products');
@@ -306,6 +369,13 @@ export function SettingsView({
   const [selectedProductDetail, setSelectedProductDetail] = useState<ProductMaster | null>(null);
   const [deleteTargetProduct, setDeleteTargetProduct] = useState<ProductMaster | null>(null);
   const [deletingProduct, setDeletingProduct] = useState(false);
+
+  const marketSegmentLabel = (seg: string) => {
+    if (seg === 'Domestik') return tr('Domestik', '国内市场');
+    if (seg === 'Export') return tr('Export', '出口市场');
+    if (seg === 'OEM / Proyek') return tr('OEM / Proyek', 'OEM / 工程项目');
+    return seg;
+  };
 
   const handleConfirmDeleteProduct = async (reason: string) => {
     if (!deleteTargetProduct?.id || !profile || !permissions.canDeleteRecords) return;
@@ -325,11 +395,18 @@ export function SettingsView({
       if (editingProductId === deleteTargetProduct.id) {
         resetProductForm();
       }
-      setMessage(`Master produk ${deleteTargetProduct.code} berhasil dihapus.`);
+      setMessage(
+        tr(
+          `Master produk ${deleteTargetProduct.code} berhasil dihapus.`,
+          `产品主数据 ${deleteTargetProduct.code} 已删除。`
+        )
+      );
       setDeleteTargetProduct(null);
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghapus master produk baja.');
+      setErrorMsg(
+        err?.message || tr('Gagal menghapus master produk baja.', '删除钢材产品主数据失败。')
+      );
     } finally {
       setDeletingProduct(false);
     }
@@ -391,7 +468,13 @@ export function SettingsView({
           setApprovals(a);
         })
         .catch((err: any) => {
-          setErrorMsg(err?.message || 'Gagal memuat log aktivitas & riwayat persetujuan.');
+          setErrorMsg(
+            err?.message ||
+              tr(
+                'Gagal memuat log aktivitas & riwayat persetujuan.',
+                '加载活动日志与审批记录失败。'
+              )
+          );
         });
     }
   }, [permissions.canViewActivityLogs]);
@@ -582,13 +665,25 @@ export function SettingsView({
       );
       setMessage(
         editingProductId
-          ? 'Spesifikasi master produk baja berhasil diperbarui.'
-          : 'Spesifikasi master produk baja berhasil ditambahkan.'
+          ? tr(
+              'Spesifikasi master produk baja berhasil diperbarui.',
+              '钢材产品主数据规格已更新。'
+            )
+          : tr(
+              'Spesifikasi master produk baja berhasil ditambahkan.',
+              '钢材产品主数据规格已添加。'
+            )
       );
       resetProductForm();
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menyimpan spesifikasi master produk baja.');
+      setErrorMsg(
+        err?.message ||
+          tr(
+            'Gagal menyimpan spesifikasi master produk baja.',
+            '保存钢材产品主数据规格失败。'
+          )
+      );
     } finally {
       setSaving(false);
     }
@@ -631,10 +726,15 @@ export function SettingsView({
         },
         { uid: profile.uid, name: profile.displayName, role: profile.role }
       );
-      setMessage('Matriks otoritas persetujuan berhasil diperbarui.');
+      setMessage(
+        tr('Matriks otoritas persetujuan berhasil diperbarui.', '审批权限矩阵已更新。')
+      );
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal memperbarui matriks otoritas.');
+      setErrorMsg(
+        err?.message ||
+          tr('Gagal memperbarui matriks otoritas.', '更新审批权限矩阵失败。')
+      );
     } finally {
       setSaving(false);
     }
@@ -657,10 +757,16 @@ export function SettingsView({
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display font-bold text-lg text-[#102A43]">
-            Pengaturan Sistem, Master Produk & Log Audit
+            {tr(
+              'Pengaturan Sistem, Master Produk & Log Audit',
+              '系统设置、产品主数据与审计日志'
+            )}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Konfigurasi master produk baja, matriks otoritas PT. TTRI, cadangan data, dan riwayat aktivitas
+            {tr(
+              'Konfigurasi master produk baja, matriks otoritas PT. TTRI, cadangan data, dan riwayat aktivitas',
+              '配置钢材产品主数据、PT. TTRI 权限矩阵、数据备份及活动记录'
+            )}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -670,15 +776,19 @@ export function SettingsView({
               const url = window.location.origin;
               try {
                 await navigator.clipboard.writeText(url);
-                setMessage(`Tautan aplikasi berhasil disalin: ${url}`);
+                setMessage(
+                  tr(`Tautan aplikasi berhasil disalin: ${url}`, `应用链接已复制：${url}`)
+                );
               } catch {
-                setMessage(`Bagikan tautan aplikasi ini: ${url}`);
+                setMessage(
+                  tr(`Bagikan tautan aplikasi ini: ${url}`, `请分享以下应用链接：${url}`)
+                );
               }
             }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium text-[#102A43] hover:bg-slate-50 cursor-pointer"
           >
             <Share2 className="w-4 h-4 text-[#2563A6]" />
-            <span>Salin Link Aplikasi</span>
+            <span>{tr('Salin Link Aplikasi', '复制应用链接')}</span>
           </button>
           <button
             type="button"
@@ -686,7 +796,7 @@ export function SettingsView({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium text-[#102A43] hover:bg-slate-50 cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>Cadangkan Data (JSON)</span>
+            <span>{tr('Cadangkan Data (JSON)', '备份数据 (JSON)')}</span>
           </button>
           {permissions.canManageSettings && (
             <button
@@ -696,15 +806,23 @@ export function SettingsView({
                 setErrorMsg(null);
                 try {
                   await onSeedDemo();
-                  setMessage('Data demonstrasi [DEMO] berhasil dimuat.');
+                  setMessage(
+                    tr(
+                      'Data demonstrasi [DEMO] berhasil dimuat.',
+                      '演示数据 [DEMO] 已加载。'
+                    )
+                  );
                 } catch (err: any) {
-                  setErrorMsg(err?.message || 'Gagal memuat data demonstrasi.');
+                  setErrorMsg(
+                    err?.message ||
+                      tr('Gagal memuat data demonstrasi.', '加载演示数据失败。')
+                  );
                 }
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-[#2563A6] text-xs font-medium text-[#2563A6] hover:bg-sky-50 cursor-pointer"
             >
               <Database className="w-4 h-4" />
-              <span>Muat Data [DEMO]</span>
+              <span>{tr('Muat Data [DEMO]', '加载演示数据')}</span>
             </button>
           )}
         </div>
@@ -724,8 +842,16 @@ export function SettingsView({
       {!settings && permissions.canManageSettings && (
         <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs sm:text-sm flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
-            <span className="font-semibold">Konfigurasi awal sistem belum tersimpan di basis data.</span>{' '}
-            Klik inisialisasi agar pengaturan matriks otoritas, lokasi pemeriksaan, dan publikasi Mading Digital langsung aktif untuk seluruh tim.
+            <span className="font-semibold">
+              {tr(
+                'Konfigurasi awal sistem belum tersimpan di basis data.',
+                '系统初始配置尚未保存至数据库。'
+              )}
+            </span>{' '}
+            {tr(
+              'Klik inisialisasi agar pengaturan matriks otoritas, lokasi pemeriksaan, dan publikasi Mading Digital langsung aktif untuk seluruh tim.',
+              '点击初始化以立即启用权限矩阵、检验区域及电子看板设置，供全员使用。'
+            )}
           </div>
           <button
             type="button"
@@ -734,13 +860,17 @@ export function SettingsView({
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#102A43] text-white text-xs font-semibold hover:bg-[#1a3a5c] disabled:opacity-50 shrink-0 cursor-pointer"
           >
             <Check className="w-4 h-4" />
-            <span>{saving ? 'Menyimpan...' : 'Inisialisasi Pengaturan Awal'}</span>
+            <span>
+              {saving
+                ? tr('Menyimpan...', '保存中...')
+                : tr('Inisialisasi Pengaturan Awal', '初始化系统设置')}
+            </span>
           </button>
         </div>
       )}
 
       {/* Tabs */}
-      <div className="flex items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
+      <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-200/70 rounded-lg w-fit">
         <button
           type="button"
           onClick={() => setTab('products')}
@@ -748,7 +878,7 @@ export function SettingsView({
             tab === 'products' ? 'bg-white text-[#102A43] shadow-sm' : 'text-slate-600'
           }`}
         >
-          Master Produk Baja
+          {tr('Master Produk Baja', '钢材产品主数据')}
         </button>
         <button
           type="button"
@@ -757,7 +887,7 @@ export function SettingsView({
             tab === 'authority' ? 'bg-white text-[#102A43] shadow-sm' : 'text-slate-600'
           }`}
         >
-          Matriks Otoritas
+          {tr('Matriks Otoritas', '审批权限矩阵')}
         </button>
         {permissions.canViewActivityLogs && (
           <button
@@ -767,7 +897,7 @@ export function SettingsView({
               tab === 'logs' ? 'bg-white text-[#102A43] shadow-sm' : 'text-slate-600'
             }`}
           >
-            Log Aktivitas & Persetujuan
+            {tr('Log Aktivitas & Persetujuan', '活动与审批日志')}
           </button>
         )}
       </div>
@@ -781,11 +911,14 @@ export function SettingsView({
                 <div>
                   <h3 className="font-display font-bold text-base text-[#102A43]">
                     {editingProductId
-                      ? 'Perbarui Spesifikasi Master Produk Baja'
-                      : 'Tambah Spesifikasi Master Produk Baja'}
+                      ? tr('Perbarui Spesifikasi Master Produk Baja', '更新钢材产品主数据规格')
+                      : tr('Tambah Spesifikasi Master Produk Baja', '新增钢材产品主数据规格')}
                   </h3>
                   <p className="text-xs text-slate-500 mt-0.5">
-                    Lengkapi data Pelanggan, Spesifikasi teknis, dan Toleransi khusus untuk kategori {category}
+                    {tr(
+                      `Lengkapi data Pelanggan, Spesifikasi teknis, dan Toleransi khusus untuk kategori ${category}`,
+                      `完善 ${productCategoryLabel(category)} 类别的客户信息、技术规格与公差标准`
+                    )}
                   </p>
                 </div>
                 {editingProductId && (
@@ -794,7 +927,7 @@ export function SettingsView({
                     onClick={resetProductForm}
                     className="px-3 py-1.5 rounded-lg border border-slate-300 text-xs font-medium text-slate-600 hover:bg-slate-50 cursor-pointer"
                   >
-                    Batal Edit
+                    {tr('Batal Edit', '取消编辑')}
                   </button>
                 )}
               </div>
@@ -802,7 +935,7 @@ export function SettingsView({
               {/* Category Tabs */}
               <div>
                 <span className="block text-xs font-semibold text-slate-700 mb-2">
-                  Kategori Produk Baja
+                  {tr('Kategori Produk Baja', '钢材产品类别')}
                 </span>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   {PRODUCT_CATEGORIES.map((c) => (
@@ -816,7 +949,7 @@ export function SettingsView({
                           : 'bg-slate-50 border-slate-200 text-[#102A43] hover:bg-slate-100'
                       }`}
                     >
-                      {c}
+                      {productCategoryLabel(c)}
                     </button>
                   ))}
                 </div>
@@ -824,7 +957,7 @@ export function SettingsView({
 
               {/* Identitas Produk */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                <ProductField label="Kode Produk *">
+                <ProductField label={tr('Kode Produk *', '产品编码 *')}>
                   <input
                     type="text"
                     value={code}
@@ -842,7 +975,7 @@ export function SettingsView({
                   />
                 </ProductField>
                 <div className="sm:col-span-2">
-                  <ProductField label="Nama Produk Lengkap *">
+                  <ProductField label={tr('Nama Produk Lengkap *', '产品全称 *')}>
                     <input
                       type="text"
                       value={name}
@@ -850,17 +983,26 @@ export function SettingsView({
                       minLength={2}
                       placeholder={
                         category === 'BAJA LEBAR'
-                          ? 'Contoh: Pelat Baja Lebar Hot Rolled SS400 12mm'
+                          ? tr(
+                              'Contoh: Pelat Baja Lebar Hot Rolled SS400 12mm',
+                              '示例：热轧宽幅钢板 SS400 12mm'
+                            )
                           : category === 'BAJA BALOK'
-                          ? 'Contoh: Baja Balok H-Beam 250x250x9x14'
-                          : 'Contoh: Baja Bulat Round Bar S45C Ø32mm'
+                          ? tr(
+                              'Contoh: Baja Balok H-Beam 250x250x9x14',
+                              '示例：H型钢 250x250x9x14'
+                            )
+                          : tr(
+                              'Contoh: Baja Bulat Round Bar S45C Ø32mm',
+                              '示例：圆钢 S45C Ø32mm'
+                            )
                       }
                       className="input-field"
                       required
                     />
                   </ProductField>
                 </div>
-                <ProductField label="Revisi Spesifikasi">
+                <ProductField label={tr('Revisi Spesifikasi', '规格版本')}>
                   <input
                     type="text"
                     value={specRevision}
@@ -875,20 +1017,20 @@ export function SettingsView({
               {/* 1. PELANGGAN */}
               <div className="pt-4 border-t border-slate-200 space-y-3">
                 <h4 className="font-display font-bold text-sm text-[#102A43]">
-                  1. Pelanggan ({category})
+                  {tr(`1. Pelanggan (${category})`, `1. 客户信息（${productCategoryLabel(category)}）`)}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <ProductField label="Nama Pelanggan / Buyer *">
+                  <ProductField label={tr('Nama Pelanggan / Buyer *', '客户 / 买方名称 *')}>
                     <input
                       type="text"
                       value={customerName}
                       onChange={(e) => setCustomerName(e.target.value)}
-                      placeholder="PT / Buyer / Proyek"
+                      placeholder={tr('PT / Buyer / Proyek', '公司 / 买方 / 项目')}
                       className="input-field"
                       required
                     />
                   </ProductField>
-                  <ProductField label="Kode Pelanggan">
+                  <ProductField label={tr('Kode Pelanggan', '客户编码')}>
                     <input
                       type="text"
                       value={customerCode}
@@ -897,7 +1039,7 @@ export function SettingsView({
                       className="input-field font-mono"
                     />
                   </ProductField>
-                  <ProductField label="Segmen / Tujuan Pasar">
+                  <ProductField label={tr('Segmen / Tujuan Pasar', '市场分区')}>
                     <select
                       value={marketSegment}
                       onChange={(e) =>
@@ -905,17 +1047,20 @@ export function SettingsView({
                       }
                       className="input-field"
                     >
-                      <option value="Domestik">Domestik</option>
-                      <option value="Export">Export</option>
-                      <option value="OEM / Proyek">OEM / Proyek</option>
+                      <option value="Domestik">{marketSegmentLabel('Domestik')}</option>
+                      <option value="Export">{marketSegmentLabel('Export')}</option>
+                      <option value="OEM / Proyek">{marketSegmentLabel('OEM / Proyek')}</option>
                     </select>
                   </ProductField>
-                  <ProductField label="Persyaratan Khusus Pelanggan">
+                  <ProductField label={tr('Persyaratan Khusus Pelanggan', '客户特殊要求')}>
                     <input
                       type="text"
                       value={customerRequirement}
                       onChange={(e) => setCustomerRequirement(e.target.value)}
-                      placeholder="Marking, bundling, sertifikat mill..."
+                      placeholder={tr(
+                        'Marking, bundling, sertifikat mill...',
+                        '喷码、打捆、材质证明书等...'
+                      )}
                       className="input-field"
                     />
                   </ProductField>
@@ -925,10 +1070,13 @@ export function SettingsView({
               {/* 2. SPESIFIKASI */}
               <div className="pt-4 border-t border-slate-200 space-y-3">
                 <h4 className="font-display font-bold text-sm text-[#102A43]">
-                  2. Spesifikasi Teknis ({category})
+                  {tr(
+                    `2. Spesifikasi Teknis (${category})`,
+                    `2. 技术规格（${productCategoryLabel(category)}）`
+                  )}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                  <ProductField label="Grade / Mutu Baja *">
+                  <ProductField label={tr('Grade / Mutu Baja *', '钢种牌号 *')}>
                     <input
                       type="text"
                       value={steelGrade}
@@ -938,7 +1086,7 @@ export function SettingsView({
                       required
                     />
                   </ProductField>
-                  <ProductField label="Standar Acuan">
+                  <ProductField label={tr('Standar Acuan', '执行标准')}>
                     <input
                       type="text"
                       value={standardReference}
@@ -947,7 +1095,7 @@ export function SettingsView({
                       className="input-field"
                     />
                   </ProductField>
-                  <ProductField label="Panjang Standar (mm)">
+                  <ProductField label={tr('Panjang Standar (mm)', '标准长度 (mm)')}>
                     <input
                       type="number"
                       step="any"
@@ -956,7 +1104,7 @@ export function SettingsView({
                       className="input-field font-mono tabular-nums"
                     />
                   </ProductField>
-                  <ProductField label="Berat Standar (kg)">
+                  <ProductField label={tr('Berat Standar (kg)', '标准重量 (kg)')}>
                     <input
                       type="number"
                       step="any"
@@ -968,7 +1116,7 @@ export function SettingsView({
 
                   {category === 'BAJA LEBAR' && (
                     <>
-                      <ProductField label="Lebar Standar (mm)">
+                      <ProductField label={tr('Lebar Standar (mm)', '标准宽度 (mm)')}>
                         <input
                           type="number"
                           step="any"
@@ -977,7 +1125,7 @@ export function SettingsView({
                           className="input-field font-mono tabular-nums"
                         />
                       </ProductField>
-                      <ProductField label="Ketebalan Standar (mm)">
+                      <ProductField label={tr('Ketebalan Standar (mm)', '标准厚度 (mm)')}>
                         <input
                           type="number"
                           step="any"
@@ -991,7 +1139,7 @@ export function SettingsView({
 
                   {category === 'BAJA BALOK' && (
                     <>
-                      <ProductField label="Ukuran Profil (H-Beam / WF / IWF)">
+                      <ProductField label={tr('Ukuran Profil (H-Beam / WF / IWF)', '型钢规格 (H-Beam / WF / IWF)')}>
                         <input
                           type="text"
                           value={profileSize}
@@ -1000,7 +1148,7 @@ export function SettingsView({
                           className="input-field font-mono"
                         />
                       </ProductField>
-                      <ProductField label="Lebar Flens (mm)">
+                      <ProductField label={tr('Lebar Flens (mm)', '翼缘宽度 (mm)')}>
                         <input
                           type="number"
                           step="any"
@@ -1009,7 +1157,7 @@ export function SettingsView({
                           className="input-field font-mono tabular-nums"
                         />
                       </ProductField>
-                      <ProductField label="Tebal Web (mm)">
+                      <ProductField label={tr('Tebal Web (mm)', '腹板厚度 (mm)')}>
                         <input
                           type="number"
                           step="any"
@@ -1018,7 +1166,7 @@ export function SettingsView({
                           className="input-field font-mono tabular-nums"
                         />
                       </ProductField>
-                      <ProductField label="Tebal Flens (mm)">
+                      <ProductField label={tr('Tebal Flens (mm)', '翼缘厚度 (mm)')}>
                         <input
                           type="number"
                           step="any"
@@ -1032,7 +1180,7 @@ export function SettingsView({
 
                   {category === 'BAJA BULAT' && (
                     <>
-                      <ProductField label="Diameter Standar (mm)">
+                      <ProductField label={tr('Diameter Standar (mm)', '标准直径 (mm)')}>
                         <input
                           type="number"
                           step="any"
@@ -1041,7 +1189,7 @@ export function SettingsView({
                           className="input-field font-mono tabular-nums"
                         />
                       </ProductField>
-                      <ProductField label="Tipe Penampang / Ujung">
+                      <ProductField label={tr('Tipe Penampang / Ujung', '截面 / 端部类型')}>
                         <input
                           type="text"
                           value={profileSize}
@@ -1053,7 +1201,7 @@ export function SettingsView({
                     </>
                   )}
 
-                  <ProductField label="Kondisi Permukaan / Finishing">
+                  <ProductField label={tr('Kondisi Permukaan / Finishing', '表面状态 / 处理工艺')}>
                     <input
                       type="text"
                       value={surfaceFinish}
@@ -1063,12 +1211,15 @@ export function SettingsView({
                     />
                   </ProductField>
                   <div className={category === 'BAJA BALOK' ? 'sm:col-span-2 lg:col-span-3' : 'sm:col-span-2'}>
-                    <ProductField label="Spesifikasi Mekanis & Catatan Teknis">
+                    <ProductField label={tr('Spesifikasi Mekanis & Catatan Teknis', '力学性能与技术备注')}>
                       <input
                         type="text"
                         value={mechanicalSpec}
                         onChange={(e) => setMechanicalSpec(e.target.value)}
-                        placeholder="Tensile 400-510 MPa, Yield >= 245 MPa, Elongation >= 17%"
+                        placeholder={tr(
+                          'Tensile 400-510 MPa, Yield >= 245 MPa, Elongation >= 17%',
+                          '抗拉 400-510 MPa，屈服 >= 245 MPa，延伸率 >= 17%'
+                        )}
                         className="input-field"
                       />
                     </ProductField>
@@ -1079,16 +1230,19 @@ export function SettingsView({
               {/* 3. TOLERANSI */}
               <div className="pt-4 border-t border-slate-200 space-y-3">
                 <h4 className="font-display font-bold text-sm text-[#102A43]">
-                  3. Toleransi ({category})
+                  {tr(
+                    `3. Toleransi (${category})`,
+                    `3. 公差标准（${productCategoryLabel(category)}）`
+                  )}
                 </h4>
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                   <ProductField
                     label={
                       category === 'BAJA BULAT'
-                        ? 'Toleransi Diameter Min (mm)'
+                        ? tr('Toleransi Diameter Min (mm)', '最小直径公差 (mm)')
                         : category === 'BAJA BALOK'
-                        ? 'Toleransi Tebal Flens Min (mm)'
-                        : 'Toleransi Ketebalan Min (mm)'
+                        ? tr('Toleransi Tebal Flens Min (mm)', '最小翼缘厚度公差 (mm)')
+                        : tr('Toleransi Ketebalan Min (mm)', '最小厚度公差 (mm)')
                     }
                   >
                     <input
@@ -1102,10 +1256,10 @@ export function SettingsView({
                   <ProductField
                     label={
                       category === 'BAJA BULAT'
-                        ? 'Toleransi Diameter Maks (mm)'
+                        ? tr('Toleransi Diameter Maks (mm)', '最大直径公差 (mm)')
                         : category === 'BAJA BALOK'
-                        ? 'Toleransi Tebal Flens Maks (mm)'
-                        : 'Toleransi Ketebalan Maks (mm)'
+                        ? tr('Toleransi Tebal Flens Maks (mm)', '最大翼缘厚度公差 (mm)')
+                        : tr('Toleransi Ketebalan Maks (mm)', '最大厚度公差 (mm)')
                     }
                   >
                     <input
@@ -1116,7 +1270,7 @@ export function SettingsView({
                       className="input-field font-mono tabular-nums"
                     />
                   </ProductField>
-                  <ProductField label="Toleransi Panjang (± mm)">
+                  <ProductField label={tr('Toleransi Panjang (± mm)', '长度公差 (± mm)')}>
                     <input
                       type="number"
                       step="any"
@@ -1127,7 +1281,7 @@ export function SettingsView({
                   </ProductField>
 
                   {category === 'BAJA LEBAR' && (
-                    <ProductField label="Toleransi Lebar (± mm)">
+                    <ProductField label={tr('Toleransi Lebar (± mm)', '宽度公差 (± mm)')}>
                       <input
                         type="number"
                         step="any"
@@ -1139,7 +1293,7 @@ export function SettingsView({
                   )}
 
                   {category === 'BAJA BALOK' && (
-                    <ProductField label="Toleransi Lebar Flens (± mm)">
+                    <ProductField label={tr('Toleransi Lebar Flens (± mm)', '翼缘宽度公差 (± mm)')}>
                       <input
                         type="number"
                         step="any"
@@ -1153,8 +1307,8 @@ export function SettingsView({
                   <ProductField
                     label={
                       category === 'BAJA LEBAR'
-                        ? 'Toleransi Kerataan / Flatness (mm/m)'
-                        : 'Toleransi Kelurusan / Camber (mm/m)'
+                        ? tr('Toleransi Kerataan / Flatness (mm/m)', '平整度公差 (mm/m)')
+                        : tr('Toleransi Kelurusan / Camber (mm/m)', '弯曲度/直线度公差 (mm/m)')
                     }
                   >
                     <input
@@ -1170,8 +1324,8 @@ export function SettingsView({
                     <ProductField
                       label={
                         category === 'BAJA BULAT'
-                          ? 'Toleransi Ovalitas (mm)'
-                          : 'Toleransi Kesikuan / Squareness (mm)'
+                          ? tr('Toleransi Ovalitas (mm)', '不圆度/椭圆度公差 (mm)')
+                          : tr('Toleransi Kesikuan / Squareness (mm)', '垂直度公差 (mm)')
                       }
                     >
                       <input
@@ -1184,7 +1338,7 @@ export function SettingsView({
                     </ProductField>
                   )}
 
-                  <ProductField label="Toleransi Berat (%)">
+                  <ProductField label={tr('Toleransi Berat (%)', '重量公差 (%)')}>
                     <input
                       type="number"
                       step="any"
@@ -1195,12 +1349,15 @@ export function SettingsView({
                   </ProductField>
 
                   <div className={category === 'BAJA LEBAR' ? 'sm:col-span-2' : ''}>
-                    <ProductField label="Catatan Toleransi">
+                    <ProductField label={tr('Catatan Toleransi', '公差备注')}>
                       <input
                         type="text"
                         value={toleranceNotes}
                         onChange={(e) => setToleranceNotes(e.target.value)}
-                        placeholder="Kelas toleransi khusus pelanggan / standar..."
+                        placeholder={tr(
+                          'Kelas toleransi khusus pelanggan / standar...',
+                          '客户或标准特殊公差等级说明...'
+                        )}
                         className="input-field"
                       />
                     </ProductField>
@@ -1217,10 +1374,10 @@ export function SettingsView({
                   <Plus className="w-4 h-4" />
                   <span>
                     {saving
-                      ? 'Menyimpan...'
+                      ? tr('Menyimpan...', '保存中...')
                       : editingProductId
-                      ? 'Simpan Perubahan Produk'
-                      : 'Simpan Master Produk'}
+                      ? tr('Simpan Perubahan Produk', '保存产品修改')
+                      : tr('Simpan Master Produk', '保存产品主数据')}
                   </span>
                 </button>
               </div>
@@ -1233,7 +1390,10 @@ export function SettingsView({
               type="text"
               value={productSearch}
               onChange={(e) => setProductSearch(e.target.value)}
-              placeholder="Cari kode produk, nama, pelanggan, grade, atau standar..."
+              placeholder={tr(
+                'Cari kode produk, nama, pelanggan, grade, atau standar...',
+                '搜索产品编码、名称、客户、牌号或标准...'
+              )}
               className="flex-1 px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[40px]"
             />
             <select
@@ -1241,10 +1401,10 @@ export function SettingsView({
               onChange={(e) => setProductCategoryFilter(e.target.value)}
               className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[40px]"
             >
-              <option value="ALL">Semua Kategori</option>
+              <option value="ALL">{tr('Semua Kategori', '全部类别')}</option>
               {PRODUCT_CATEGORIES.map((c) => (
                 <option key={c} value={c}>
-                  {c}
+                  {productCategoryLabel(c)}
                 </option>
               ))}
             </select>
@@ -1255,18 +1415,21 @@ export function SettingsView({
               <table className="w-full text-left border-collapse text-sm">
                 <thead>
                   <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                    <th className="py-3 px-4">Kode &amp; Kategori</th>
-                    <th className="py-3 px-4">1. Pelanggan</th>
-                    <th className="py-3 px-4">2. Spesifikasi</th>
-                    <th className="py-3 px-4">3. Toleransi</th>
-                    <th className="py-3 px-4 text-right">Aksi</th>
+                    <th className="py-3 px-4">{tr('Kode & Kategori', '编码与类别')}</th>
+                    <th className="py-3 px-4">{tr('1. Pelanggan', '1. 客户')}</th>
+                    <th className="py-3 px-4">{tr('2. Spesifikasi', '2. 技术规格')}</th>
+                    <th className="py-3 px-4">{tr('3. Toleransi', '3. 公差')}</th>
+                    <th className="py-3 px-4 text-right">{tr('Aksi', '操作')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
                   {filteredProducts.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="py-10 text-center text-slate-500">
-                        Belum ada master produk baja yang sesuai.
+                        {tr(
+                          'Belum ada master produk baja yang sesuai.',
+                          '暂无匹配的钢材产品主数据。'
+                        )}
                       </td>
                     </tr>
                   ) : (
@@ -1279,12 +1442,16 @@ export function SettingsView({
                         <tr key={p.id} className="hover:bg-slate-50">
                           <td className="py-3 px-4 whitespace-nowrap">
                             <div className="font-mono text-xs font-semibold text-[#102A43]">{p.code}</div>
-                            <div className="text-[11px] font-medium text-[#2563A6]">{p.category}</div>
+                            <div className="text-[11px] font-medium text-[#2563A6]">
+                              {productCategoryLabel(p.category)}
+                            </div>
                             <div className="text-[11px] font-mono text-slate-400">{p.specRevision}</div>
                           </td>
                           <td className="py-3 px-4 text-xs">
                             <div className="font-semibold text-[#102A43]">{custName}</div>
-                            {seg && <div className="text-slate-500">{seg}</div>}
+                            {seg && (
+                              <div className="text-slate-500">{marketSegmentLabel(seg)}</div>
+                            )}
                             {p.customerDetail?.customerCode && (
                               <div className="font-mono text-[11px] text-slate-400">
                                 {p.customerDetail.customerCode}
@@ -1294,26 +1461,27 @@ export function SettingsView({
                           <td className="py-3 px-4 text-xs">
                             <div className="font-medium text-[#102A43]">{p.name}</div>
                             <div className="text-slate-600 font-mono">
-                              Grade: {grade}
+                              {tr('Grade', '牌号')}: {grade}
                               {stdRef ? ` · ${stdRef}` : ''}
                             </div>
                             <div className="text-[11px] text-slate-500 font-mono tabular-nums">
                               {p.category === 'BAJA LEBAR' &&
-                                `P:${p.standardLengthMm ?? '-'} × L:${p.standardWidthMm ?? '-'} × T:${p.standardThicknessMm ?? '-'} mm`}
+                                `${tr('P', '长')}:${p.standardLengthMm ?? '-'} × ${tr('L', '宽')}:${p.standardWidthMm ?? '-'} × ${tr('T', '厚')}:${p.standardThicknessMm ?? '-'} mm`}
                               {p.category === 'BAJA BALOK' &&
-                                `${p.specificationDetail?.profileSize || 'Profil'} · P:${p.standardLengthMm ?? '-'} mm · Flens:${p.specificationDetail?.flangeWidthMm ?? p.standardWidthMm ?? '-'} mm`}
+                                `${p.specificationDetail?.profileSize || tr('Profil', '型材')} · ${tr('P', '长')}:${p.standardLengthMm ?? '-'} mm · ${tr('Flens', '翼缘')}:${p.specificationDetail?.flangeWidthMm ?? p.standardWidthMm ?? '-'} mm`}
                               {p.category === 'BAJA BULAT' &&
-                                `Ø:${p.standardDiameterMm ?? '-'} mm × P:${p.standardLengthMm ?? '-'} mm`}
+                                `Ø:${p.standardDiameterMm ?? '-'} mm × ${tr('P', '长')}:${p.standardLengthMm ?? '-'} mm`}
                               {` · ${p.standardWeightKg ?? '-'} kg`}
                             </div>
                           </td>
                           <td className="py-3 px-4 font-mono text-xs tabular-nums">
                             <div className="text-[#102A43] font-semibold">
-                              {p.category === 'BAJA BULAT' ? 'Ø ' : 'Tebal '}
+                              {p.category === 'BAJA BULAT' ? 'Ø ' : tr('Tebal ', '厚度 ')}
                               {p.toleranceMinMm ?? '-'} – {p.toleranceMaxMm ?? '-'} mm
                             </div>
                             <div className="text-[11px] text-slate-500">
-                              Panjang: ±{p.toleranceDetail?.lengthToleranceMm ?? 0} mm · Berat: ±
+                              {tr('Panjang', '长度')}: ±{p.toleranceDetail?.lengthToleranceMm ?? 0} mm ·{' '}
+                              {tr('Berat', '重量')}: ±
                               {p.toleranceDetail?.weightTolerancePct ?? p.weightTolerancePct ?? 0}%
                             </div>
                           </td>
@@ -1324,7 +1492,7 @@ export function SettingsView({
                                 onClick={() => setSelectedProductDetail(p)}
                                 className="px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-[#102A43] hover:bg-slate-100 cursor-pointer"
                               >
-                                Detail
+                                {tr('Detail', '详情')}
                               </button>
                               {(permissions.canManageSettings || permissions.canEvaluateInspection) && (
                                 <button
@@ -1332,7 +1500,7 @@ export function SettingsView({
                                   onClick={() => handleEditProduct(p)}
                                   className="px-2.5 py-1.5 rounded-md border border-[#2563A6]/30 text-xs font-medium text-[#2563A6] hover:bg-sky-50 cursor-pointer"
                                 >
-                                  Edit
+                                  {tr('Edit', '编辑')}
                                 </button>
                               )}
                               {permissions.canDeleteRecords && p.id && (
@@ -1342,7 +1510,7 @@ export function SettingsView({
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
                                 >
                                   <Trash2 className="w-3.5 h-3.5" />
-                                  <span>Hapus</span>
+                                  <span>{tr('Hapus', '删除')}</span>
                                 </button>
                               )}
                             </div>
@@ -1363,7 +1531,9 @@ export function SettingsView({
                 <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
                   <div>
                     <div className="font-mono text-xs font-semibold text-[#2563A6]">
-                      {selectedProductDetail.code} · {selectedProductDetail.category} · {selectedProductDetail.specRevision}
+                      {selectedProductDetail.code} ·{' '}
+                      {productCategoryLabel(selectedProductDetail.category)} ·{' '}
+                      {selectedProductDetail.specRevision}
                     </div>
                     <h3 className="font-display font-bold text-lg text-[#102A43] mt-0.5">
                       {selectedProductDetail.name}
@@ -1374,84 +1544,220 @@ export function SettingsView({
                     onClick={() => setSelectedProductDetail(null)}
                     className="px-3 py-1.5 rounded-lg border border-slate-200 text-xs font-medium text-slate-600 hover:bg-slate-100 cursor-pointer"
                   >
-                    Tutup
+                    {tr('Tutup', '关闭')}
                   </button>
                 </div>
 
                 <div className="space-y-4 text-xs">
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                    <div className="font-bold text-[#102A43]">1. Pelanggan</div>
-                    <div>Nama Pelanggan: <strong>{selectedProductDetail.customerDetail?.customerName || selectedProductDetail.customerName || '-'}</strong></div>
-                    <div>Kode Pelanggan: <span className="font-mono">{selectedProductDetail.customerDetail?.customerCode || '-'}</span></div>
-                    <div>Segmen Pasar: {selectedProductDetail.customerDetail?.marketSegment || '-'}</div>
-                    <div>Persyaratan Khusus: {selectedProductDetail.customerDetail?.customerRequirement || '-'}</div>
+                    <div className="font-bold text-[#102A43]">
+                      {tr('1. Pelanggan', '1. 客户信息')}
+                    </div>
+                    <div>
+                      {tr('Nama Pelanggan', '客户名称')}:{' '}
+                      <strong>
+                        {selectedProductDetail.customerDetail?.customerName ||
+                          selectedProductDetail.customerName ||
+                          '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      {tr('Kode Pelanggan', '客户编码')}:{' '}
+                      <span className="font-mono">
+                        {selectedProductDetail.customerDetail?.customerCode || '-'}
+                      </span>
+                    </div>
+                    <div>
+                      {tr('Segmen Pasar', '市场分区')}:{' '}
+                      {selectedProductDetail.customerDetail?.marketSegment
+                        ? marketSegmentLabel(selectedProductDetail.customerDetail.marketSegment)
+                        : '-'}
+                    </div>
+                    <div>
+                      {tr('Persyaratan Khusus', '客户特殊要求')}:{' '}
+                      {selectedProductDetail.customerDetail?.customerRequirement || '-'}
+                    </div>
                   </div>
 
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                    <div className="font-bold text-[#102A43]">2. Spesifikasi ({selectedProductDetail.category})</div>
-                    <div>Grade / Mutu Baja: <strong className="font-mono">{selectedProductDetail.specificationDetail?.steelGrade || selectedProductDetail.steelGrade || '-'}</strong></div>
-                    <div>Standar Acuan: {selectedProductDetail.specificationDetail?.standardReference || selectedProductDetail.standardReference || '-'}</div>
-                    <div>Panjang Standar: <span className="font-mono">{selectedProductDetail.standardLengthMm ?? '-'} mm</span></div>
+                    <div className="font-bold text-[#102A43]">
+                      {tr(
+                        `2. Spesifikasi (${selectedProductDetail.category})`,
+                        `2. 技术规格（${productCategoryLabel(selectedProductDetail.category)}）`
+                      )}
+                    </div>
+                    <div>
+                      {tr('Grade / Mutu Baja', '钢种牌号')}:{' '}
+                      <strong className="font-mono">
+                        {selectedProductDetail.specificationDetail?.steelGrade ||
+                          selectedProductDetail.steelGrade ||
+                          '-'}
+                      </strong>
+                    </div>
+                    <div>
+                      {tr('Standar Acuan', '执行标准')}:{' '}
+                      {selectedProductDetail.specificationDetail?.standardReference ||
+                        selectedProductDetail.standardReference ||
+                        '-'}
+                    </div>
+                    <div>
+                      {tr('Panjang Standar', '标准长度')}:{' '}
+                      <span className="font-mono">
+                        {selectedProductDetail.standardLengthMm ?? '-'} mm
+                      </span>
+                    </div>
                     {selectedProductDetail.category === 'BAJA LEBAR' && (
                       <>
-                        <div>Lebar Standar: <span className="font-mono">{selectedProductDetail.standardWidthMm ?? '-'} mm</span></div>
-                        <div>Ketebalan Standar: <span className="font-mono">{selectedProductDetail.standardThicknessMm ?? '-'} mm</span></div>
+                        <div>
+                          {tr('Lebar Standar', '标准宽度')}:{' '}
+                          <span className="font-mono">
+                            {selectedProductDetail.standardWidthMm ?? '-'} mm
+                          </span>
+                        </div>
+                        <div>
+                          {tr('Ketebalan Standar', '标准厚度')}:{' '}
+                          <span className="font-mono">
+                            {selectedProductDetail.standardThicknessMm ?? '-'} mm
+                          </span>
+                        </div>
                       </>
                     )}
                     {selectedProductDetail.category === 'BAJA BALOK' && (
                       <>
-                        <div>Ukuran Profil: <span className="font-mono">{selectedProductDetail.specificationDetail?.profileSize || '-'}</span></div>
-                        <div>Lebar Flens: <span className="font-mono">{selectedProductDetail.specificationDetail?.flangeWidthMm ?? selectedProductDetail.standardWidthMm ?? '-'} mm</span></div>
-                        <div>Tebal Web / Flens: <span className="font-mono">{selectedProductDetail.specificationDetail?.webThicknessMm ?? '-'} / {selectedProductDetail.specificationDetail?.flangeThicknessMm ?? selectedProductDetail.standardThicknessMm ?? '-'} mm</span></div>
+                        <div>
+                          {tr('Ukuran Profil', '型钢规格')}:{' '}
+                          <span className="font-mono">
+                            {selectedProductDetail.specificationDetail?.profileSize || '-'}
+                          </span>
+                        </div>
+                        <div>
+                          {tr('Lebar Flens', '翼缘宽度')}:{' '}
+                          <span className="font-mono">
+                            {selectedProductDetail.specificationDetail?.flangeWidthMm ??
+                              selectedProductDetail.standardWidthMm ??
+                              '-'}{' '}
+                            mm
+                          </span>
+                        </div>
+                        <div>
+                          {tr('Tebal Web / Flens', '腹板 / 翼缘厚度')}:{' '}
+                          <span className="font-mono">
+                            {selectedProductDetail.specificationDetail?.webThicknessMm ?? '-'} /{' '}
+                            {selectedProductDetail.specificationDetail?.flangeThicknessMm ??
+                              selectedProductDetail.standardThicknessMm ??
+                              '-'}{' '}
+                            mm
+                          </span>
+                        </div>
                       </>
                     )}
                     {selectedProductDetail.category === 'BAJA BULAT' && (
                       <>
-                        <div>Diameter Standar: <span className="font-mono">{selectedProductDetail.standardDiameterMm ?? '-'} mm</span></div>
-                        <div>Penampang / Ujung: {selectedProductDetail.specificationDetail?.profileSize || '-'}</div>
+                        <div>
+                          {tr('Diameter Standar', '标准直径')}:{' '}
+                          <span className="font-mono">
+                            {selectedProductDetail.standardDiameterMm ?? '-'} mm
+                          </span>
+                        </div>
+                        <div>
+                          {tr('Penampang / Ujung', '截面 / 端部')}:{' '}
+                          {selectedProductDetail.specificationDetail?.profileSize || '-'}
+                        </div>
                       </>
                     )}
-                    <div>Berat Standar: <span className="font-mono">{selectedProductDetail.standardWeightKg ?? '-'} kg</span></div>
-                    <div>Finishing Permukaan: {selectedProductDetail.specificationDetail?.surfaceFinish || '-'}</div>
-                    <div>Spesifikasi Mekanis: {selectedProductDetail.specificationDetail?.mechanicalSpec || '-'}</div>
+                    <div>
+                      {tr('Berat Standar', '标准重量')}:{' '}
+                      <span className="font-mono">
+                        {selectedProductDetail.standardWeightKg ?? '-'} kg
+                      </span>
+                    </div>
+                    <div>
+                      {tr('Finishing Permukaan', '表面处理')}:{' '}
+                      {selectedProductDetail.specificationDetail?.surfaceFinish || '-'}
+                    </div>
+                    <div>
+                      {tr('Spesifikasi Mekanis', '力学性能')}:{' '}
+                      {selectedProductDetail.specificationDetail?.mechanicalSpec || '-'}
+                    </div>
                   </div>
 
                   <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                    <div className="font-bold text-[#102A43]">3. Toleransi ({selectedProductDetail.category})</div>
+                    <div className="font-bold text-[#102A43]">
+                      {tr(
+                        `3. Toleransi (${selectedProductDetail.category})`,
+                        `3. 公差标准（${productCategoryLabel(selectedProductDetail.category)}）`
+                      )}
+                    </div>
                     <div>
                       {selectedProductDetail.category === 'BAJA BULAT'
-                        ? 'Toleransi Diameter'
+                        ? tr('Toleransi Diameter', '直径公差')
                         : selectedProductDetail.category === 'BAJA BALOK'
-                        ? 'Toleransi Tebal Flens'
-                        : 'Toleransi Ketebalan'}:{' '}
+                        ? tr('Toleransi Tebal Flens', '翼缘厚度公差')
+                        : tr('Toleransi Ketebalan', '厚度公差')}
+                      :{' '}
                       <strong className="font-mono">
-                        {selectedProductDetail.toleranceMinMm ?? '-'} – {selectedProductDetail.toleranceMaxMm ?? '-'} mm
+                        {selectedProductDetail.toleranceMinMm ?? '-'} –{' '}
+                        {selectedProductDetail.toleranceMaxMm ?? '-'} mm
                       </strong>
                     </div>
-                    <div>Toleransi Panjang: <span className="font-mono">±{selectedProductDetail.toleranceDetail?.lengthToleranceMm ?? '-'} mm</span></div>
+                    <div>
+                      {tr('Toleransi Panjang', '长度公差')}:{' '}
+                      <span className="font-mono">
+                        ±{selectedProductDetail.toleranceDetail?.lengthToleranceMm ?? '-'} mm
+                      </span>
+                    </div>
                     {selectedProductDetail.category === 'BAJA LEBAR' && (
-                      <div>Toleransi Lebar: <span className="font-mono">±{selectedProductDetail.toleranceDetail?.widthToleranceMm ?? '-'} mm</span></div>
+                      <div>
+                        {tr('Toleransi Lebar', '宽度公差')}:{' '}
+                        <span className="font-mono">
+                          ±{selectedProductDetail.toleranceDetail?.widthToleranceMm ?? '-'} mm
+                        </span>
+                      </div>
                     )}
                     {selectedProductDetail.category === 'BAJA BALOK' && (
-                      <div>Toleransi Lebar Flens: <span className="font-mono">±{selectedProductDetail.toleranceDetail?.flangeToleranceMm ?? '-'} mm</span></div>
+                      <div>
+                        {tr('Toleransi Lebar Flens', '翼缘宽度公差')}:{' '}
+                        <span className="font-mono">
+                          ±{selectedProductDetail.toleranceDetail?.flangeToleranceMm ?? '-'} mm
+                        </span>
+                      </div>
                     )}
                     <div>
                       {selectedProductDetail.category === 'BAJA LEBAR'
-                        ? 'Kerataan / Flatness'
-                        : 'Kelurusan / Camber'}:{' '}
-                      <span className="font-mono">{selectedProductDetail.toleranceDetail?.flatnessOrStraightnessMm ?? '-'} mm/m</span>
+                        ? tr('Kerataan / Flatness', '平整度')
+                        : tr('Kelurusan / Camber', '弯曲度 / 直线度')}
+                      :{' '}
+                      <span className="font-mono">
+                        {selectedProductDetail.toleranceDetail?.flatnessOrStraightnessMm ?? '-'}{' '}
+                        mm/m
+                      </span>
                     </div>
                     {selectedProductDetail.category !== 'BAJA LEBAR' && (
                       <div>
                         {selectedProductDetail.category === 'BAJA BULAT'
-                          ? 'Ovalitas'
-                          : 'Kesikuan / Squareness'}:{' '}
-                        <span className="font-mono">{selectedProductDetail.toleranceDetail?.ovalityOrSquarenessMm ?? '-'} mm</span>
+                          ? tr('Ovalitas', '不圆度')
+                          : tr('Kesikuan / Squareness', '垂直度')}
+                        :{' '}
+                        <span className="font-mono">
+                          {selectedProductDetail.toleranceDetail?.ovalityOrSquarenessMm ?? '-'} mm
+                        </span>
                       </div>
                     )}
-                    <div>Toleransi Berat: <span className="font-mono">±{selectedProductDetail.toleranceDetail?.weightTolerancePct ?? selectedProductDetail.weightTolerancePct ?? 0}%</span></div>
+                    <div>
+                      {tr('Toleransi Berat', '重量公差')}:{' '}
+                      <span className="font-mono">
+                        ±
+                        {selectedProductDetail.toleranceDetail?.weightTolerancePct ??
+                          selectedProductDetail.weightTolerancePct ??
+                          0}
+                        %
+                      </span>
+                    </div>
                     {selectedProductDetail.toleranceDetail?.notes && (
-                      <div>Catatan Toleransi: {selectedProductDetail.toleranceDetail.notes}</div>
+                      <div>
+                        {tr('Catatan Toleransi', '公差备注')}:{' '}
+                        {selectedProductDetail.toleranceDetail.notes}
+                      </div>
                     )}
                   </div>
                 </div>
@@ -1461,7 +1767,7 @@ export function SettingsView({
 
           <ConfirmDeleteModal
             open={Boolean(deleteTargetProduct)}
-            title="Hapus Master Produk Baja"
+            title={tr('Hapus Master Produk Baja', '删除钢材产品主数据')}
             itemLabel={
               deleteTargetProduct ? `${deleteTargetProduct.code} · ${deleteTargetProduct.name}` : ''
             }
@@ -1477,20 +1783,44 @@ export function SettingsView({
         <div className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
           <div>
             <h3 className="font-display font-bold text-base text-[#102A43]">
-              Matriks Otoritas Persetujuan Resmi PT. TTRI (QM-GP)
+              {tr(
+                'Matriks Otoritas Persetujuan Resmi PT. TTRI (QM-GP)',
+                'PT. TTRI 官方审批权限矩阵 (QM-GP)'
+              )}
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              Menentukan kebijakan referensi peran yang berwenang mengesahkan evaluasi produk, menutup laporan pelanggaran, dan menerbitkan dokumen terkendali. Penegakan izin keamanan server tetap mengunci pengesahan hanya untuk Administrator, QM-GP Manager, dan Quality Supervisor.
+              {tr(
+                'Menentukan kebijakan referensi peran yang berwenang mengesahkan evaluasi produk, menutup laporan pelanggaran, dan menerbitkan dokumen terkendali. Penegakan izin keamanan server tetap mengunci pengesahan hanya untuk Administrator, QM-GP Manager, dan Quality Supervisor.',
+                '用于配置负责产品评估批准、违规结案和受控文件发布的参考角色。服务器安全规则仍仅允许管理员、QM-GP 经理和质量主管执行审批。'
+              )}
             </p>
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
             {[
-              { key: 'bajaLebarApproverRoles' as const, label: 'Pengesahan Inspeksi BAJA LEBAR' },
-              { key: 'bajaBalokApproverRoles' as const, label: 'Pengesahan Inspeksi BAJA BALOK' },
-              { key: 'bajaBulatApproverRoles' as const, label: 'Pengesahan Inspeksi BAJA BULAT' },
-              { key: 'ncrCloserRoles' as const, label: 'Verifikasi & Penutupan NCR' },
-              { key: 'capaApproverRoles' as const, label: 'Persetujuan Efektivitas CAPA' },
-              { key: 'documentPublisherRoles' as const, label: 'Penerbitan Dokumen Terkendali' },
+              {
+                key: 'bajaLebarApproverRoles' as const,
+                label: tr('Pengesahan Inspeksi BAJA LEBAR', '宽幅钢检验审批'),
+              },
+              {
+                key: 'bajaBalokApproverRoles' as const,
+                label: tr('Pengesahan Inspeksi BAJA BALOK', '型钢检验审批'),
+              },
+              {
+                key: 'bajaBulatApproverRoles' as const,
+                label: tr('Pengesahan Inspeksi BAJA BULAT', '圆钢检验审批'),
+              },
+              {
+                key: 'ncrCloserRoles' as const,
+                label: tr('Verifikasi & Penutupan NCR', 'NCR 核查与结案'),
+              },
+              {
+                key: 'capaApproverRoles' as const,
+                label: tr('Persetujuan Efektivitas CAPA', 'CAPA 有效性审批'),
+              },
+              {
+                key: 'documentPublisherRoles' as const,
+                label: tr('Penerbitan Dokumen Terkendali', '受控文件发布'),
+              },
             ].map((row) => (
               <div key={row.key} className="p-4 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
                 <div className="font-semibold text-[#102A43]">{row.label}</div>
@@ -1510,7 +1840,7 @@ export function SettingsView({
                             setMatrix({ ...matrix, [row.key]: next });
                           }}
                         />
-                        <span>{r}</span>
+                        <span>{userRoleLabel(r)}</span>
                       </label>
                     );
                   })}
@@ -1526,7 +1856,9 @@ export function SettingsView({
                 disabled={saving}
                 className="px-5 py-2.5 rounded-lg bg-[#102A43] text-white text-xs font-semibold cursor-pointer"
               >
-                {saving ? 'Menyimpan...' : 'Simpan Matriks Otoritas'}
+                {saving
+                  ? tr('Menyimpan...', '保存中...')
+                  : tr('Simpan Matriks Otoritas', '保存权限矩阵')}
               </button>
             </div>
           )}
@@ -1539,17 +1871,19 @@ export function SettingsView({
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center gap-2 font-display font-bold text-sm text-[#102A43]">
               <Clock className="w-4 h-4 text-[#2563A6]" />
-              <span>Log Aktivitas Pengguna (Audit Trail)</span>
+              <span>{tr('Log Aktivitas Pengguna (Audit Trail)', '用户活动日志（审计追踪）')}</span>
             </div>
             <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 text-xs">
               {logs.length === 0 ? (
-                <p className="py-6 text-slate-400">Belum ada aktivitas tercatat.</p>
+                <p className="py-6 text-slate-400">
+                  {tr('Belum ada aktivitas tercatat.', '暂无活动记录。')}
+                </p>
               ) : (
                 logs.map((l) => (
                   <div key={l.id} className="py-2.5">
                     <div className="font-semibold text-[#102A43]">{l.action}</div>
                     <div className="text-slate-500">
-                      {l.userName} ({l.userRole}) · {l.module}
+                      {l.userName} ({userRoleLabel(l.userRole)}) · {l.module}
                     </div>
                     {l.details && <div className="text-slate-600 mt-0.5">{l.details}</div>}
                   </div>
@@ -1561,11 +1895,13 @@ export function SettingsView({
           <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
             <div className="flex items-center gap-2 font-display font-bold text-sm text-[#102A43]">
               <Shield className="w-4 h-4 text-emerald-600" />
-              <span>Riwayat Persetujuan (Approval Records)</span>
+              <span>{tr('Riwayat Persetujuan (Approval Records)', '审批历史记录')}</span>
             </div>
             <div className="max-h-96 overflow-y-auto divide-y divide-slate-100 text-xs">
               {approvals.length === 0 ? (
-                <p className="py-6 text-slate-400">Belum ada riwayat pengesahan.</p>
+                <p className="py-6 text-slate-400">
+                  {tr('Belum ada riwayat pengesahan.', '暂无审批记录。')}
+                </p>
               ) : (
                 approvals.map((a) => (
                   <div key={a.id} className="py-2.5">
@@ -1573,7 +1909,7 @@ export function SettingsView({
                       {a.entityNumber} · {a.action} ({a.newStatus})
                     </div>
                     <div className="text-slate-500">
-                      Oleh: {a.approverName} ({a.approverRole})
+                      {tr('Oleh', '操作人')}: {a.approverName} ({userRoleLabel(a.approverRole)})
                     </div>
                     {a.notes && <div className="text-slate-600 mt-0.5">{a.notes}</div>}
                   </div>

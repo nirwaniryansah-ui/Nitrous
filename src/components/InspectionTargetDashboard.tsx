@@ -20,6 +20,7 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import { saveStockpileTarget } from '../lib/dbService';
 import {
   DAILY_INSPECTION_TARGETS,
@@ -109,6 +110,7 @@ export function InspectionTargetDashboard({
   onRefresh,
 }: InspectionTargetDashboardProps) {
   const { profile } = useAuth();
+  const { tr, dateLocale, groupUnitLabel, productCategoryLabel } = useLanguage();
   const [selectedDate, setSelectedDate] = useState<string>(() => getTodayDateString());
   const [stockpileInput, setStockpileInput] = useState('');
   const [targetExportInput, setTargetExportInput] = useState(String(DAILY_INSPECTION_TARGETS.bajaExport));
@@ -210,7 +212,10 @@ export function InspectionTargetDashboard({
     if (totalBars <= 0 && exportTotal <= 0 && balokTotal <= 0 && bulatTotal <= 0) {
       setStockpileMsg({
         type: 'err',
-        text: 'Masukkan minimal satu target harian atau jumlah batangan masuk stockpile lebih dari 0.',
+        text: tr(
+          'Masukkan minimal satu target harian atau jumlah batangan masuk stockpile lebih dari 0.',
+          '请至少输入一项大于 0 的每日目标或入库料场总支数。'
+        ),
       });
       return;
     }
@@ -235,13 +240,16 @@ export function InspectionTargetDashboard({
       );
       setStockpileMsg({
         type: 'ok',
-        text: `Target harian tanggal ${selectedDate} tersimpan. Pembagian per 3 grup: Baja Export ${round2(exportTotal / 3)} btg/grup, Baja Balok ${round2(balokTotal / 3)} btg/grup, Baja Bulat ${round2(bulatTotal / 3)} btg/grup.`,
+        text: tr(
+          `Target harian tanggal ${selectedDate} tersimpan. Pembagian per 3 grup: Baja Export ${round2(exportTotal / 3)} btg/grup, Baja Balok ${round2(balokTotal / 3)} btg/grup, Baja Bulat ${round2(bulatTotal / 3)} btg/grup.`,
+          `${selectedDate} 每日目标已保存。3 班组均分：出口钢材 ${round2(exportTotal / 3)} 支/组，型钢 ${round2(balokTotal / 3)} 支/组，圆钢 ${round2(bulatTotal / 3)} 支/组。`
+        ),
       });
       await onRefresh();
     } catch (err: any) {
       setStockpileMsg({
         type: 'err',
-        text: err?.message || 'Gagal menyimpan target harian & stockpile.',
+        text: err?.message || tr('Gagal menyimpan target harian & stockpile.', '保存每日目标与料场数据失败。'),
       });
     } finally {
       setSavingStockpile(false);
@@ -338,9 +346,9 @@ export function InspectionTargetDashboard({
         allReasons.push({
           id: ins.id || ins.inspectionNumber,
           inspectionNumber: ins.inspectionNumber,
-          group: ins.groupUnit || 'Belum Ditentukan',
+          group: ins.groupUnit || tr('Belum Ditentukan', '未指定'),
           category: ins.category,
-          reason: ins.targetEvaluation.shortfallReason || 'Belum ada keterangan alasan.',
+          reason: ins.targetEvaluation.shortfallReason || tr('Belum ada keterangan alasan.', '暂无未达标原因说明。'),
           missedTargets: ins.targetEvaluation.missedTargets || [],
           belowHalf: Boolean(ins.targetEvaluation.hasBelowHalfTarget),
         });
@@ -387,54 +395,75 @@ export function InspectionTargetDashboard({
 
     const overallBars: TargetBarDatum[] = [
       {
-        name: 'Penerimaan (45% Stockpile)',
-        shortName: 'Penerimaan 45%',
+        name: tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）'),
+        shortName: tr('Penerimaan 45%', '入库 45%'),
         actual: totalPenerimaan,
         target: penerimaanTarget,
         pct: totalPenerimaanTargetPct,
         hasTarget: hasStockpile,
         met: hasStockpile && totalPenerimaan >= penerimaanTarget,
         belowHalf: hasStockpile && totalPenerimaanTargetPct < 50,
-        unitLabel: 'btg',
+        unitLabel: tr('btg', '支'),
         extraNote: hasStockpile
-          ? `${totalPenerimaanSharePct}% dari ${stockpileTotal.toLocaleString('id-ID')} btg stockpile`
-          : 'Menunggu input stockpile Admin',
+          ? tr(
+              `${totalPenerimaanSharePct}% dari ${stockpileTotal.toLocaleString(dateLocale)} btg stockpile`,
+              `占料场总入库 ${stockpileTotal.toLocaleString(dateLocale)} 支的 ${totalPenerimaanSharePct}%`
+            )
+          : tr('Menunggu input stockpile Admin', '等待管理员录入料场数据'),
       },
       {
-        name: `Baja Export (${bajaExportTotal.toLocaleString('id-ID')}/hr)`,
-        shortName: 'Baja Export',
+        name: tr(
+          `Baja Export (${bajaExportTotal.toLocaleString(dateLocale)}/hr)`,
+          `出口钢材（${bajaExportTotal.toLocaleString(dateLocale)}/日）`
+        ),
+        shortName: tr('Baja Export', '出口钢材'),
         actual: totalExport,
         target: bajaExportTotal,
         pct: totalExportPct,
         hasTarget: bajaExportTotal > 0,
         met: bajaExportTotal <= 0 || totalExport >= bajaExportTotal,
         belowHalf: bajaExportTotal > 0 && totalExportPct < 50,
-        unitLabel: 'btg',
-        extraNote: `Target per grup (÷3): ${bajaExportPerGroup.toLocaleString('id-ID')} btg`,
+        unitLabel: tr('btg', '支'),
+        extraNote: tr(
+          `Target per grup (÷3): ${bajaExportPerGroup.toLocaleString(dateLocale)} btg`,
+          `每组目标 (÷3)：${bajaExportPerGroup.toLocaleString(dateLocale)} 支`
+        ),
       },
       {
-        name: `Baja Balok (${bajaBalokTotal.toLocaleString('id-ID')}/hr)`,
-        shortName: 'Baja Balok',
+        name: tr(
+          `Baja Balok (${bajaBalokTotal.toLocaleString(dateLocale)}/hr)`,
+          `型钢（${bajaBalokTotal.toLocaleString(dateLocale)}/日）`
+        ),
+        shortName: tr('Baja Balok', '型钢'),
         actual: totalBalok,
         target: bajaBalokTotal,
         pct: totalBalokPct,
         hasTarget: bajaBalokTotal > 0,
         met: bajaBalokTotal <= 0 || totalBalok >= bajaBalokTotal,
         belowHalf: bajaBalokTotal > 0 && totalBalokPct < 50,
-        unitLabel: 'btg',
-        extraNote: `Target per grup (÷3): ${bajaBalokPerGroup.toLocaleString('id-ID')} btg`,
+        unitLabel: tr('btg', '支'),
+        extraNote: tr(
+          `Target per grup (÷3): ${bajaBalokPerGroup.toLocaleString(dateLocale)} btg`,
+          `每组目标 (÷3)：${bajaBalokPerGroup.toLocaleString(dateLocale)} 支`
+        ),
       },
       {
-        name: `Baja Bulat (${bajaBulatTotal.toLocaleString('id-ID')}/hr)`,
-        shortName: 'Baja Bulat',
+        name: tr(
+          `Baja Bulat (${bajaBulatTotal.toLocaleString(dateLocale)}/hr)`,
+          `圆钢（${bajaBulatTotal.toLocaleString(dateLocale)}/日）`
+        ),
+        shortName: tr('Baja Bulat', '圆钢'),
         actual: totalBulat,
         target: bajaBulatTotal,
         pct: totalBulatPct,
         hasTarget: bajaBulatTotal > 0,
         met: bajaBulatTotal <= 0 || totalBulat >= bajaBulatTotal,
         belowHalf: bajaBulatTotal > 0 && totalBulatPct < 50,
-        unitLabel: 'btg',
-        extraNote: `Target per grup (÷3): ${bajaBulatPerGroup.toLocaleString('id-ID')} btg`,
+        unitLabel: tr('btg', '支'),
+        extraNote: tr(
+          `Target per grup (÷3): ${bajaBulatPerGroup.toLocaleString(dateLocale)} btg`,
+          `每组目标 (÷3)：${bajaBulatPerGroup.toLocaleString(dateLocale)} 支`
+        ),
       },
     ];
 
@@ -458,7 +487,7 @@ export function InspectionTargetDashboard({
       allReasons,
       groupsMissingReason,
     };
-  }, [currentStockpile, dayInspections, resolvedTargets]);
+  }, [currentStockpile, dayInspections, resolvedTargets, tr, dateLocale]);
 
   const groupChartData = useMemo(() => {
     const {
@@ -470,7 +499,7 @@ export function InspectionTargetDashboard({
     return analytics.groupRows.map((row) => {
       if (activeGroupChartMetric === 'penerimaan') {
         return {
-          group: row.group,
+          group: groupUnitLabel(row.group),
           actual: row.penerimaanActual,
           target: row.penerimaanTarget,
           pct: row.penerimaanTargetPct,
@@ -478,46 +507,58 @@ export function InspectionTargetDashboard({
           met: Boolean(row.penerimaanMet),
           belowHalf: row.penerimaanBelowHalf,
           extra: analytics.hasStockpile
-            ? `${row.penerimaanSharePct}% dari Stockpile (Target 45%)`
-            : 'Menunggu input Stockpile Admin',
+            ? tr(
+                `${row.penerimaanSharePct}% dari Stockpile (Target 45%)`,
+                `占料场总入库的 ${row.penerimaanSharePct}%（目标 45%）`
+              )
+            : tr('Menunggu input Stockpile Admin', '等待管理员录入料场数据'),
         };
       }
       if (activeGroupChartMetric === 'bajaExport') {
         return {
-          group: row.group,
+          group: groupUnitLabel(row.group),
           actual: row.bajaExportActual,
           target: bajaExportPerGroup,
           pct: row.bajaExportPct,
           hasTarget: bajaExportPerGroup > 0,
           met: row.bajaExportMet,
           belowHalf: row.bajaExportBelowHalf,
-          extra: `Target Grup: ${bajaExportPerGroup.toLocaleString('id-ID')} btg/hr`,
+          extra: tr(
+            `Target Grup: ${bajaExportPerGroup.toLocaleString(dateLocale)} btg/hr`,
+            `班组目标：${bajaExportPerGroup.toLocaleString(dateLocale)} 支/日`
+          ),
         };
       }
       if (activeGroupChartMetric === 'bajaBalok') {
         return {
-          group: row.group,
+          group: groupUnitLabel(row.group),
           actual: row.bajaBalokActual,
           target: bajaBalokPerGroup,
           pct: row.bajaBalokPct,
           hasTarget: bajaBalokPerGroup > 0,
           met: row.bajaBalokMet,
           belowHalf: row.bajaBalokBelowHalf,
-          extra: `Target Grup: ${bajaBalokPerGroup.toLocaleString('id-ID')} btg/hr`,
+          extra: tr(
+            `Target Grup: ${bajaBalokPerGroup.toLocaleString(dateLocale)} btg/hr`,
+            `班组目标：${bajaBalokPerGroup.toLocaleString(dateLocale)} 支/日`
+          ),
         };
       }
       return {
-        group: row.group,
+        group: groupUnitLabel(row.group),
         actual: row.bajaBulatActual,
         target: bajaBulatPerGroup,
         pct: row.bajaBulatPct,
         hasTarget: bajaBulatPerGroup > 0,
         met: row.bajaBulatMet,
         belowHalf: row.bajaBulatBelowHalf,
-        extra: `Target Grup: ${bajaBulatPerGroup.toLocaleString('id-ID')} btg/hr`,
+        extra: tr(
+          `Target Grup: ${bajaBulatPerGroup.toLocaleString(dateLocale)} btg/hr`,
+          `班组目标：${bajaBulatPerGroup.toLocaleString(dateLocale)} 支/日`
+        ),
       };
     });
-  }, [analytics, activeGroupChartMetric, resolvedTargets]);
+  }, [analytics, activeGroupChartMetric, resolvedTargets, tr, dateLocale, groupUnitLabel]);
 
   return (
     <div className="space-y-5">
@@ -529,10 +570,13 @@ export function InspectionTargetDashboard({
             <div>
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#2563A6]">
                 <Target className="w-3.5 h-3.5" />
-                <span>Pemantauan Target Harian &amp; Stockpile</span>
+                <span>{tr('Pemantauan Target Harian & Stockpile', '每日目标与料场监控')}</span>
               </div>
               <h3 className="font-display font-bold text-base text-[#102A43] mt-1">
-                Target Harian Dibagi Per 3 Grup (GRUP A, B, C)
+                {tr(
+                  'Target Harian Dibagi Per 3 Grup (GRUP A, B, C)',
+                  '每日目标按 3 个班组均分（A、B、C 组）'
+                )}
               </h3>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -549,7 +593,9 @@ export function InspectionTargetDashboard({
           {/* Quick date chips */}
           {recentDates.length > 0 && (
             <div className="flex flex-wrap items-center gap-1.5">
-              <span className="text-[11px] text-slate-500 mr-1">Tanggal cepat:</span>
+              <span className="text-[11px] text-slate-500 mr-1">
+                {tr('Tanggal cepat:', '快捷日期：')}
+              </span>
               {recentDates.map((d) => (
                 <button
                   key={d}
@@ -570,7 +616,9 @@ export function InspectionTargetDashboard({
           {/* Active Daily Targets & Per-Group Split Info */}
           <div className="space-y-2 pt-2 border-t border-slate-100">
             <div className="flex items-center justify-between text-[11px]">
-              <span className="font-semibold text-slate-600">Pembagian Target Harian (÷ 3 Grup)</span>
+              <span className="font-semibold text-slate-600">
+                {tr('Pembagian Target Harian (÷ 3 Grup)', '每日目标均分 (÷ 3 班组)')}
+              </span>
               <span
                 className={`px-2 py-0.5 rounded font-semibold ${
                   resolvedTargets.isConfiguredByAdmin
@@ -578,44 +626,48 @@ export function InspectionTargetDashboard({
                     : 'bg-slate-100 text-slate-600'
                 }`}
               >
-                {resolvedTargets.isConfiguredByAdmin ? 'Ditetapkan Admin' : 'Default Sistem'}
+                {resolvedTargets.isConfiguredByAdmin
+                  ? tr('Ditetapkan Admin', '管理员设定')
+                  : tr('Default Sistem', '系统默认')}
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[11px]">
               <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-slate-500">Penerimaan</div>
-                <div className="font-mono font-bold text-[#102A43]">45% Stockpile</div>
+                <div className="text-slate-500">{tr('Penerimaan', '入库检验')}</div>
+                <div className="font-mono font-bold text-[#102A43]">
+                  {tr('45% Stockpile', '料场 45%')}
+                </div>
                 <div className="text-[10px] text-slate-500 mt-0.5">
                   {analytics.hasStockpile
-                    ? `${analytics.penerimaanTarget.toLocaleString('id-ID')} btg`
-                    : 'Menunggu input'}
+                    ? `${analytics.penerimaanTarget.toLocaleString(dateLocale)} ${tr('btg', '支')}`
+                    : tr('Menunggu input', '等待录入')}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-slate-500">Baja Export</div>
+                <div className="text-slate-500">{tr('Baja Export', '出口钢材')}</div>
                 <div className="font-mono font-bold text-[#102A43]">
-                  {resolvedTargets.bajaExportTotal.toLocaleString('id-ID')} btg/hr
+                  {resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                 </div>
                 <div className="font-mono text-[10px] font-semibold text-[#2563A6] mt-0.5">
-                  {resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')} btg/grup
+                  {resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} {tr('btg/grup', '支/组')}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-slate-500">Baja Balok</div>
+                <div className="text-slate-500">{tr('Baja Balok', '型钢')}</div>
                 <div className="font-mono font-bold text-[#102A43]">
-                  {resolvedTargets.bajaBalokTotal.toLocaleString('id-ID')} btg/hr
+                  {resolvedTargets.bajaBalokTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                 </div>
                 <div className="font-mono text-[10px] font-semibold text-[#2563A6] mt-0.5">
-                  {resolvedTargets.bajaBalokPerGroup.toLocaleString('id-ID')} btg/grup
+                  {resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} {tr('btg/grup', '支/组')}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-slate-500">Baja Bulat</div>
+                <div className="text-slate-500">{tr('Baja Bulat', '圆钢')}</div>
                 <div className="font-mono font-bold text-[#102A43]">
-                  {resolvedTargets.bajaBulatTotal.toLocaleString('id-ID')} btg/hr
+                  {resolvedTargets.bajaBulatTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                 </div>
                 <div className="font-mono text-[10px] font-semibold text-[#2563A6] mt-0.5">
-                  {resolvedTargets.bajaBulatPerGroup.toLocaleString('id-ID')} btg/grup
+                  {resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} {tr('btg/grup', '支/组')}
                 </div>
               </div>
             </div>
@@ -628,16 +680,22 @@ export function InspectionTargetDashboard({
             <div>
               <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-amber-700">
                 <Database className="w-3.5 h-3.5" />
-                <span>Pengaturan Target Harian &amp; Stockpile ({selectedDate})</span>
+                <span>
+                  {tr('Pengaturan Target Harian & Stockpile', '每日目标与料场配置')} ({selectedDate})
+                </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
-                Administrator menetapkan jumlah masuk stockpile (target 45%) serta target harian Baja Export, Balok, dan Bulat yang otomatis dibagi merata untuk 3 grup.
+                {tr(
+                  'Administrator menetapkan jumlah masuk stockpile (target 45%) serta target harian Baja Export, Balok, dan Bulat yang otomatis dibagi merata untuk 3 grup.',
+                  '管理员设定料场入库总量（目标 45%）以及出口钢材、型钢与圆钢每日目标，系统自动均分至 3 个班组。'
+                )}
               </p>
             </div>
             {currentStockpile && currentStockpile.targetPenerimaanBars > 0 && (
               <div className="text-right shrink-0">
                 <span className="inline-block px-2.5 py-1 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-xs font-mono font-semibold">
-                  Target 45%: {currentStockpile.targetPenerimaanBars.toLocaleString('id-ID')} btg
+                  {tr('Target 45%', '45% 目标')}: {currentStockpile.targetPenerimaanBars.toLocaleString(dateLocale)}{' '}
+                  {tr('btg', '支')}
                 </span>
               </div>
             )}
@@ -648,7 +706,7 @@ export function InspectionTargetDashboard({
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 items-end">
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Masuk Stockpile (100%)
+                    {tr('Masuk Stockpile (100%)', '料场入库总量 (100%)')}
                   </label>
                   <input
                     type="number"
@@ -656,17 +714,18 @@ export function InspectionTargetDashboard({
                     step="1"
                     value={stockpileInput}
                     onChange={(e) => setStockpileInput(e.target.value)}
-                    placeholder="Contoh: 1000"
+                    placeholder={tr('Contoh: 1000', '示例：1000')}
                     className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6] min-h-[42px]"
                   />
                   <div className="text-[10px] text-[#2563A6] font-mono mt-1">
-                    Target 45%: <strong>{previewTarget45.toLocaleString('id-ID')}</strong> btg
+                    {tr('Target 45%', '45% 目标')}:{' '}
+                    <strong>{previewTarget45.toLocaleString(dateLocale)}</strong> {tr('btg', '支')}
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Target Export / Hari *
+                    {tr('Target Export / Hari *', '出口钢材日目标 *')}
                   </label>
                   <input
                     type="number"
@@ -679,13 +738,17 @@ export function InspectionTargetDashboard({
                     required
                   />
                   <div className="text-[10px] text-slate-600 font-mono mt-1">
-                    ÷ 3 Grup: <strong className="text-[#102A43]">{previewPerGroup.exportPerGroup.toLocaleString('id-ID')}</strong>/grup
+                    {tr('÷ 3 Grup:', '÷ 3 组：')}{' '}
+                    <strong className="text-[#102A43]">
+                      {previewPerGroup.exportPerGroup.toLocaleString(dateLocale)}
+                    </strong>
+                    {tr('/grup', '/组')}
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Target Balok / Hari *
+                    {tr('Target Balok / Hari *', '型钢日目标 *')}
                   </label>
                   <input
                     type="number"
@@ -698,13 +761,17 @@ export function InspectionTargetDashboard({
                     required
                   />
                   <div className="text-[10px] text-slate-600 font-mono mt-1">
-                    ÷ 3 Grup: <strong className="text-[#102A43]">{previewPerGroup.balokPerGroup.toLocaleString('id-ID')}</strong>/grup
+                    {tr('÷ 3 Grup:', '÷ 3 组：')}{' '}
+                    <strong className="text-[#102A43]">
+                      {previewPerGroup.balokPerGroup.toLocaleString(dateLocale)}
+                    </strong>
+                    {tr('/grup', '/组')}
                   </div>
                 </div>
 
                 <div>
                   <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    Target Bulat / Hari *
+                    {tr('Target Bulat / Hari *', '圆钢日目标 *')}
                   </label>
                   <input
                     type="number"
@@ -717,7 +784,11 @@ export function InspectionTargetDashboard({
                     required
                   />
                   <div className="text-[10px] text-slate-600 font-mono mt-1">
-                    ÷ 3 Grup: <strong className="text-[#102A43]">{previewPerGroup.bulatPerGroup.toLocaleString('id-ID')}</strong>/grup
+                    {tr('÷ 3 Grup:', '÷ 3 组：')}{' '}
+                    <strong className="text-[#102A43]">
+                      {previewPerGroup.bulatPerGroup.toLocaleString(dateLocale)}
+                    </strong>
+                    {tr('/grup', '/组')}
                   </div>
                 </div>
 
@@ -728,7 +799,7 @@ export function InspectionTargetDashboard({
                     className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] text-white text-xs font-semibold whitespace-nowrap min-h-[42px] disabled:opacity-50 cursor-pointer"
                   >
                     <Save className="w-3.5 h-3.5" />
-                    <span>{savingStockpile ? 'Menyimpan...' : 'Simpan Target'}</span>
+                    <span>{savingStockpile ? tr('Menyimpan...', '保存中...') : tr('Simpan Target', '保存目标')}</span>
                   </button>
                   <div className="text-[10px] text-transparent mt-1 select-none">-</div>
                 </div>
@@ -739,7 +810,10 @@ export function InspectionTargetDashboard({
                   type="text"
                   value={stockpileNotes}
                   onChange={(e) => setStockpileNotes(e.target.value)}
-                  placeholder="Catatan Admin terkait target harian atau sumber material stockpile (opsional)..."
+                  placeholder={tr(
+                    'Catatan Admin terkait target harian atau sumber material stockpile (opsional)...',
+                    '管理员关于每日目标或料场来料的备注（可选）...'
+                  )}
                   className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6]"
                 />
               </div>
@@ -757,10 +831,16 @@ export function InspectionTargetDashboard({
               )}
               {currentStockpile && (
                 <div className="text-[11px] text-slate-500">
-                  Terakhir diperbarui oleh <strong>{currentStockpile.updatedByName}</strong> · Stockpile:{' '}
-                  <strong className="font-mono">{currentStockpile.totalIncomingBars.toLocaleString('id-ID')}</strong> btg · Export:{' '}
-                  <strong className="font-mono">{resolvedTargets.bajaExportTotal}</strong> · Balok:{' '}
-                  <strong className="font-mono">{resolvedTargets.bajaBalokTotal}</strong> · Bulat:{' '}
+                  {tr('Terakhir diperbarui oleh', '最后更新人：')}{' '}
+                  <strong>{currentStockpile.updatedByName}</strong> · {tr('Stockpile', '料场')}:{' '}
+                  <strong className="font-mono">
+                    {currentStockpile.totalIncomingBars.toLocaleString(dateLocale)}
+                  </strong>{' '}
+                  {tr('btg', '支')} · {tr('Export', '出口')}:{' '}
+                  <strong className="font-mono">{resolvedTargets.bajaExportTotal}</strong> ·{' '}
+                  {tr('Balok', '型钢')}:{' '}
+                  <strong className="font-mono">{resolvedTargets.bajaBalokTotal}</strong> ·{' '}
+                  {tr('Bulat', '圆钢')}:{' '}
                   <strong className="font-mono">{resolvedTargets.bajaBulatTotal}</strong>
                 </div>
               )}
@@ -768,29 +848,35 @@ export function InspectionTargetDashboard({
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-3.5 rounded-lg bg-slate-50 border border-slate-200 text-xs">
               <div>
-                <div className="text-slate-500">Stockpile / Target 45%</div>
+                <div className="text-slate-500">{tr('Stockpile / Target 45%', '料场 / 45% 目标')}</div>
                 <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
                   {currentStockpile && currentStockpile.totalIncomingBars > 0
-                    ? `${currentStockpile.totalIncomingBars.toLocaleString('id-ID')} btg → ${currentStockpile.targetPenerimaanBars.toLocaleString('id-ID')} btg`
-                    : 'Belum diinput Admin'}
+                    ? `${currentStockpile.totalIncomingBars.toLocaleString(dateLocale)} → ${currentStockpile.targetPenerimaanBars.toLocaleString(dateLocale)} ${tr('btg', '支')}`
+                    : tr('Belum diinput Admin', '管理员尚未录入')}
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Baja Export (÷ 3 Grup)</div>
+                <div className="text-slate-500">{tr('Baja Export (÷ 3 Grup)', '出口钢材 (÷ 3 组)')}</div>
                 <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                  {resolvedTargets.bajaExportTotal.toLocaleString('id-ID')} btg ({resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')}/grup)
+                  {resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} {tr('btg', '支')} (
+                  {resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}
+                  {tr('/grup', '/组')})
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Baja Balok (÷ 3 Grup)</div>
+                <div className="text-slate-500">{tr('Baja Balok (÷ 3 Grup)', '型钢 (÷ 3 组)')}</div>
                 <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                  {resolvedTargets.bajaBalokTotal.toLocaleString('id-ID')} btg ({resolvedTargets.bajaBalokPerGroup.toLocaleString('id-ID')}/grup)
+                  {resolvedTargets.bajaBalokTotal.toLocaleString(dateLocale)} {tr('btg', '支')} (
+                  {resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}
+                  {tr('/grup', '/组')})
                 </div>
               </div>
               <div>
-                <div className="text-slate-500">Baja Bulat (÷ 3 Grup)</div>
+                <div className="text-slate-500">{tr('Baja Bulat (÷ 3 Grup)', '圆钢 (÷ 3 组)')}</div>
                 <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                  {resolvedTargets.bajaBulatTotal.toLocaleString('id-ID')} btg ({resolvedTargets.bajaBulatPerGroup.toLocaleString('id-ID')}/grup)
+                  {resolvedTargets.bajaBulatTotal.toLocaleString(dateLocale)} {tr('btg', '支')} (
+                  {resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}
+                  {tr('/grup', '/组')})
                 </div>
               </div>
             </div>
@@ -820,7 +906,7 @@ export function InspectionTargetDashboard({
                   item.met ? (
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-100 text-emerald-800">
                       <CheckCircle2 className="w-3 h-3" />
-                      <span>Tercapai</span>
+                      <span>{tr('Tercapai', '已达标')}</span>
                     </span>
                   ) : (
                     <span
@@ -831,12 +917,16 @@ export function InspectionTargetDashboard({
                       }`}
                     >
                       <TrendingDown className="w-3 h-3" />
-                      <span>{item.belowHalf ? '< 50% Target' : 'Belum Target'}</span>
+                      <span>
+                        {item.belowHalf
+                          ? tr('< 50% Target', '< 目标 50%')
+                          : tr('Belum Target', '未达标')}
+                      </span>
                     </span>
                   )
                 ) : (
                   <span className="px-2 py-0.5 rounded text-[11px] font-medium bg-slate-100 text-slate-600">
-                    Menunggu Admin
+                    {tr('Menunggu Admin', '待管理员设置')}
                   </span>
                 )}
               </div>
@@ -844,10 +934,10 @@ export function InspectionTargetDashboard({
               <div className="mt-3 flex items-baseline justify-between gap-2">
                 <div>
                   <span className="font-mono text-2xl font-bold text-[#102A43] tabular-nums">
-                    {item.actual.toLocaleString('id-ID')}
+                    {item.actual.toLocaleString(dateLocale)}
                   </span>
                   <span className="text-xs text-slate-500 ml-1">
-                    / {item.hasTarget ? item.target.toLocaleString('id-ID') : '-'} {item.unitLabel}
+                    / {item.hasTarget ? item.target.toLocaleString(dateLocale) : '-'} {item.unitLabel}
                   </span>
                 </div>
                 <span
@@ -878,11 +968,13 @@ export function InspectionTargetDashboard({
                 <span>
                   {item.extraNote
                     ? item.extraNote
-                    : `Min. 50%: ${round2(item.target / 2).toLocaleString('id-ID')} ${item.unitLabel}`}
+                    : `${tr('Min. 50%', '最低 50%')}: ${round2(item.target / 2).toLocaleString(dateLocale)} ${item.unitLabel}`}
                 </span>
                 {item.hasTarget && !item.met && (
                   <span className="font-mono font-semibold text-red-700">
-                    Kurang {round2(Math.max(0, item.target - item.actual)).toLocaleString('id-ID')} btg
+                    {tr('Kurang', '缺口')}{' '}
+                    {round2(Math.max(0, item.target - item.actual)).toLocaleString(dateLocale)}{' '}
+                    {tr('btg', '支')}
                   </span>
                 )}
               </div>
@@ -899,10 +991,15 @@ export function InspectionTargetDashboard({
             <div>
               <h4 className="font-display font-bold text-sm text-[#102A43] flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#2563A6]" />
-                <span>Grafik Garis Capaian Target Harian Gabungan ({selectedDate})</span>
+                <span>
+                  {tr('Grafik Garis Capaian Target Harian Gabungan', '综合每日目标达成率趋势图')} ({selectedDate})
+                </span>
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
-                Garis dan titik grafik berwarna <strong className="text-red-600">MERAH</strong> apabila belum mencapai target (100%), dan merah gelap pada titik &lt; 50% (setengah target).
+                {tr(
+                  'Garis dan titik grafik berwarna MERAH apabila belum mencapai target (100%), dan merah gelap pada titik < 50% (setengah target).',
+                  '未达目标 (100%) 时线条与节点呈红色；低于目标一半 (<50%) 时节点呈深红色。'
+                )}
               </p>
             </div>
           </div>
@@ -928,8 +1025,12 @@ export function InspectionTargetDashboard({
                   formatter={(_val: any, _name: any, props: any) => {
                     const p = props?.payload as TargetBarDatum;
                     return [
-                      `${p.pct}% (${p.actual.toLocaleString('id-ID')} / ${p.target.toLocaleString('id-ID')} btg)`,
-                      p.met ? 'Tercapai' : p.belowHalf ? 'Di Bawah 50% Target' : 'Belum Target',
+                      `${p.pct}% (${p.actual.toLocaleString(dateLocale)} / ${p.target.toLocaleString(dateLocale)} ${tr('btg', '支')})`,
+                      p.met
+                        ? tr('Tercapai', '已达标')
+                        : p.belowHalf
+                        ? tr('Di Bawah 50% Target', '低于目标 50%')
+                        : tr('Belum Target', '未达标'),
                     ];
                   }}
                   contentStyle={{
@@ -942,13 +1043,13 @@ export function InspectionTargetDashboard({
                   y={100}
                   stroke="#059669"
                   strokeDasharray="4 4"
-                  label={{ value: 'Target 100%', position: 'insideTopRight', fill: '#059669', fontSize: 10 }}
+                  label={{ value: tr('Target 100%', '目标 100%'), position: 'insideTopRight', fill: '#059669', fontSize: 10 }}
                 />
                 <ReferenceLine
                   y={50}
                   stroke="#DC2626"
                   strokeDasharray="3 3"
-                  label={{ value: 'Min. 50%', position: 'insideBottomRight', fill: '#DC2626', fontSize: 10 }}
+                  label={{ value: tr('Min. 50%', '最低 50%'), position: 'insideBottomRight', fill: '#DC2626', fontSize: 10 }}
                 />
                 <Line
                   type="monotone"
@@ -990,10 +1091,18 @@ export function InspectionTargetDashboard({
             <div>
               <h4 className="font-display font-bold text-sm text-[#102A43] flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#2563A6]" />
-                <span>Grafik Garis Pencapaian Setiap Grup (Target ÷ 3)</span>
+                <span>
+                  {tr(
+                    'Grafik Garis Pencapaian Setiap Grup (Target ÷ 3)',
+                    '各班组达成率趋势图（目标 ÷ 3）'
+                  )}
+                </span>
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
-                Membandingkan capaian GRUP A, B, dan C terhadap jatah target masing-masing grup.
+                {tr(
+                  'Membandingkan capaian GRUP A, B, dan C terhadap jatah target masing-masing grup.',
+                  '对比 A、B、C 三组各自目标的达成情况。'
+                )}
               </p>
             </div>
             <select
@@ -1001,15 +1110,24 @@ export function InspectionTargetDashboard({
               onChange={(e) => setActiveGroupChartMetric(e.target.value as any)}
               className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-slate-50 text-[#102A43]"
             >
-              <option value="penerimaan">Penerimaan (45% Stockpile)</option>
+              <option value="penerimaan">{tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）')}</option>
               <option value="bajaExport">
-                Baja Export ({resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')}/grup)
+                {tr(
+                  `Baja Export (${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/grup)`,
+                  `出口钢材（${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/组）`
+                )}
               </option>
               <option value="bajaBalok">
-                Baja Balok ({resolvedTargets.bajaBalokPerGroup.toLocaleString('id-ID')}/grup)
+                {tr(
+                  `Baja Balok (${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/grup)`,
+                  `型钢（${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/组）`
+                )}
               </option>
               <option value="bajaBulat">
-                Baja Bulat ({resolvedTargets.bajaBulatPerGroup.toLocaleString('id-ID')}/grup)
+                {tr(
+                  `Baja Bulat (${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/grup)`,
+                  `圆钢（${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/组）`
+                )}
               </option>
             </select>
           </div>
@@ -1035,7 +1153,7 @@ export function InspectionTargetDashboard({
                   formatter={(_val: any, _name: any, props: any) => {
                     const p = props?.payload;
                     return [
-                      `${p.pct}% (${p.actual.toLocaleString('id-ID')} / ${p.target.toLocaleString('id-ID')} btg)`,
+                      `${p.pct}% (${p.actual.toLocaleString(dateLocale)} / ${p.target.toLocaleString(dateLocale)} ${tr('btg', '支')})`,
                       p.group,
                     ];
                   }}
@@ -1049,13 +1167,13 @@ export function InspectionTargetDashboard({
                   y={100}
                   stroke="#059669"
                   strokeDasharray="4 4"
-                  label={{ value: 'Target 100%', position: 'insideTopRight', fill: '#059669', fontSize: 10 }}
+                  label={{ value: tr('Target 100%', '目标 100%'), position: 'insideTopRight', fill: '#059669', fontSize: 10 }}
                 />
                 <ReferenceLine
                   y={50}
                   stroke="#DC2626"
                   strokeDasharray="3 3"
-                  label={{ value: 'Min. 50%', position: 'insideBottomRight', fill: '#DC2626', fontSize: 10 }}
+                  label={{ value: tr('Min. 50%', '最低 50%'), position: 'insideBottomRight', fill: '#DC2626', fontSize: 10 }}
                 />
                 <Line
                   type="monotone"
@@ -1096,20 +1214,20 @@ export function InspectionTargetDashboard({
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
           <div className="text-xs font-bold text-[#102A43]">
-            Rekap Pencapaian Target Per Grup (Target Harian ÷ 3) — Tanggal {selectedDate}
+            {tr('Rekap Pencapaian Target Per Grup (Target Harian ÷ 3)', '各班组目标达成汇总（每日目标 ÷ 3）')} — {selectedDate}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px]">
             <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-              Tercapai (&ge; 100%)
+              {tr('Tercapai (≥ 100%)', '已达标 (≥ 100%)')}
             </span>
             <span className="inline-flex items-center gap-1 text-red-600 font-semibold">
               <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
-              Tidak Mencapai Target (&lt; 100%)
+              {tr('Tidak Mencapai Target (< 100%)', '未达标 (< 100%)')}
             </span>
             <span className="inline-flex items-center gap-1 text-red-800 font-semibold">
               <span className="w-2.5 h-2.5 rounded-full bg-red-700" />
-              Di Bawah Setengah Target (&lt; 50%)
+              {tr('Di Bawah Setengah Target (< 50%)', '低于目标一半 (< 50%)')}
             </span>
           </div>
         </div>
@@ -1118,34 +1236,43 @@ export function InspectionTargetDashboard({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-4">Grup</th>
-                <th className="py-3 px-4">Penerimaan (45% Stockpile)</th>
+                <th className="py-3 px-4">{tr('Grup', '班组')}</th>
+                <th className="py-3 px-4">{tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）')}</th>
                 <th className="py-3 px-4">
-                  Baja Export ({resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')} btg/grup)
+                  {tr(
+                    `Baja Export (${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} btg/grup)`,
+                    `出口钢材（${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} 支/组）`
+                  )}
                 </th>
                 <th className="py-3 px-4">
-                  Baja Balok ({resolvedTargets.bajaBalokPerGroup.toLocaleString('id-ID')} btg/grup)
+                  {tr(
+                    `Baja Balok (${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} btg/grup)`,
+                    `型钢（${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} 支/组）`
+                  )}
                 </th>
                 <th className="py-3 px-4">
-                  Baja Bulat ({resolvedTargets.bajaBulatPerGroup.toLocaleString('id-ID')} btg/grup)
+                  {tr(
+                    `Baja Bulat (${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} btg/grup)`,
+                    `圆钢（${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} 支/组）`
+                  )}
                 </th>
-                <th className="py-3 px-4">Status Target &amp; Alasan Grup</th>
+                <th className="py-3 px-4">{tr('Status Target & Alasan Grup', '目标状态与班组说明')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-xs">
               {analytics.groupRows.map((row) => (
                 <tr key={row.group} className="hover:bg-slate-50/70">
                   <td className="py-3 px-4 font-display font-bold text-[#102A43] whitespace-nowrap">
-                    {row.group}
+                    {groupUnitLabel(row.group)}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
                     {analytics.hasStockpile ? (
                       <div>
                         <span className="font-bold text-[#102A43]">
-                          {row.penerimaanActual.toLocaleString('id-ID')}
+                          {row.penerimaanActual.toLocaleString(dateLocale)}
                         </span>{' '}
                         <span className="text-slate-500">
-                          / {row.penerimaanTarget.toLocaleString('id-ID')} btg
+                          / {row.penerimaanTarget.toLocaleString(dateLocale)} {tr('btg', '支')}
                         </span>
                         <div className="mt-0.5 flex items-center gap-1.5">
                           <span
@@ -1153,22 +1280,25 @@ export function InspectionTargetDashboard({
                               row.penerimaanMet ? 'text-emerald-700' : 'text-red-700'
                             }`}
                           >
-                            {row.penerimaanSharePct}% stockpile ({row.penerimaanTargetPct}% target)
+                            {tr(
+                              `${row.penerimaanSharePct}% stockpile (${row.penerimaanTargetPct}% target)`,
+                              `占料场 ${row.penerimaanSharePct}%（目标达成 ${row.penerimaanTargetPct}%）`
+                            )}
                           </span>
                         </div>
                       </div>
                     ) : (
                       <span className="text-slate-500">
-                        {row.penerimaanActual.toLocaleString('id-ID')} btg (menunggu input Admin)
+                        {row.penerimaanActual.toLocaleString(dateLocale)} {tr('btg (menunggu input Admin)', '支（待管理员录入）')}
                       </span>
                     )}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
                     <span className="font-bold text-[#102A43]">
-                      {row.bajaExportActual.toLocaleString('id-ID')}
+                      {row.bajaExportActual.toLocaleString(dateLocale)}
                     </span>{' '}
                     <span className="text-slate-500">
-                      / {row.bajaExportTargetGroup.toLocaleString('id-ID')} btg
+                      / {row.bajaExportTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
                     </span>
                     <div
                       className={`font-bold mt-0.5 ${
@@ -1180,10 +1310,10 @@ export function InspectionTargetDashboard({
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
                     <span className="font-bold text-[#102A43]">
-                      {row.bajaBalokActual.toLocaleString('id-ID')}
+                      {row.bajaBalokActual.toLocaleString(dateLocale)}
                     </span>{' '}
                     <span className="text-slate-500">
-                      / {row.bajaBalokTargetGroup.toLocaleString('id-ID')} btg
+                      / {row.bajaBalokTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
                     </span>
                     <div
                       className={`font-bold mt-0.5 ${
@@ -1195,10 +1325,10 @@ export function InspectionTargetDashboard({
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
                     <span className="font-bold text-[#102A43]">
-                      {row.bajaBulatActual.toLocaleString('id-ID')}
+                      {row.bajaBulatActual.toLocaleString(dateLocale)}
                     </span>{' '}
                     <span className="text-slate-500">
-                      / {row.bajaBulatTargetGroup.toLocaleString('id-ID')} btg
+                      / {row.bajaBulatTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
                     </span>
                     <div
                       className={`font-bold mt-0.5 ${
@@ -1212,21 +1342,25 @@ export function InspectionTargetDashboard({
                     {row.overallMet ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold whitespace-nowrap">
                         <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>Semua Target Tercapai</span>
+                        <span>{tr('Semua Target Tercapai', '全部目标已达标')}</span>
                       </span>
                     ) : (
                       <div className="space-y-1">
                         <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-red-700 font-semibold whitespace-nowrap">
                           <AlertTriangle className="w-3.5 h-3.5" />
-                          <span>Ada Target Tidak Tercapai</span>
+                          <span>{tr('Ada Target Tidak Tercapai', '存在未达标项目')}</span>
                         </span>
                         {row.reasons.length > 0 ? (
                           <div className="text-[11px] text-slate-700 max-w-xs">
-                            <strong>Alasan:</strong> {row.reasons.map((r) => r.text).join('; ')}
+                            <strong>{tr('Alasan', '原因')}:</strong>{' '}
+                            {row.reasons.map((r) => r.text).join('; ')}
                           </div>
                         ) : (
                           <div className="text-[11px] text-red-700 font-medium">
-                            Wajib menyertakan alasan pada formulir inspeksi grup ini.
+                            {tr(
+                              'Wajib menyertakan alasan pada formulir inspeksi grup ini.',
+                              '该班组须在检验表单中填写未达标原因。'
+                            )}
                           </div>
                         )}
                       </div>
@@ -1244,13 +1378,24 @@ export function InspectionTargetDashboard({
         <div className="bg-red-50/70 border border-red-200 rounded-xl p-5 space-y-3">
           <div className="flex items-center gap-2 text-red-900 font-display font-bold text-sm">
             <AlertTriangle className="w-4 h-4 text-red-600" />
-            <span>Catatan Alasan Grup Tidak Mencapai Target ({selectedDate})</span>
+            <span>
+              {tr('Catatan Alasan Grup Tidak Mencapai Target', '各班组未达标原因汇总')} ({selectedDate})
+            </span>
           </div>
 
           {analytics.groupsMissingReason.length > 0 && (
             <div className="p-3 rounded-lg bg-white border border-red-300 text-xs text-red-800">
-              <strong>Grup Belum Mencapai Target &amp; Belum Ada Alasan Tercatat:</strong>{' '}
-              {analytics.groupsMissingReason.map((g) => g.group).join(', ')}. Saat mengisi inspeksi harian, grup tersebut wajib menyertakan alasan mengapa target tidak tercapai.
+              <strong>
+                {tr(
+                  'Grup Belum Mencapai Target & Belum Ada Alasan Tercatat:',
+                  '尚未达标且未填写原因的班组：'
+                )}
+              </strong>{' '}
+              {analytics.groupsMissingReason.map((g) => groupUnitLabel(g.group)).join(', ')}.{' '}
+              {tr(
+                'Saat mengisi inspeksi harian, grup tersebut wajib menyertakan alasan mengapa target tidak tercapai.',
+                '录入每日检验时，上述班组必须补充说明未达标原因。'
+              )}
             </div>
           )}
 
@@ -1263,23 +1408,23 @@ export function InspectionTargetDashboard({
                 >
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <span className="font-mono font-bold text-[#102A43]">
-                      {item.inspectionNumber} · {item.group}
+                      {item.inspectionNumber} · {groupUnitLabel(item.group)}
                     </span>
                     <span
                       className={`px-2 py-0.5 rounded font-semibold text-[11px] ${
                         item.belowHalf ? 'bg-red-700 text-white' : 'bg-red-100 text-red-800'
                       }`}
                     >
-                      {item.category}
+                      {productCategoryLabel(item.category)}
                     </span>
                   </div>
                   {item.missedTargets.length > 0 && (
                     <div className="text-[11px] font-medium text-red-700">
-                      Target Belum Tercapai: {item.missedTargets.join(' | ')}
+                      {tr('Target Belum Tercapai', '未达标项目')}: {item.missedTargets.join(' | ')}
                     </div>
                   )}
                   <div className="text-xs text-slate-700">
-                    <strong>Alasan:</strong> {item.reason}
+                    <strong>{tr('Alasan', '原因')}:</strong> {item.reason}
                   </div>
                 </div>
               ))}

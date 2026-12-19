@@ -20,6 +20,7 @@ import {
   UserCheck,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   createInspection,
   deleteCollectionRecord,
@@ -65,13 +66,6 @@ interface PendingDefectPhoto {
   preview: string;
 }
 
-const STATUS_LABELS: Record<EvaluationStatus, string> = {
-  OK: 'OK – Sesuai spesifikasi',
-  NG: 'NG – Tidak sesuai spesifikasi',
-  HOLD: 'HOLD – Menunggu pemeriksaan lanjutan',
-  PENDING: 'PENDING – Belum dievaluasi',
-};
-
 const PAGE_SIZE = 10;
 
 export function QualityInspectionView({
@@ -85,6 +79,8 @@ export function QualityInspectionView({
   onCreateNcrFromInspection,
 }: QualityInspectionViewProps) {
   const { profile, permissions } = useAuth();
+  const { tr, dateLocale, productCategoryLabel, groupUnitLabel, evalStatusLabel, locationLabel } =
+    useLanguage();
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -192,10 +188,13 @@ export function QualityInspectionView({
       penerimaanTargetPct = Math.round((accPenerimaan / stockpile.targetPenerimaanBars) * 1000) / 10;
       if (accPenerimaan < stockpile.targetPenerimaanBars) {
         missedTargets.push(
-          `Penerimaan ${groupUnit}: ${accPenerimaan} / ${stockpile.targetPenerimaanBars} btg (${penerimaanTargetPct}% dari target ${PENERIMAAN_STOCKPILE_TARGET_PCT}% stockpile)`
+          tr(
+            `Penerimaan ${groupUnit}: ${accPenerimaan} / ${stockpile.targetPenerimaanBars} btg (${penerimaanTargetPct}% dari target ${PENERIMAAN_STOCKPILE_TARGET_PCT}% stockpile)`,
+            `入库检验 ${groupUnitLabel(groupUnit)}：${accPenerimaan} / ${stockpile.targetPenerimaanBars} 支（达到料场 ${PENERIMAAN_STOCKPILE_TARGET_PCT}% 目标的 ${penerimaanTargetPct}%）`
+          )
         );
         if (penerimaanTargetPct < 50) {
-          belowHalfTargets.push(`Penerimaan (${penerimaanTargetPct}%)`);
+          belowHalfTargets.push(`${tr('Penerimaan', '入库检验')} (${penerimaanTargetPct}%)`);
         }
       }
     }
@@ -207,10 +206,13 @@ export function QualityInspectionView({
       bajaExportPct = Math.round((accExport / expGroupTarget) * 1000) / 10;
       if (accExport < expGroupTarget) {
         missedTargets.push(
-          `Baja Export ${groupUnit}: ${accExport} / ${expGroupTarget} btg (${bajaExportPct}% dari jatah grup)`
+          tr(
+            `Baja Export ${groupUnit}: ${accExport} / ${expGroupTarget} btg (${bajaExportPct}% dari jatah grup)`,
+            `出口钢材 ${groupUnitLabel(groupUnit)}：${accExport} / ${expGroupTarget} 支（占班组目标 ${bajaExportPct}%）`
+          )
         );
         if (bajaExportPct < 50) {
-          belowHalfTargets.push(`Baja Export (${bajaExportPct}%)`);
+          belowHalfTargets.push(`${tr('Baja Export', '出口钢材')} (${bajaExportPct}%)`);
         }
       }
     }
@@ -221,10 +223,13 @@ export function QualityInspectionView({
       bajaBalokPct = Math.round((accBalok / blkGroupTarget) * 1000) / 10;
       if (accBalok < blkGroupTarget) {
         missedTargets.push(
-          `Baja Balok ${groupUnit}: ${accBalok} / ${blkGroupTarget} btg (${bajaBalokPct}% dari jatah grup)`
+          tr(
+            `Baja Balok ${groupUnit}: ${accBalok} / ${blkGroupTarget} btg (${bajaBalokPct}% dari jatah grup)`,
+            `型钢 ${groupUnitLabel(groupUnit)}：${accBalok} / ${blkGroupTarget} 支（占班组目标 ${bajaBalokPct}%）`
+          )
         );
         if (bajaBalokPct < 50) {
-          belowHalfTargets.push(`Baja Balok (${bajaBalokPct}%)`);
+          belowHalfTargets.push(`${tr('Baja Balok', '型钢')} (${bajaBalokPct}%)`);
         }
       }
     }
@@ -235,10 +240,13 @@ export function QualityInspectionView({
       bajaBulatPct = Math.round((accBulat / bltGroupTarget) * 1000) / 10;
       if (accBulat < bltGroupTarget) {
         missedTargets.push(
-          `Baja Bulat ${groupUnit}: ${accBulat} / ${bltGroupTarget} btg (${bajaBulatPct}% dari jatah grup)`
+          tr(
+            `Baja Bulat ${groupUnit}: ${accBulat} / ${bltGroupTarget} btg (${bajaBulatPct}% dari jatah grup)`,
+            `圆钢 ${groupUnitLabel(groupUnit)}：${accBulat} / ${bltGroupTarget} 支（占班组目标 ${bajaBulatPct}%）`
+          )
         );
         if (bajaBulatPct < 50) {
-          belowHalfTargets.push(`Baja Bulat (${bajaBulatPct}%)`);
+          belowHalfTargets.push(`${tr('Baja Bulat', '圆钢')} (${bajaBulatPct}%)`);
         }
       }
     }
@@ -270,6 +278,8 @@ export function QualityInspectionView({
     bajaExport,
     totalHarian,
     evaluateExportTarget,
+    tr,
+    groupUnitLabel,
   ]);
 
   const groupPjOptions = useMemo(
@@ -369,14 +379,20 @@ export function QualityInspectionView({
 
     if (pjName.length < 2 || pjId.length < 2 || wpjName.length < 2 || wpjId.length < 2) {
       setFormError(
-        'Pengisian inspeksi harian wajib dilakukan oleh Penanggung Jawab dan Wakil Penanggung Jawab beserta Nomor ID Card masing-masing (minimal 2 karakter).'
+        tr(
+          'Pengisian inspeksi harian wajib dilakukan oleh Penanggung Jawab dan Wakil Penanggung Jawab beserta Nomor ID Card masing-masing (minimal 2 karakter).',
+          '每日检验须由负责人及副负责人共同填写，并提供各自工牌号（至少 2 个字符）。'
+        )
       );
       return;
     }
 
     if (!liveTargetEval.targetMet && sanitizeText(shortfallReason, 1000).length < 3) {
       setFormError(
-        'Target harian belum tercapai. Anda wajib mengisi "Alasan Tidak Mencapai Target" minimal 3 karakter.'
+        tr(
+          'Target harian belum tercapai. Anda wajib mengisi "Alasan Tidak Mencapai Target" minimal 3 karakter.',
+          '每日目标尚未达成，请至少填写 3 个字符的“未达标原因”。'
+        )
       );
       return;
     }
@@ -531,7 +547,10 @@ export function QualityInspectionView({
         });
         onOfflineQueued();
         setFormSuccess(
-          `Koneksi terputus. Total Inspeksi Harian ${payload.inspectionNumber} disimpan sementara di perangkat dan akan disinkronkan otomatis saat online.`
+          tr(
+            `Koneksi terputus. Total Inspeksi Harian ${payload.inspectionNumber} disimpan sementara di perangkat dan akan disinkronkan otomatis saat online.`,
+            `网络已断开。每日检验记录 ${payload.inspectionNumber} 已暂存本地，联网后将自动同步。`
+          )
         );
         resetForm();
         setShowForm(false);
@@ -544,12 +563,17 @@ export function QualityInspectionView({
         role: profile.role,
       });
 
-      setFormSuccess(`Total Inspeksi Harian ${payload.inspectionNumber} (${category}) berhasil disimpan.`);
+      setFormSuccess(
+        tr(
+          `Total Inspeksi Harian ${payload.inspectionNumber} (${category}) berhasil disimpan.`,
+          `每日检验记录 ${payload.inspectionNumber}（${productCategoryLabel(category)}）已成功保存。`
+        )
+      );
       resetForm();
       setShowForm(false);
       await onRefresh();
     } catch (err: any) {
-      setFormError(err?.message || 'Gagal menyimpan catatan inspeksi.');
+      setFormError(err?.message || tr('Gagal menyimpan catatan inspeksi.', '保存检验记录失败。'));
     } finally {
       setSubmitting(false);
     }
@@ -573,12 +597,19 @@ export function QualityInspectionView({
           role: profile.role,
         },
       });
-      setFormSuccess(`Status inspeksi ${selectedInspection.inspectionNumber} diperbarui menjadi ${evalModalStatus}.`);
+      setFormSuccess(
+        tr(
+          `Status inspeksi ${selectedInspection.inspectionNumber} diperbarui menjadi ${evalModalStatus}.`,
+          `检验单 ${selectedInspection.inspectionNumber} 状态已更新为 ${evalModalStatus}。`
+        )
+      );
       setSelectedInspection(null);
       setEvalModalNotes('');
       await onRefresh();
     } catch (err: any) {
-      setFormError(err?.message || 'Gagal mengesahkan status evaluasi inspeksi.');
+      setFormError(
+        err?.message || tr('Gagal mengesahkan status evaluasi inspeksi.', '确认检验评估状态失败。')
+      );
     } finally {
       setSubmitting(false);
     }
@@ -609,11 +640,16 @@ export function QualityInspectionView({
       if (selectedInspection?.id === deleteTarget.id) {
         setSelectedInspection(null);
       }
-      setFormSuccess(`Catatan inspeksi ${deleteTarget.inspectionNumber} berhasil dihapus.`);
+      setFormSuccess(
+        tr(
+          `Catatan inspeksi ${deleteTarget.inspectionNumber} berhasil dihapus.`,
+          `检验记录 ${deleteTarget.inspectionNumber} 已删除。`
+        )
+      );
       setDeleteTarget(null);
       await onRefresh();
     } catch (err: any) {
-      setFormError(err?.message || 'Gagal menghapus catatan inspeksi.');
+      setFormError(err?.message || tr('Gagal menghapus catatan inspeksi.', '删除检验记录失败。'));
     } finally {
       setDeleting(false);
     }
@@ -690,10 +726,13 @@ export function QualityInspectionView({
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display font-bold text-lg text-[#102A43]">
-            Total Inspeksi Harian Produksi Baja
+            {tr('Inspeksi Kualitas Harian Produksi Baja', '钢材生产每日质量检验')}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Pencatatan Total Inspeksi Harian (Penerimaan &amp; Baja Export) serta Data Cacat untuk Baja Lebar, Baja Balok, dan Baja Bulat
+            {tr(
+              'Pencatatan Total Inspeksi Harian (Penerimaan & Baja Export) serta Data Cacat untuk Baja Lebar, Baja Balok, dan Baja Bulat',
+              '记录每日检验总量（入库及出口钢材）以及宽钢、型钢和圆钢的缺陷数据'
+            )}
           </p>
         </div>
         {permissions.canCreateInspection && (
@@ -710,7 +749,11 @@ export function QualityInspectionView({
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] text-white text-sm font-medium transition-colors whitespace-nowrap min-h-[44px] cursor-pointer"
           >
             {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{showForm ? 'Tutup Formulir' : 'Buat Inspeksi Harian'}</span>
+            <span>
+              {showForm
+                ? tr('Tutup Formulir', '关闭表单')
+                : tr('Buat Inspeksi Harian', '新建每日检验')}
+            </span>
           </button>
         )}
       </div>
@@ -740,7 +783,12 @@ export function QualityInspectionView({
           {!isOnline && (
             <div className="p-3.5 rounded-lg bg-amber-50 border border-amber-200 text-amber-900 text-xs flex items-center gap-2">
               <WifiOff className="w-4 h-4 shrink-0" />
-              <span>Anda sedang offline. Data inspeksi akan disimpan di perangkat hingga koneksi kembali (foto baru memerlukan koneksi online).</span>
+              <span>
+                {tr(
+                  'Anda sedang offline. Data inspeksi akan disimpan di perangkat hingga koneksi kembali (foto baru memerlukan koneksi online).',
+                  '当前处于离线状态。检验数据将暂存本机，联网后自动同步（上传新照片需联网）。'
+                )}
+              </span>
             </div>
           )}
 
@@ -748,7 +796,7 @@ export function QualityInspectionView({
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
             <div className="lg:col-span-7">
               <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Pilih Kategori Produk Baja
+                {tr('Pilih Kategori Produk Baja', '选择钢材产品类别')}
               </label>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 {PRODUCT_CATEGORIES.map((cat) => (
@@ -762,14 +810,14 @@ export function QualityInspectionView({
                         : 'bg-slate-50 border-slate-200 text-[#102A43] hover:bg-slate-100'
                     }`}
                   >
-                    {cat}
+                    {productCategoryLabel(cat)}
                   </button>
                 ))}
               </div>
             </div>
             <div className="lg:col-span-5">
               <label className="block text-xs font-semibold text-slate-700 mb-2">
-                Pilih Grup Pelaksana *
+                {tr('Pilih Grup Pelaksana *', '选择执行班组 *')}
               </label>
               <div className="grid grid-cols-3 gap-2.5">
                 {ORG_OPERATIONAL_GROUPS.map((grp) => (
@@ -783,7 +831,7 @@ export function QualityInspectionView({
                         : 'bg-slate-50 border-slate-200 text-[#102A43] hover:bg-slate-100'
                     }`}
                   >
-                    {grp}
+                    {groupUnitLabel(grp)}
                   </button>
                 ))}
               </div>
@@ -796,11 +844,17 @@ export function QualityInspectionView({
               <div className="flex items-center gap-2 text-[#102A43]">
                 <UserCheck className="w-4 h-4 text-[#2563A6]" />
                 <h4 className="font-display font-bold text-sm">
-                  Wajib Diisi: Penanggung Jawab &amp; Wakil Penanggung Jawab ({category} · {groupUnit})
+                  {tr(
+                    `Wajib Diisi: Penanggung Jawab & Wakil Penanggung Jawab (${category} · ${groupUnit})`,
+                    `必填：负责人与副负责人（${productCategoryLabel(category)} · ${groupUnitLabel(groupUnit)}）`
+                  )}
                 </h4>
               </div>
               <span className="text-[11px] font-medium text-[#2563A6]">
-                Berlaku untuk Baja Lebar, Baja Balok &amp; Baja Bulat
+                {tr(
+                  'Berlaku untuk Baja Lebar, Baja Balok & Baja Bulat',
+                  '适用于宽钢、型钢及圆钢'
+                )}
               </span>
             </div>
 
@@ -809,7 +863,7 @@ export function QualityInspectionView({
               <div className="p-3.5 rounded-lg bg-white border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#102A43]">
-                    1. Penanggung Jawab (PJ) *
+                    {tr('1. Penanggung Jawab (PJ) *', '1. 负责人 (PJ) *')}
                   </span>
                   {groupPjOptions.length > 0 && (
                     <select
@@ -823,7 +877,9 @@ export function QualityInspectionView({
                       }}
                       className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-slate-50 text-[#102A43]"
                     >
-                      <option value="">Pilih dari {groupUnit}...</option>
+                      <option value="">
+                        {tr(`Pilih dari ${groupUnit}...`, `从 ${groupUnitLabel(groupUnit)} 选择...`)}
+                      </option>
                       {groupPjOptions.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.fullName} ({m.idCardNumber})
@@ -833,22 +889,22 @@ export function QualityInspectionView({
                   )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Field label="Nama Penanggung Jawab *">
+                  <Field label={tr('Nama Penanggung Jawab *', '负责人姓名 *')}>
                     <input
                       type="text"
                       value={penanggungJawabName}
                       onChange={(e) => setPenanggungJawabName(e.target.value)}
-                      placeholder="Nama lengkap PJ"
+                      placeholder={tr('Nama lengkap PJ', '填写负责人全名')}
                       className="input-field"
                       required
                     />
                   </Field>
-                  <Field label="Nomor ID Card PJ *">
+                  <Field label={tr('Nomor ID Card PJ *', '负责人工牌号 *')}>
                     <input
                       type="text"
                       value={penanggungJawabIdCard}
                       onChange={(e) => setPenanggungJawabIdCard(e.target.value)}
-                      placeholder="Contoh: IMIP-12345"
+                      placeholder={tr('Contoh: IMIP-12345', '示例：IMIP-12345')}
                       className="input-field font-mono"
                       required
                     />
@@ -860,7 +916,7 @@ export function QualityInspectionView({
               <div className="p-3.5 rounded-lg bg-white border border-slate-200 space-y-3">
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-bold text-[#102A43]">
-                    2. Wakil Penanggung Jawab *
+                    {tr('2. Wakil Penanggung Jawab *', '2. 副负责人 *')}
                   </span>
                   {groupWakilPjOptions.length > 0 && (
                     <select
@@ -874,7 +930,9 @@ export function QualityInspectionView({
                       }}
                       className="px-2 py-1 text-[11px] border border-slate-300 rounded bg-slate-50 text-[#102A43]"
                     >
-                      <option value="">Pilih dari {groupUnit}...</option>
+                      <option value="">
+                        {tr(`Pilih dari ${groupUnit}...`, `从 ${groupUnitLabel(groupUnit)} 选择...`)}
+                      </option>
                       {groupWakilPjOptions.map((m) => (
                         <option key={m.id} value={m.id}>
                           {m.fullName} ({m.idCardNumber})
@@ -884,22 +942,22 @@ export function QualityInspectionView({
                   )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  <Field label="Nama Wakil Penanggung Jawab *">
+                  <Field label={tr('Nama Wakil Penanggung Jawab *', '副负责人姓名 *')}>
                     <input
                       type="text"
                       value={wakilPenanggungJawabName}
                       onChange={(e) => setWakilPenanggungJawabName(e.target.value)}
-                      placeholder="Nama lengkap Wakil PJ"
+                      placeholder={tr('Nama lengkap Wakil PJ', '填写副负责人全名')}
                       className="input-field"
                       required
                     />
                   </Field>
-                  <Field label="Nomor ID Card Wakil PJ *">
+                  <Field label={tr('Nomor ID Card Wakil PJ *', '副负责人工牌号 *')}>
                     <input
                       type="text"
                       value={wakilPenanggungJawabIdCard}
                       onChange={(e) => setWakilPenanggungJawabIdCard(e.target.value)}
-                      placeholder="Contoh: IMIP-12346"
+                      placeholder={tr('Contoh: IMIP-12346', '示例：IMIP-12346')}
                       className="input-field font-mono"
                       required
                     />
@@ -910,9 +968,14 @@ export function QualityInspectionView({
           </div>
 
           {/* A. Total Inspeksi Harian */}
-          <FormSection title={`A. Total Inspeksi Harian (${category} · ${groupUnit})`}>
+          <FormSection
+            title={tr(
+              `A. Total Inspeksi Harian (${category} · ${groupUnit})`,
+              `A. 每日检验总量（${productCategoryLabel(category)} · ${groupUnitLabel(groupUnit)}）`
+            )}
+          >
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <Field label="Tanggal & Waktu Inspeksi">
+              <Field label={tr('Tanggal & Waktu Inspeksi', '检验日期与时间')}>
                 <input
                   type="datetime-local"
                   value={inspectionDate}
@@ -921,16 +984,16 @@ export function QualityInspectionView({
                   required
                 />
               </Field>
-              <Field label="Satuan">
+              <Field label={tr('Satuan', '单位')}>
                 <input
                   type="text"
                   value={unit}
                   onChange={(e) => setUnit(e.target.value)}
-                  placeholder="Lembar / Batang / Ton"
+                  placeholder={tr('Lembar / Batang / Ton', '张 / 支 / 吨')}
                   className="input-field"
                 />
               </Field>
-              <Field label="Total Inspeksi Harian">
+              <Field label={tr('Total Inspeksi Harian', '当日检验合计')}>
                 <input
                   type="text"
                   value={`${totalHarian} ${unit}`}
@@ -938,7 +1001,7 @@ export function QualityInspectionView({
                   className="input-field font-mono font-bold bg-sky-50 border-sky-200 text-[#102A43] tabular-nums"
                 />
               </Field>
-              <Field label="1. Penerimaan (Target 45% Stockpile) *">
+              <Field label={tr('1. Penerimaan (Target 45% Stockpile) *', '1. 入库检验（目标：料场 45%）*')}>
                 <input
                   type="number"
                   min="0"
@@ -950,7 +1013,10 @@ export function QualityInspectionView({
                 />
               </Field>
               <Field
-                label={`2. Baja Export (Jatah ${groupUnit}: ${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')} btg/grup) *`}
+                label={tr(
+                  `2. Baja Export (Jatah ${groupUnit}: ${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} btg/grup) *`,
+                  `2. 出口钢材（${groupUnitLabel(groupUnit)} 目标：${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} 支/组）*`
+                )}
               >
                 <input
                   type="number"
@@ -974,7 +1040,10 @@ export function QualityInspectionView({
                   className="rounded border-slate-300 text-[#2563A6]"
                 />
                 <span>
-                  Hitung evaluasi target Baja Export {groupUnit} ({liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')} btg/grup dari total {liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString('id-ID')} btg ÷ 3 grup)
+                  {tr(
+                    `Hitung evaluasi target Baja Export ${groupUnit} (${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} btg/grup dari total ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg ÷ 3 grup)`,
+                    `计入 ${groupUnitLabel(groupUnit)} 出口钢材目标考核（总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支 ÷ 3 组 = ${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} 支/组）`
+                  )}
                 </span>
               </label>
             </div>
@@ -993,39 +1062,52 @@ export function QualityInspectionView({
                     <>
                       <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                       <span className="text-emerald-900">
-                        Evaluasi Target {groupUnit} ({inspectionDate.slice(0, 10)}): Tercapai
+                        {tr(
+                          `Evaluasi Target ${groupUnit} (${inspectionDate.slice(0, 10)}): Tercapai`,
+                          `${groupUnitLabel(groupUnit)} 目标评估（${inspectionDate.slice(0, 10)}）：已达标`
+                        )}
                       </span>
                     </>
                   ) : (
                     <>
                       <AlertTriangle className="w-4 h-4 text-red-700" />
                       <span className="text-red-900">
-                        Peringatan: {groupUnit} Belum Mencapai Target Harian
-                        {liveTargetEval.hasBelowHalfTarget ? ' (Ada Kategori < 50% Setengah Target!)' : ''}
+                        {tr(
+                          `Peringatan: ${groupUnit} Belum Mencapai Target Harian${liveTargetEval.hasBelowHalfTarget ? ' (Ada Kategori < 50% Setengah Target!)' : ''}`,
+                          `预警：${groupUnitLabel(groupUnit)} 未达成每日目标${liveTargetEval.hasBelowHalfTarget ? '（存在低于一半目标 <50% 的类别！）' : ''}`
+                        )}
                       </span>
                     </>
                   )}
                 </div>
                 {(!liveTargetEval.stockpile || liveTargetEval.stockpile.totalIncomingBars <= 0) && (
                   <span className="text-[11px] text-amber-800 bg-amber-100 px-2 py-0.5 rounded font-medium">
-                    Data stockpile tanggal {inspectionDate.slice(0, 10)} belum diinput Admin
+                    {tr(
+                      `Data stockpile tanggal ${inspectionDate.slice(0, 10)} belum diinput Admin`,
+                      `${inspectionDate.slice(0, 10)} 料场入库数据尚未由管理员录入`
+                    )}
                   </span>
                 )}
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
                 <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
-                  <div className="text-[11px] text-slate-500">Penerimaan {groupUnit} (45% Stockpile)</div>
+                  <div className="text-[11px] text-slate-500">
+                    {tr(`Penerimaan ${groupUnit} (45% Stockpile)`, `${groupUnitLabel(groupUnit)} 入库检验（45% 料场）`)}
+                  </div>
                   <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                    {liveTargetEval.accPenerimaan.toLocaleString('id-ID')}
+                    {liveTargetEval.accPenerimaan.toLocaleString(dateLocale)}
                     {liveTargetEval.stockpile && liveTargetEval.stockpile.totalIncomingBars > 0
-                      ? ` / ${liveTargetEval.stockpile.targetPenerimaanBars.toLocaleString('id-ID')} btg (${liveTargetEval.penerimaanTargetPct}%)`
-                      : ' btg'}
+                      ? ` / ${liveTargetEval.stockpile.targetPenerimaanBars.toLocaleString(dateLocale)} ${tr('btg', '支')} (${liveTargetEval.penerimaanTargetPct}%)`
+                      : ` ${tr('btg', '支')}`}
                   </div>
                 </div>
                 <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                   <div className="text-[11px] text-slate-500">
-                    Baja Export {groupUnit} ({liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')}/grup)
+                    {tr(
+                      `Baja Export ${groupUnit} (${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/grup)`,
+                      `${groupUnitLabel(groupUnit)} 出口钢材（${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/组）`
+                    )}
                   </div>
                   <div
                     className={`font-mono font-bold mt-0.5 tabular-nums ${
@@ -1034,7 +1116,9 @@ export function QualityInspectionView({
                         : 'text-[#102A43]'
                     }`}
                   >
-                    {liveTargetEval.accExport.toLocaleString('id-ID')} / {liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString('id-ID')} btg
+                    {liveTargetEval.accExport.toLocaleString(dateLocale)} /{' '}
+                    {liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}{' '}
+                    {tr('btg', '支')}
                     {liveTargetEval.bajaExportPct !== undefined
                       ? ` (${liveTargetEval.bajaExportPct}%)`
                       : ''}
@@ -1043,28 +1127,38 @@ export function QualityInspectionView({
                 {category === 'BAJA BALOK' && (
                   <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                     <div className="text-[11px] text-slate-500">
-                      Baja Balok {groupUnit} ({liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString('id-ID')}/grup)
+                      {tr(
+                        `Baja Balok ${groupUnit} (${liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/grup)`,
+                        `${groupUnitLabel(groupUnit)} 型钢（${liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/组）`
+                      )}
                     </div>
                     <div
                       className={`font-mono font-bold mt-0.5 tabular-nums ${
                         (liveTargetEval.bajaBalokPct ?? 0) < 100 ? 'text-red-700' : 'text-emerald-700'
                       }`}
                     >
-                      {liveTargetEval.accBalok.toLocaleString('id-ID')} / {liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString('id-ID')} btg ({liveTargetEval.bajaBalokPct ?? 0}%)
+                      {liveTargetEval.accBalok.toLocaleString(dateLocale)} /{' '}
+                      {liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}{' '}
+                      {tr('btg', '支')} ({liveTargetEval.bajaBalokPct ?? 0}%)
                     </div>
                   </div>
                 )}
                 {category === 'BAJA BULAT' && (
                   <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                     <div className="text-[11px] text-slate-500">
-                      Baja Bulat {groupUnit} ({liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString('id-ID')}/grup)
+                      {tr(
+                        `Baja Bulat ${groupUnit} (${liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/grup)`,
+                        `${groupUnitLabel(groupUnit)} 圆钢（${liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/组）`
+                      )}
                     </div>
                     <div
                       className={`font-mono font-bold mt-0.5 tabular-nums ${
                         (liveTargetEval.bajaBulatPct ?? 0) < 100 ? 'text-red-700' : 'text-emerald-700'
                       }`}
                     >
-                      {liveTargetEval.accBulat.toLocaleString('id-ID')} / {liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString('id-ID')} btg ({liveTargetEval.bajaBulatPct ?? 0}%)
+                      {liveTargetEval.accBulat.toLocaleString(dateLocale)} /{' '}
+                      {liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}{' '}
+                      {tr('btg', '支')} ({liveTargetEval.bajaBulatPct ?? 0}%)
                     </div>
                   </div>
                 )}
@@ -1079,13 +1173,19 @@ export function QualityInspectionView({
                   </ul>
                   <label className="block">
                     <span className="block text-xs font-bold text-red-900 mb-1">
-                      Alasan Tidak Mencapai Target (Wajib Diisi) *
+                      {tr(
+                        'Alasan Tidak Mencapai Target (Wajib Diisi) *',
+                        '未达标原因（必填）*'
+                      )}
                     </span>
                     <textarea
                       rows={2}
                       value={shortfallReason}
                       onChange={(e) => setShortfallReason(e.target.value)}
-                      placeholder="Jelaskan penyebab target tidak tercapai (mis. kendala crane, hujan, antrean pengiriman, mesin, kekurangan material)..."
+                      placeholder={tr(
+                        'Jelaskan penyebab target tidak tercapai (mis. kendala crane, hujan, antrean pengiriman, mesin, kekurangan material)...',
+                        '请说明未达标原因（如天车受限、降雨、发货排队、设备故障或来料不足等）...'
+                      )}
                       className="w-full px-3 py-2 text-sm border border-red-300 rounded-lg bg-white focus:outline-none focus:border-red-600"
                       required
                     />
@@ -1094,30 +1194,40 @@ export function QualityInspectionView({
               )}
             </div>
 
-            <Field label="Catatan Total Inspeksi Harian (Opsional)">
+            <Field label={tr('Catatan Total Inspeksi Harian (Opsional)', '每日检验备注（可选）')}>
               <input
                 type="text"
                 value={dailyNotes}
                 onChange={(e) => setDailyNotes(e.target.value)}
-                placeholder="Keterangan tambahan inspeksi harian penerimaan dan baja export..."
+                placeholder={tr(
+                  'Keterangan tambahan inspeksi harian penerimaan dan baja export...',
+                  '入库检验与出口钢材补充说明...'
+                )}
                 className="input-field"
               />
             </Field>
           </FormSection>
 
           {/* B. Bagian Cacat */}
-          <FormSection title="B. Laporan Cacat Produk">
+          <FormSection title={tr('B. Laporan Cacat Produk', 'B. 产品缺陷记录')}>
             <div className="space-y-4">
               {/* 1. Cacat Tingkat Parah + Upload Foto */}
               <div className="p-4 rounded-xl border border-red-200 bg-red-50/40 space-y-4">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                   <div>
-                    <h4 className="text-sm font-bold text-red-900">1. Cacat Tingkat Parah</h4>
-                    <p className="text-xs text-red-700">Wajib sertakan foto bukti apabila ditemukan cacat tingkat parah.</p>
+                    <h4 className="text-sm font-bold text-red-900">
+                      {tr('1. Cacat Tingkat Parah', '1. 严重缺陷')}
+                    </h4>
+                    <p className="text-xs text-red-700">
+                      {tr(
+                        'Wajib sertakan foto bukti apabila ditemukan cacat tingkat parah.',
+                        '若发现严重缺陷，请务必上传照片佐证。'
+                      )}
+                    </p>
                   </div>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Field label="Jumlah Cacat Tingkat Parah">
+                  <Field label={tr('Jumlah Cacat Tingkat Parah', '严重缺陷数量')}>
                     <input
                       type="number"
                       min="0"
@@ -1128,12 +1238,12 @@ export function QualityInspectionView({
                     />
                   </Field>
                   <div className="sm:col-span-2">
-                    <Field label="Keterangan Cacat Tingkat Parah">
+                    <Field label={tr('Keterangan Cacat Tingkat Parah', '严重缺陷说明')}>
                       <input
                         type="text"
                         value={keteranganParah}
                         onChange={(e) => setKeteranganParah(e.target.value)}
-                        placeholder="Deskripsi temuan cacat tingkat parah..."
+                        placeholder={tr('Deskripsi temuan cacat tingkat parah...', '描述发现的严重缺陷情况...')}
                         className="input-field"
                       />
                     </Field>
@@ -1145,7 +1255,12 @@ export function QualityInspectionView({
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-xs font-semibold text-red-900 cursor-pointer min-h-[44px]">
                       <Camera className="w-4 h-4" />
-                      <span>Unggah Foto Cacat Tingkat Parah (Maks 6)</span>
+                      <span>
+                        {tr(
+                          'Unggah Foto Cacat Tingkat Parah (Maks 6)',
+                          '上传严重缺陷照片（最多 6 张）'
+                        )}
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
@@ -1156,7 +1271,10 @@ export function QualityInspectionView({
                       />
                     </label>
                     <span className="text-xs text-slate-500">
-                      Mendukung kamera ponsel langsung atau galeri.
+                      {tr(
+                        'Mendukung kamera ponsel langsung atau galeri.',
+                        '支持手机直接拍照或从相册选择。'
+                      )}
                     </span>
                   </div>
                   {severeDefectFiles.length > 0 && (
@@ -1178,7 +1296,7 @@ export function QualityInspectionView({
                               })
                             }
                             className="absolute top-1 right-1 p-1 rounded bg-slate-900/70 text-white hover:bg-red-600 cursor-pointer"
-                            aria-label="Hapus foto cacat parah"
+                            aria-label={tr('Hapus foto cacat parah', '删除严重缺陷照片')}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1195,11 +1313,18 @@ export function QualityInspectionView({
               {/* 2. Cacat Tingkat Sedang */}
               <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 space-y-3">
                 <div>
-                  <h4 className="text-sm font-bold text-amber-900">2. Cacat Tingkat Sedang</h4>
-                  <p className="text-xs text-amber-800">Catat jumlah dan keterangan cacat tingkat sedang yang ditemukan.</p>
+                  <h4 className="text-sm font-bold text-amber-900">
+                    {tr('2. Cacat Tingkat Sedang', '2. 中度缺陷')}
+                  </h4>
+                  <p className="text-xs text-amber-800">
+                    {tr(
+                      'Catat jumlah dan keterangan cacat tingkat sedang yang ditemukan.',
+                      '记录发现的中度缺陷数量及说明。'
+                    )}
+                  </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Field label="Jumlah Cacat Tingkat Sedang">
+                  <Field label={tr('Jumlah Cacat Tingkat Sedang', '中度缺陷数量')}>
                     <input
                       type="number"
                       min="0"
@@ -1210,12 +1335,12 @@ export function QualityInspectionView({
                     />
                   </Field>
                   <div className="sm:col-span-2">
-                    <Field label="Keterangan Cacat Tingkat Sedang">
+                    <Field label={tr('Keterangan Cacat Tingkat Sedang', '中度缺陷说明')}>
                       <input
                         type="text"
                         value={keteranganSedang}
                         onChange={(e) => setKeteranganSedang(e.target.value)}
-                        placeholder="Deskripsi temuan cacat tingkat sedang..."
+                        placeholder={tr('Deskripsi temuan cacat tingkat sedang...', '描述发现的中度缺陷情况...')}
                         className="input-field"
                       />
                     </Field>
@@ -1226,11 +1351,18 @@ export function QualityInspectionView({
               {/* 3. Cacat Tingkat Menengah + Upload Foto */}
               <div className="p-4 rounded-xl border border-sky-200 bg-sky-50/40 space-y-4">
                 <div>
-                  <h4 className="text-sm font-bold text-[#102A43]">3. Cacat Tingkat Menengah</h4>
-                  <p className="text-xs text-slate-600">Catat jumlah, keterangan, dan unggah foto dokumentasi cacat tingkat menengah.</p>
+                  <h4 className="text-sm font-bold text-[#102A43]">
+                    {tr('3. Cacat Tingkat Menengah', '3. 轻微/一般缺陷')}
+                  </h4>
+                  <p className="text-xs text-slate-600">
+                    {tr(
+                      'Catat jumlah, keterangan, dan unggah foto dokumentasi cacat tingkat menengah.',
+                      '记录一般缺陷数量、说明并上传记录照片。'
+                    )}
+                  </p>
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Field label="Jumlah Cacat Tingkat Menengah">
+                  <Field label={tr('Jumlah Cacat Tingkat Menengah', '一般缺陷数量')}>
                     <input
                       type="number"
                       min="0"
@@ -1241,12 +1373,12 @@ export function QualityInspectionView({
                     />
                   </Field>
                   <div className="sm:col-span-2">
-                    <Field label="Keterangan Cacat Tingkat Menengah">
+                    <Field label={tr('Keterangan Cacat Tingkat Menengah', '一般缺陷说明')}>
                       <input
                         type="text"
                         value={keteranganMenengah}
                         onChange={(e) => setKeteranganMenengah(e.target.value)}
-                        placeholder="Deskripsi temuan cacat tingkat menengah..."
+                        placeholder={tr('Deskripsi temuan cacat tingkat menengah...', '描述发现的一般缺陷情况...')}
                         className="input-field"
                       />
                     </Field>
@@ -1258,7 +1390,12 @@ export function QualityInspectionView({
                   <div className="flex flex-col sm:flex-row sm:items-center gap-3">
                     <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#2563A6]/40 bg-white hover:bg-sky-50 text-xs font-semibold text-[#102A43] cursor-pointer min-h-[44px]">
                       <Camera className="w-4 h-4 text-[#2563A6]" />
-                      <span>Unggah Foto Cacat Tingkat Menengah (Maks 6)</span>
+                      <span>
+                        {tr(
+                          'Unggah Foto Cacat Tingkat Menengah (Maks 6)',
+                          '上传一般缺陷照片（最多 6 张）'
+                        )}
+                      </span>
                       <input
                         type="file"
                         accept="image/*"
@@ -1269,7 +1406,10 @@ export function QualityInspectionView({
                       />
                     </label>
                     <span className="text-xs text-slate-500">
-                      Mendukung kamera ponsel langsung atau galeri.
+                      {tr(
+                        'Mendukung kamera ponsel langsung atau galeri.',
+                        '支持手机直接拍照或从相册选择。'
+                      )}
                     </span>
                   </div>
                   {mediumDefectFiles.length > 0 && (
@@ -1291,7 +1431,7 @@ export function QualityInspectionView({
                               })
                             }
                             className="absolute top-1 right-1 p-1 rounded bg-slate-900/70 text-white hover:bg-red-600 cursor-pointer"
-                            aria-label="Hapus foto cacat menengah"
+                            aria-label={tr('Hapus foto cacat menengah', '删除一般缺陷照片')}
                           >
                             <X className="w-3 h-3" />
                           </button>
@@ -1308,35 +1448,38 @@ export function QualityInspectionView({
           </FormSection>
 
           {/* C. Evaluasi Status Inspeksi */}
-          <FormSection title="C. Evaluasi Status Inspeksi">
+          <FormSection title={tr('C. Evaluasi Status Inspeksi', 'C. 检验状态评估')}>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <Field label="Status Evaluasi Awal">
+              <Field label={tr('Status Evaluasi Awal', '初始评估状态')}>
                 <select
                   value={initialEvaluation}
                   onChange={(e) => setInitialEvaluation(e.target.value as EvaluationStatus)}
                   className="input-field"
                 >
-                  <option value="PENDING">PENDING – Belum dievaluasi</option>
-                  <option value="HOLD">HOLD – Menunggu pemeriksaan lanjutan</option>
+                  <option value="PENDING">{evalStatusLabel('PENDING')}</option>
+                  <option value="HOLD">{evalStatusLabel('HOLD')}</option>
                   {permissions.canEvaluateInspection && (
                     <>
-                      <option value="OK">OK – Sesuai spesifikasi</option>
-                      <option value="NG">NG – Tidak sesuai spesifikasi</option>
+                      <option value="OK">{evalStatusLabel('OK')}</option>
+                      <option value="NG">{evalStatusLabel('NG')}</option>
                     </>
                   )}
                 </select>
                 {!permissions.canEvaluateInspection && (
                   <p className="text-[11px] text-slate-500 mt-1">
-                    Keputusan final OK/NG disahkan oleh Quality Supervisor atau QM-GP Manager sesuai Matriks Otoritas.
+                    {tr(
+                      'Keputusan final OK/NG disahkan oleh Quality Supervisor atau QM-GP Manager sesuai Matriks Otoritas.',
+                      '根据权限矩阵，OK/NG 最终判定由质量主管或 QM-GP 经理核准。'
+                    )}
                   </p>
                 )}
               </Field>
-              <Field label="Catatan Evaluasi">
+              <Field label={tr('Catatan Evaluasi', '评估备注')}>
                 <input
                   type="text"
                   value={evaluationNotes}
                   onChange={(e) => setEvaluationNotes(e.target.value)}
-                  placeholder="Keterangan keputusan inspeksi"
+                  placeholder={tr('Keterangan keputusan inspeksi', '填写检验判定说明')}
                   className="input-field"
                 />
               </Field>
@@ -1349,14 +1492,18 @@ export function QualityInspectionView({
               onClick={() => setShowForm(false)}
               className="px-4 py-2.5 rounded-lg border border-slate-300 text-sm font-medium text-slate-700 hover:bg-slate-50 min-h-[44px] cursor-pointer"
             >
-              Batal
+              {tr('Batal', '取消')}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="px-6 py-2.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-white text-sm font-semibold transition-colors disabled:opacity-50 min-h-[44px] cursor-pointer"
             >
-              {submitting ? 'Menyimpan...' : isOnline ? 'Simpan Inspeksi Harian' : 'Simpan ke Antrean Offline'}
+              {submitting
+                ? tr('Menyimpan...', '保存中...')
+                : isOnline
+                ? tr('Simpan Inspeksi Harian', '保存每日检验')
+                : tr('Simpan ke Antrean Offline', '存入离线队列')}
             </button>
           </div>
         </form>
@@ -1373,7 +1520,10 @@ export function QualityInspectionView({
               setSearch(e.target.value);
               setPage(1);
             }}
-            placeholder="Cari ID inspeksi, grup, nama/ID PJ & Wakil PJ, atau kategori..."
+            placeholder={tr(
+              'Cari ID inspeksi, grup, nama/ID PJ & Wakil PJ, atau kategori...',
+              '搜索检验编号、班组、负责人/副负责人姓名或工牌号、产品类别...'
+            )}
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6] min-h-[42px]"
           />
         </div>
@@ -1386,10 +1536,10 @@ export function QualityInspectionView({
             }}
             className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
           >
-            <option value="ALL">Semua Kategori</option>
+            <option value="ALL">{tr('Semua Kategori', '全部类别')}</option>
             {PRODUCT_CATEGORIES.map((c) => (
               <option key={c} value={c}>
-                {c}
+                {productCategoryLabel(c)}
               </option>
             ))}
           </select>
@@ -1401,7 +1551,7 @@ export function QualityInspectionView({
             }}
             className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
           >
-            <option value="ALL">Semua Status</option>
+            <option value="ALL">{tr('Semua Status', '全部状态')}</option>
             <option value="OK">OK</option>
             <option value="NG">NG</option>
             <option value="HOLD">HOLD</option>
@@ -1416,23 +1566,26 @@ export function QualityInspectionView({
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-4">ID Inspeksi</th>
-                <th className="py-3 px-4">Tanggal</th>
-                <th className="py-3 px-4">Grup &amp; Kategori</th>
-                <th className="py-3 px-4">Penanggung Jawab &amp; Wakil PJ</th>
-                <th className="py-3 px-4 text-right">Total Harian</th>
-                <th className="py-3 px-4">Capaian Target</th>
-                <th className="py-3 px-4">Cacat (P / S / M)</th>
-                <th className="py-3 px-4">Penanggung Jawab Grup</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+                <th className="py-3 px-4">{tr('ID Inspeksi', '检验编号')}</th>
+                <th className="py-3 px-4">{tr('Tanggal', '日期')}</th>
+                <th className="py-3 px-4">{tr('Grup & Kategori', '班组与类别')}</th>
+                <th className="py-3 px-4">{tr('Penanggung Jawab & Wakil PJ', '负责人与副负责人')}</th>
+                <th className="py-3 px-4 text-right">{tr('Total Harian', '当日合计')}</th>
+                <th className="py-3 px-4">{tr('Capaian Target', '目标达成')}</th>
+                <th className="py-3 px-4">{tr('Cacat (P / S / M)', '缺陷 (重/中/轻)')}</th>
+                <th className="py-3 px-4">{tr('Penanggung Jawab Grup', '班组负责人')}</th>
+                <th className="py-3 px-4">{tr('Status', '状态')}</th>
+                <th className="py-3 px-4 text-right">{tr('Aksi', '操作')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 text-sm">
               {paged.length === 0 ? (
                 <tr>
                   <td colSpan={10} className="py-12 text-center text-slate-500">
-                    Tidak ada catatan inspeksi yang sesuai filter.
+                    {tr(
+                      'Tidak ada catatan inspeksi yang sesuai filter.',
+                      '当前筛选条件下暂无检验记录。'
+                    )}
                   </td>
                 </tr>
               ) : (
@@ -1445,10 +1598,10 @@ export function QualityInspectionView({
                       {(ins.inspectionDate || '').replace('T', ' ').slice(0, 16)}
                     </td>
                     <td className="py-3 px-4 text-xs font-medium text-slate-700 whitespace-nowrap">
-                      <div>{ins.category}</div>
+                      <div>{productCategoryLabel(ins.category)}</div>
                       {ins.groupUnit && (
                         <span className="inline-block mt-0.5 px-1.5 py-0.5 rounded bg-slate-100 text-[10px] font-bold text-[#102A43]">
-                          {ins.groupUnit}
+                          {groupUnitLabel(ins.groupUnit)}
                         </span>
                       )}
                     </td>
@@ -1456,14 +1609,18 @@ export function QualityInspectionView({
                       {ins.picData ? (
                         <div className="space-y-0.5">
                           <div>
-                            <span className="font-semibold text-[#102A43]">PJ:</span>{' '}
+                            <span className="font-semibold text-[#102A43]">
+                              {tr('PJ:', '负责人：')}
+                            </span>{' '}
                             {ins.picData.penanggungJawabName}{' '}
                             <span className="font-mono text-[11px] text-slate-500">
                               ({ins.picData.penanggungJawabIdCard})
                             </span>
                           </div>
                           <div>
-                            <span className="font-semibold text-[#2563A6]">W.PJ:</span>{' '}
+                            <span className="font-semibold text-[#2563A6]">
+                              {tr('W.PJ:', '副责：')}
+                            </span>{' '}
                             {ins.picData.wakilPenanggungJawabName}{' '}
                             <span className="font-mono text-[11px] text-slate-500">
                               ({ins.picData.wakilPenanggungJawabIdCard})
@@ -1472,7 +1629,7 @@ export function QualityInspectionView({
                         </div>
                       ) : (
                         <span className="text-slate-400">
-                          {ins.location && ins.location !== '-' ? ins.location : '-'}
+                          {ins.location && ins.location !== '-' ? locationLabel(ins.location) : '-'}
                         </span>
                       )}
                     </td>
@@ -1483,7 +1640,7 @@ export function QualityInspectionView({
                             {ins.dailyInspection.totalHarian} {ins.unit || ''}
                           </div>
                           <div className="text-[11px] text-slate-500 font-mono tabular-nums">
-                            P: {ins.dailyInspection.penerimaan} · E: {ins.dailyInspection.bajaExport}
+                            {tr('P', '入')}: {ins.dailyInspection.penerimaan} · {tr('E', '出')}: {ins.dailyInspection.bajaExport}
                           </div>
                         </div>
                       ) : (
@@ -1496,7 +1653,7 @@ export function QualityInspectionView({
                       {ins.targetEvaluation ? (
                         ins.targetEvaluation.targetMet ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-semibold">
-                            Tercapai
+                            {tr('Tercapai', '已达标')}
                           </span>
                         ) : (
                           <span
@@ -1507,7 +1664,9 @@ export function QualityInspectionView({
                             }`}
                             title={ins.targetEvaluation.shortfallReason || ''}
                           >
-                            {ins.targetEvaluation.hasBelowHalfTarget ? '< 50% Target' : 'Belum Target'}
+                            {ins.targetEvaluation.hasBelowHalfTarget
+                              ? tr('< 50% Target', '< 目标 50%')
+                              : tr('Belum Target', '未达标')}
                           </span>
                         )
                       ) : (
@@ -1518,15 +1677,15 @@ export function QualityInspectionView({
                       {ins.defectSummary ? (
                         <div className="flex items-center gap-1.5">
                           <span className="text-red-700 font-semibold">
-                            P:{ins.defectSummary.tingkatParah}
+                            {tr('P', '重')}:{ins.defectSummary.tingkatParah}
                           </span>
                           <span className="text-slate-300">/</span>
                           <span className="text-amber-700 font-semibold">
-                            S:{ins.defectSummary.tingkatSedang}
+                            {tr('S', '中')}:{ins.defectSummary.tingkatSedang}
                           </span>
                           <span className="text-slate-300">/</span>
                           <span className="text-[#2563A6] font-semibold">
-                            M:{ins.defectSummary.tingkatMenengah}
+                            {tr('M', '轻')}:{ins.defectSummary.tingkatMenengah}
                           </span>
                         </div>
                       ) : (
@@ -1537,11 +1696,11 @@ export function QualityInspectionView({
                       {ins.groupUnit ? (
                         <div className="space-y-0.5">
                           <span className="inline-block px-2 py-0.5 rounded bg-[#102A43]/10 text-[#102A43] font-bold text-[11px]">
-                            {ins.groupUnit}
+                            {groupUnitLabel(ins.groupUnit)}
                           </span>
                           {ins.picData?.penanggungJawabName && (
                             <div className="text-[11px] font-medium text-slate-700">
-                              PJ: {ins.picData.penanggungJawabName}
+                              {tr('PJ:', '负责人：')} {ins.picData.penanggungJawabName}
                             </div>
                           )}
                         </div>
@@ -1572,7 +1731,7 @@ export function QualityInspectionView({
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-[#102A43] hover:bg-slate-100 cursor-pointer"
                         >
                           <Eye className="w-3.5 h-3.5" />
-                          <span>Detail</span>
+                          <span>{tr('Detail', '详情')}</span>
                         </button>
                         {(ins.evaluationStatus === 'NG' || ins.evaluationStatus === 'HOLD') &&
                           permissions.canCreateNcr && (
@@ -1582,7 +1741,7 @@ export function QualityInspectionView({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-red-50 border border-red-200 text-xs font-medium text-red-700 hover:bg-red-100 cursor-pointer"
                             >
                               <AlertOctagon className="w-3.5 h-3.5" />
-                              <span>Buat NCR</span>
+                              <span>{tr('Buat NCR', '转违规单')}</span>
                             </button>
                           )}
                         {permissions.canDeleteRecords && ins.id && (
@@ -1590,10 +1749,10 @@ export function QualityInspectionView({
                             type="button"
                             onClick={() => setDeleteTarget(ins)}
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
-                            title="Hapus Data (Khusus Administrator)"
+                            title={tr('Hapus Data (Khusus Administrator)', '删除数据（仅管理员）')}
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>Hapus</span>
+                            <span>{tr('Hapus', '删除')}</span>
                           </button>
                         )}
                       </div>
@@ -1608,7 +1767,10 @@ export function QualityInspectionView({
         {/* Pagination */}
         <div className="px-4 py-3 border-t border-slate-200 flex items-center justify-between text-xs text-slate-600">
           <span>
-            Menampilkan {paged.length} dari {filtered.length} catatan
+            {tr(
+              `Menampilkan ${paged.length} dari ${filtered.length} catatan`,
+              `显示第 ${paged.length} 条，共 ${filtered.length} 条记录`
+            )}
           </span>
           <div className="flex items-center gap-2">
             <button
@@ -1641,16 +1803,18 @@ export function QualityInspectionView({
             <div className="flex items-start justify-between gap-4 border-b border-slate-200 pb-4">
               <div>
                 <div className="font-mono text-xs text-[#2563A6] font-semibold">
-                  {selectedInspection.inspectionNumber} · {selectedInspection.category}
+                  {selectedInspection.inspectionNumber} · {productCategoryLabel(selectedInspection.category)}
                 </div>
                 <h3 className="font-display font-bold text-lg text-[#102A43] mt-0.5">
-                  Total Inspeksi Harian · {selectedInspection.category}
-                  {selectedInspection.groupUnit ? ` (${selectedInspection.groupUnit})` : ''}
+                  {tr('Total Inspeksi Harian', '每日检验总量')} · {productCategoryLabel(selectedInspection.category)}
+                  {selectedInspection.groupUnit ? ` (${groupUnitLabel(selectedInspection.groupUnit)})` : ''}
                 </h3>
                 <div className="text-xs text-slate-500 mt-1">
-                  Tanggal: {(selectedInspection.inspectionDate || '').replace('T', ' ').slice(0, 16)}
-                  {selectedInspection.groupUnit ? ` · Grup: ${selectedInspection.groupUnit}` : ''}
-                  {selectedInspection.location && selectedInspection.location !== '-' ? ` · Arsip Lokasi: ${selectedInspection.location}` : ''}
+                  {tr('Tanggal', '日期')}: {(selectedInspection.inspectionDate || '').replace('T', ' ').slice(0, 16)}
+                  {selectedInspection.groupUnit ? ` · ${tr('Grup', '班组')}: ${groupUnitLabel(selectedInspection.groupUnit)}` : ''}
+                  {selectedInspection.location && selectedInspection.location !== '-'
+                    ? ` · ${tr('Arsip Lokasi', '历史区域')}: ${locationLabel(selectedInspection.location)}`
+                    : ''}
                 </div>
               </div>
               <button
@@ -1665,21 +1829,21 @@ export function QualityInspectionView({
             {selectedInspection.picData && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs p-3.5 rounded-lg bg-sky-50/60 border border-sky-200">
                 <div>
-                  <span className="text-slate-500 block">Penanggung Jawab (PJ)</span>
+                  <span className="text-slate-500 block">{tr('Penanggung Jawab (PJ)', '负责人 (PJ)')}</span>
                   <span className="font-bold text-[#102A43]">
                     {selectedInspection.picData.penanggungJawabName}
                   </span>{' '}
                   <span className="font-mono text-[#2563A6]">
-                    (ID Card: {selectedInspection.picData.penanggungJawabIdCard})
+                    ({tr('ID Card', '工牌号')}: {selectedInspection.picData.penanggungJawabIdCard})
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500 block">Wakil Penanggung Jawab</span>
+                  <span className="text-slate-500 block">{tr('Wakil Penanggung Jawab', '副负责人')}</span>
                   <span className="font-bold text-[#102A43]">
                     {selectedInspection.picData.wakilPenanggungJawabName}
                   </span>{' '}
                   <span className="font-mono text-[#2563A6]">
-                    (ID Card: {selectedInspection.picData.wakilPenanggungJawabIdCard})
+                    ({tr('ID Card', '工牌号')}: {selectedInspection.picData.wakilPenanggungJawabIdCard})
                   </span>
                 </div>
               </div>
@@ -1694,12 +1858,12 @@ export function QualityInspectionView({
                 }`}
               >
                 <div className="font-bold">
-                  Status Target Harian:{' '}
+                  {tr('Status Target Harian', '每日目标状态')}:{' '}
                   {selectedInspection.targetEvaluation.targetMet
-                    ? 'Tercapai'
+                    ? tr('Tercapai', '已达标')
                     : selectedInspection.targetEvaluation.hasBelowHalfTarget
-                    ? 'Tidak Mencapai Setengah Target (< 50%)'
-                    : 'Tidak Mencapai Target'}
+                    ? tr('Tidak Mencapai Setengah Target (< 50%)', '未达一半目标 (< 50%)')
+                    : tr('Tidak Mencapai Target', '未达标')}
                 </div>
                 {selectedInspection.targetEvaluation.missedTargets &&
                   selectedInspection.targetEvaluation.missedTargets.length > 0 && (
@@ -1711,7 +1875,7 @@ export function QualityInspectionView({
                   )}
                 {selectedInspection.targetEvaluation.shortfallReason && (
                   <div>
-                    <strong>Alasan Tidak Mencapai Target:</strong>{' '}
+                    <strong>{tr('Alasan Tidak Mencapai Target', '未达标原因')}:</strong>{' '}
                     {selectedInspection.targetEvaluation.shortfallReason}
                   </div>
                 )}
@@ -1721,64 +1885,68 @@ export function QualityInspectionView({
             {/* Daily Inspection & Defect Summary */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                <div className="font-semibold text-[#102A43]">Total Inspeksi Harian</div>
+                <div className="font-semibold text-[#102A43]">{tr('Total Inspeksi Harian', '每日检验总量')}</div>
                 {selectedInspection.dailyInspection ? (
                   <>
                     <div className="flex justify-between">
-                      <span className="text-slate-600">1. Penerimaan:</span>
+                      <span className="text-slate-600">{tr('1. Penerimaan:', '1. 入库检验：')}</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {selectedInspection.dailyInspection.penerimaan} {selectedInspection.unit || ''}
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span className="text-slate-600">2. Baja Export:</span>
+                      <span className="text-slate-600">{tr('2. Baja Export:', '2. 出口钢材：')}</span>
                       <span className="font-mono font-semibold tabular-nums">
                         {selectedInspection.dailyInspection.bajaExport} {selectedInspection.unit || ''}
                       </span>
                     </div>
                     <div className="flex justify-between pt-1 border-t border-slate-200">
-                      <span className="font-semibold text-[#102A43]">Total Harian:</span>
+                      <span className="font-semibold text-[#102A43]">{tr('Total Harian:', '当日合计：')}</span>
                       <span className="font-mono font-bold text-[#2563A6] tabular-nums">
                         {selectedInspection.dailyInspection.totalHarian} {selectedInspection.unit || ''}
                       </span>
                     </div>
                     {selectedInspection.dailyInspection.notes && (
                       <div className="text-slate-600 pt-1">
-                        Catatan: {selectedInspection.dailyInspection.notes}
+                        {tr('Catatan', '备注')}: {selectedInspection.dailyInspection.notes}
                       </div>
                     )}
                   </>
                 ) : (
                   <div>
-                    Kuantitas: <span className="font-mono font-semibold">{selectedInspection.quantity} {selectedInspection.unit || ''}</span>
+                    {tr('Kuantitas', '数量')}:{' '}
+                    <span className="font-mono font-semibold">
+                      {selectedInspection.quantity} {selectedInspection.unit || ''}
+                    </span>
                   </div>
                 )}
                 <div className="text-slate-500 pt-1">
-                  Revisi Spec: {selectedInspection.specRevision || '-'} · Penanggung Jawab Grup:{' '}
+                  {tr('Revisi Spec', '规格版本')}: {selectedInspection.specRevision || '-'} ·{' '}
+                  {tr('Penanggung Jawab Grup', '班组负责人')}:{' '}
                   {getInspectionGroupPicLabel(selectedInspection)}
                 </div>
               </div>
 
               <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5">
-                <div className="font-semibold text-[#102A43]">Rincian Cacat Produk</div>
+                <div className="font-semibold text-[#102A43]">{tr('Rincian Cacat Produk', '产品缺陷明细')}</div>
                 {selectedInspection.defectSummary ? (
                   <>
                     <div>
-                      <span className="font-semibold text-red-700">1. Tingkat Parah:</span>{' '}
+                      <span className="font-semibold text-red-700">{tr('1. Tingkat Parah:', '1. 严重缺陷：')}</span>{' '}
                       <span className="font-mono font-bold tabular-nums">{selectedInspection.defectSummary.tingkatParah}</span>
                       {selectedInspection.defectSummary.keteranganParah && (
                         <span className="text-slate-600"> ({selectedInspection.defectSummary.keteranganParah})</span>
                       )}
                     </div>
                     <div>
-                      <span className="font-semibold text-amber-700">2. Tingkat Sedang:</span>{' '}
+                      <span className="font-semibold text-amber-700">{tr('2. Tingkat Sedang:', '2. 中度缺陷：')}</span>{' '}
                       <span className="font-mono font-bold tabular-nums">{selectedInspection.defectSummary.tingkatSedang}</span>
                       {selectedInspection.defectSummary.keteranganSedang && (
                         <span className="text-slate-600"> ({selectedInspection.defectSummary.keteranganSedang})</span>
                       )}
                     </div>
                     <div>
-                      <span className="font-semibold text-[#2563A6]">3. Tingkat Menengah:</span>{' '}
+                      <span className="font-semibold text-[#2563A6]">{tr('3. Tingkat Menengah:', '3. 一般缺陷：')}</span>{' '}
                       <span className="font-mono font-bold tabular-nums">{selectedInspection.defectSummary.tingkatMenengah}</span>
                       {selectedInspection.defectSummary.keteranganMenengah && (
                         <span className="text-slate-600"> ({selectedInspection.defectSummary.keteranganMenengah})</span>
@@ -1786,7 +1954,12 @@ export function QualityInspectionView({
                     </div>
                   </>
                 ) : (
-                  <div className="text-slate-500">Data ringkasan cacat tidak tercatat (catatan lama).</div>
+                  <div className="text-slate-500">
+                    {tr(
+                      'Data ringkasan cacat tidak tercatat (catatan lama).',
+                      '未记录缺陷汇总数据（历史记录）。'
+                    )}
+                  </div>
                 )}
               </div>
             </div>
@@ -1795,7 +1968,7 @@ export function QualityInspectionView({
             {severeModalPhotos.length > 0 && (
               <div>
                 <div className="text-xs font-semibold text-red-800 mb-2">
-                  Foto Cacat Tingkat Parah ({severeModalPhotos.length})
+                  {tr('Foto Cacat Tingkat Parah', '严重缺陷照片')} ({severeModalPhotos.length})
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {severeModalPhotos.map((p) => (
@@ -1821,7 +1994,7 @@ export function QualityInspectionView({
                           className="inline-flex items-center gap-1 font-medium text-red-800 hover:underline cursor-pointer"
                         >
                           <Eye className="w-3 h-3" />
-                          <span>Lihat</span>
+                          <span>{tr('Lihat', '查看')}</span>
                         </button>
                         <a
                           href={p.storageUrl}
@@ -1829,7 +2002,7 @@ export function QualityInspectionView({
                           className="inline-flex items-center gap-1 font-medium text-[#2563A6] hover:underline"
                         >
                           <Download className="w-3 h-3" />
-                          <span>Unduh</span>
+                          <span>{tr('Unduh', '下载')}</span>
                         </a>
                       </div>
                     </div>
@@ -1842,7 +2015,7 @@ export function QualityInspectionView({
             {mediumModalPhotos.length > 0 && (
               <div>
                 <div className="text-xs font-semibold text-[#102A43] mb-2">
-                  Foto Cacat Tingkat Menengah ({mediumModalPhotos.length})
+                  {tr('Foto Cacat Tingkat Menengah', '一般缺陷照片')} ({mediumModalPhotos.length})
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {mediumModalPhotos.map((p) => (
@@ -1868,7 +2041,7 @@ export function QualityInspectionView({
                           className="inline-flex items-center gap-1 font-medium text-[#102A43] hover:underline cursor-pointer"
                         >
                           <Eye className="w-3 h-3" />
-                          <span>Lihat</span>
+                          <span>{tr('Lihat', '查看')}</span>
                         </button>
                         <a
                           href={p.storageUrl}
@@ -1876,7 +2049,7 @@ export function QualityInspectionView({
                           className="inline-flex items-center gap-1 font-medium text-[#2563A6] hover:underline"
                         >
                           <Download className="w-3 h-3" />
-                          <span>Unduh</span>
+                          <span>{tr('Unduh', '下载')}</span>
                         </a>
                       </div>
                     </div>
@@ -1889,7 +2062,7 @@ export function QualityInspectionView({
             {otherModalPhotos.length > 0 && (
               <div>
                 <div className="text-xs font-semibold text-[#102A43] mb-2">
-                  Dokumentasi Foto ({otherModalPhotos.length})
+                  {tr('Dokumentasi Foto', '照片记录')} ({otherModalPhotos.length})
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {otherModalPhotos.map((p) => (
@@ -1915,7 +2088,7 @@ export function QualityInspectionView({
                           className="inline-flex items-center gap-1 font-medium text-[#102A43] hover:underline cursor-pointer"
                         >
                           <Eye className="w-3 h-3" />
-                          <span>Lihat</span>
+                          <span>{tr('Lihat', '查看')}</span>
                         </button>
                         <a
                           href={p.storageUrl}
@@ -1923,7 +2096,7 @@ export function QualityInspectionView({
                           className="inline-flex items-center gap-1 font-medium text-[#2563A6] hover:underline"
                         >
                           <Download className="w-3 h-3" />
-                          <span>Unduh</span>
+                          <span>{tr('Unduh', '下载')}</span>
                         </a>
                       </div>
                     </div>
@@ -1937,18 +2110,18 @@ export function QualityInspectionView({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
                 {selectedInspection.visualInspection && (
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                    <div className="font-semibold text-[#102A43]">Inspeksi Visual (Arsip)</div>
-                    <div>Permukaan: {selectedInspection.visualInspection.surfaceCondition || '-'}</div>
-                    <div>Hasil Visual: {selectedInspection.visualInspection.visualResult || '-'}</div>
+                    <div className="font-semibold text-[#102A43]">{tr('Inspeksi Visual (Arsip)', '外观检验（历史）')}</div>
+                    <div>{tr('Permukaan', '表面状态')}: {selectedInspection.visualInspection.surfaceCondition || '-'}</div>
+                    <div>{tr('Hasil Visual', '外观结果')}: {selectedInspection.visualInspection.visualResult || '-'}</div>
                   </div>
                 )}
                 {selectedInspection.weightInspection && (
                   <div className="p-3.5 rounded-lg bg-slate-50 border border-slate-200 space-y-1">
-                    <div className="font-semibold text-[#102A43]">Inspeksi Berat (Arsip)</div>
+                    <div className="font-semibold text-[#102A43]">{tr('Inspeksi Berat (Arsip)', '重量检验（历史）')}</div>
                     <div>
-                      Berat Aktual: {selectedInspection.weightInspection.actualWeight} {selectedInspection.weightInspection.unit}
+                      {tr('Berat Aktual', '实测重量')}: {selectedInspection.weightInspection.actualWeight} {selectedInspection.weightInspection.unit}
                     </div>
-                    <div>Evaluasi Berat: {selectedInspection.weightInspection.evaluation}</div>
+                    <div>{tr('Evaluasi Berat', '重量判定')}: {selectedInspection.weightInspection.evaluation}</div>
                   </div>
                 )}
               </div>
@@ -1958,7 +2131,10 @@ export function QualityInspectionView({
             {permissions.canEvaluateInspection ? (
               <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 space-y-3">
                 <div className="text-xs font-bold text-[#102A43]">
-                  Pengesahan Evaluasi Mutu Produk (Otoritas Supervisor / Manager)
+                  {tr(
+                    'Pengesahan Evaluasi Mutu Produk (Otoritas Supervisor / Manager)',
+                    '产品质量评估核准（主管/经理权限）'
+                  )}
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <select
@@ -1966,16 +2142,16 @@ export function QualityInspectionView({
                     onChange={(e) => setEvalModalStatus(e.target.value as EvaluationStatus)}
                     className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   >
-                    <option value="OK">{STATUS_LABELS.OK}</option>
-                    <option value="NG">{STATUS_LABELS.NG}</option>
-                    <option value="HOLD">{STATUS_LABELS.HOLD}</option>
-                    <option value="PENDING">{STATUS_LABELS.PENDING}</option>
+                    <option value="OK">{evalStatusLabel('OK')}</option>
+                    <option value="NG">{evalStatusLabel('NG')}</option>
+                    <option value="HOLD">{evalStatusLabel('HOLD')}</option>
+                    <option value="PENDING">{evalStatusLabel('PENDING')}</option>
                   </select>
                   <input
                     type="text"
                     value={evalModalNotes}
                     onChange={(e) => setEvalModalNotes(e.target.value)}
-                    placeholder="Catatan pengesahan..."
+                    placeholder={tr('Catatan pengesahan...', '填写核准意见...')}
                     className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   />
                 </div>
@@ -1986,17 +2162,20 @@ export function QualityInspectionView({
                     disabled={submitting}
                     className="px-4 py-2 rounded-lg bg-[#102A43] text-white text-xs font-semibold hover:bg-[#1b3c5c] disabled:opacity-50 cursor-pointer"
                   >
-                    {submitting ? 'Menyimpan...' : 'Sahkan Status Evaluasi'}
+                    {submitting
+                      ? tr('Menyimpan...', '保存中...')
+                      : tr('Sahkan Status Evaluasi', '确认评估状态')}
                   </button>
                 </div>
               </div>
             ) : (
               <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 text-xs text-slate-600">
-                Status Saat Ini: <strong>{STATUS_LABELS[selectedInspection.evaluationStatus]}</strong>
+                {tr('Status Saat Ini', '当前状态')}:{' '}
+                <strong>{evalStatusLabel(selectedInspection.evaluationStatus)}</strong>
                 {selectedInspection.evaluatedByName && (
                   <span>
                     {' '}
-                    · Disahkan oleh{' '}
+                    · {tr('Disahkan oleh', '核准人：')}{' '}
                     {selectedInspection.evaluatedBy === selectedInspection.createdBy &&
                     (selectedInspection.groupUnit || selectedInspection.picData?.penanggungJawabName)
                       ? getInspectionGroupPicLabel(selectedInspection)
@@ -2011,14 +2190,14 @@ export function QualityInspectionView({
 
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
-        title="Hapus Catatan Inspeksi"
+        title={tr('Hapus Catatan Inspeksi', '删除检验记录')}
         itemLabel={
           deleteTarget
-            ? `${deleteTarget.inspectionNumber} · ${deleteTarget.category}${
+            ? `${deleteTarget.inspectionNumber} · ${productCategoryLabel(deleteTarget.category)}${
                 deleteTarget.groupUnit
-                  ? ` (${deleteTarget.groupUnit})`
+                  ? ` (${groupUnitLabel(deleteTarget.groupUnit)})`
                   : deleteTarget.location && deleteTarget.location !== '-'
-                    ? ` (${deleteTarget.location})`
+                    ? ` (${locationLabel(deleteTarget.location)})`
                     : ''
               }`
             : ''
@@ -2034,10 +2213,10 @@ export function QualityInspectionView({
             <div className="px-4 py-3 border-b border-slate-200 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-sm font-bold text-[#102A43] truncate">
-                  {previewPhoto.fileName || 'Pratinjau Foto Dokumentasi'}
+                  {previewPhoto.fileName || tr('Pratinjau Foto Dokumentasi', '照片记录预览')}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {previewPhoto.caption || 'Dokumentasi'} · {previewPhoto.uploadedByName}
+                  {previewPhoto.caption || tr('Dokumentasi', '记录照片')} · {previewPhoto.uploadedByName}
                 </div>
               </div>
               <div className="flex items-center gap-2">
@@ -2047,13 +2226,13 @@ export function QualityInspectionView({
                   className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563A6] text-white text-xs font-semibold hover:bg-[#1e528c]"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Unduh Foto</span>
+                  <span>{tr('Unduh Foto', '下载照片')}</span>
                 </a>
                 <button
                   type="button"
                   onClick={() => setPreviewPhoto(null)}
                   className="p-1.5 text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Tutup"
+                  aria-label={tr('Tutup', '关闭')}
                 >
                   <X className="w-5 h-5" />
                 </button>

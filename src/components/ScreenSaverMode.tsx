@@ -6,11 +6,13 @@ import {
   ChevronRight,
   Clock,
   Edit3,
+  Image as ImageIcon,
   Maximize2,
   Minimize2,
   Monitor,
   Pause,
   Play,
+  Settings2,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
@@ -28,7 +30,9 @@ import {
   YAxis,
 } from 'recharts';
 import { useAuth } from '../contexts/AuthContext';
+import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
 import { saveMadingBulletin } from '../lib/dbService';
+import { resolveEffectiveCollagePhotos } from '../lib/collageService';
 import {
   DEFAULT_BRAND_TITLE,
   DEFAULT_DASHBOARD_BG_URL,
@@ -36,6 +40,7 @@ import {
   ORG_OPERATIONAL_GROUPS,
   resolveDailyTargets,
   type CapaRecord,
+  type CollagePhoto,
   type CustomMadingBulletin,
   type InspectionGroupUnit,
   type InspectionRecord,
@@ -56,7 +61,10 @@ interface ScreenSaverModeProps {
   ncrs: NcrRecord[];
   capas: CapaRecord[];
   documents: QualityDocument[];
+  collagePhotos?: CollagePhoto[];
+  isAdmin?: boolean;
   canEditMading?: boolean;
+  onOpenCollageManager?: () => void;
   onRefresh?: () => Promise<void>;
 }
 
@@ -107,11 +115,58 @@ const REFLECTION_PILLARS: ReflectionMessage[] = [
 
 const MADING_STORAGE_KEY = 'qmgp_mading_custom_bulletin_v1';
 
+const REFLECTION_PILLARS_ZH: ReflectionMessage[] = [
+  {
+    pillar: '诚信与检验数据真实性',
+    headline: '每一个检验数据，都是我们责任心的体现。',
+    message:
+      '宽幅钢、型钢和圆钢的检验结果直接决定客户对 PT. TTRI 的信任。严禁篡改测量数据或隐瞒任何细微缺陷。',
+    actionFocus: '核查现场实际 · 客观记录问题 · 如实向上汇报。',
+  },
+  {
+    pillar: '职业健康与安全生产 (K3)',
+    headline: '家人正在平安等我们今天下班回家。',
+    message:
+      'PT IMIP 钢坯检验区存在重型设备及高温物料风险。请全程正确佩戴劳保用品，遵守安全通道规定，相互提醒班组同事。',
+    actionFocus: '安全帽、劳保鞋、手套及护目镜必须规范佩戴。',
+  },
+  {
+    pillar: '遵守 SOP 与工作纪律',
+    headline: '严明纪律是打造可靠高效团队的基石。',
+    message:
+      '准时上岗、清晰交接班并严格执行标准作业程序，有助于避免班组重复失误和作业延误。',
+    actionFocus: '班前早会沟通 · 严格执行作业指导 · 善始善终完成任务。',
+  },
+  {
+    pillar: '团队协作与班组担当',
+    headline: 'A、B、C 班组齐心协力，每日目标方能圆满达成。',
+    message:
+      '班组长、副班组长及每位成员都肩负重要职责。未达成目标时应客观分析原因，持续改进次日工作。',
+    actionFocus: '保持开放沟通 · 复盘现场障碍 · 成员间互帮互助。',
+  },
+  {
+    pillar: '职业道德与相互尊重',
+    headline: '健康和谐的工作环境才能孕育卓越品质。',
+    message:
+      '注意沟通方式，杜绝不当言行，在主管、班组长、统计员和现场员工之间建立相互尊重的工作氛围。',
+    actionFocus: '相互尊重 · 礼貌沟通 · 爱护公司资产。',
+  },
+];
+
 const SLIDE_LABELS = [
   'Refleksi & Publikasi Divisi',
   'Capaian Target Harian',
   'Prestasi & Pembelajaran',
   'Struktur & PJ Grup',
+  'Kolase Foto Divisi',
+];
+
+const SLIDE_LABELS_ZH = [
+  '员工反思与部门公告',
+  '每日目标达成情况',
+  '表彰与经验学习',
+  '组织架构与班组长',
+  '部门照片拼图',
 ];
 
 function getTodayDateString(): string {
@@ -144,10 +199,29 @@ export function ScreenSaverMode({
   ncrs,
   capas,
   documents,
+  collagePhotos = [],
+  isAdmin = false,
   canEditMading = false,
+  onOpenCollageManager,
   onRefresh,
 }: ScreenSaverModeProps) {
+  const effectiveCollage = useMemo(
+    () => resolveEffectiveCollagePhotos(collagePhotos),
+    [collagePhotos]
+  );
   const { profile } = useAuth();
+  const {
+    tr,
+    isZh,
+    dateLocale,
+    collageText,
+    brandTitleLabel,
+    groupUnitLabel,
+    orgPositionLabel,
+    violationTitle,
+  } = useLanguage();
+  const activeSlideLabels = isZh ? SLIDE_LABELS_ZH : SLIDE_LABELS;
+  const activePillars = isZh ? REFLECTION_PILLARS_ZH : REFLECTION_PILLARS;
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [intervalSec, setIntervalSec] = useState<10 | 15 | 30>(15);
@@ -173,9 +247,12 @@ export function ScreenSaverMode({
   const [draftBody, setDraftBody] = useState(bulletin?.body || '');
   const [draftAuthor, setDraftAuthor] = useState(bulletin?.author || 'Pimpinan Divisi QM-GP');
 
-  const brandTitle = settings?.brandTitle || DEFAULT_BRAND_TITLE;
+  const brandTitle = brandTitleLabel(settings?.brandTitle || DEFAULT_BRAND_TITLE);
   const logoSrc = settings?.logoUrl || DEFAULT_LOGO_URL;
-  const bgImageUrl = settings?.dashboardBgUrl || DEFAULT_DASHBOARD_BG_URL;
+  const bgImageUrl =
+    activeSlide === 4 && effectiveCollage[0]?.imageUrl
+      ? effectiveCollage[0].imageUrl
+      : settings?.dashboardBgUrl || DEFAULT_DASHBOARD_BG_URL;
 
   useEffect(() => {
     if (settings?.madingBulletin) {
@@ -337,7 +414,7 @@ export function ScreenSaverMode({
 
     const overallChart = [
       {
-        name: 'Penerimaan 45%',
+        name: tr('Penerimaan 45%', '来料检验 45%'),
         actual: totalPenerimaan,
         target: penerimaanTarget,
         pct: hasStockpile ? roundPct(totalPenerimaan, penerimaanTarget) : 0,
@@ -345,7 +422,7 @@ export function ScreenSaverMode({
         met: hasStockpile && totalPenerimaan >= penerimaanTarget,
       },
       {
-        name: 'Baja Export',
+        name: tr('Baja Export', '出口钢材'),
         actual: totalExport,
         target: resolvedTargets.bajaExportTotal,
         pct: roundPct(totalExport, resolvedTargets.bajaExportTotal),
@@ -353,7 +430,7 @@ export function ScreenSaverMode({
         met: totalExport >= resolvedTargets.bajaExportTotal,
       },
       {
-        name: 'Baja Balok',
+        name: tr('Baja Balok', '型钢'),
         actual: totalBalok,
         target: resolvedTargets.bajaBalokTotal,
         pct: roundPct(totalBalok, resolvedTargets.bajaBalokTotal),
@@ -361,7 +438,7 @@ export function ScreenSaverMode({
         met: totalBalok >= resolvedTargets.bajaBalokTotal,
       },
       {
-        name: 'Baja Bulat',
+        name: tr('Baja Bulat', '圆钢'),
         actual: totalBulat,
         target: resolvedTargets.bajaBulatTotal,
         pct: roundPct(totalBulat, resolvedTargets.bajaBulatTotal),
@@ -423,7 +500,7 @@ export function ScreenSaverMode({
       groupCards,
       openCapaCount: capas.filter((c) => c.status !== 'Closed').length,
     };
-  }, [inspections, stockpileTargets, ncrs, capas, documents, orgMembers]);
+  }, [inspections, stockpileTargets, ncrs, capas, documents, orgMembers, tr]);
 
   const handleSaveBulletin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -466,7 +543,13 @@ export function ScreenSaverMode({
       await onRefresh?.();
       setEditingBulletin(false);
     } catch (err: any) {
-      setBulletinError(err?.message || 'Gagal menyimpan publikasi Mading Digital.');
+      setBulletinError(
+        err?.message ||
+          tr(
+            'Gagal menyimpan publikasi Mading Digital.',
+            '保存电子看板公告失败。'
+          )
+      );
     } finally {
       setSavingBulletin(false);
     }
@@ -474,13 +557,13 @@ export function ScreenSaverMode({
 
   if (!open) return null;
 
-  const currentReflection = REFLECTION_PILLARS[reflectionIdx];
-  const timeFormatted = now.toLocaleTimeString('id-ID', {
+  const currentReflection = activePillars[reflectionIdx];
+  const timeFormatted = now.toLocaleTimeString(dateLocale, {
     hour: '2-digit',
     minute: '2-digit',
     second: '2-digit',
   });
-  const dateFormatted = now.toLocaleDateString('id-ID', {
+  const dateFormatted = now.toLocaleDateString(dateLocale, {
     weekday: 'long',
     day: '2-digit',
     month: 'long',
@@ -492,7 +575,10 @@ export function ScreenSaverMode({
       className="fixed inset-0 z-[100] bg-[#0B1726] text-white flex flex-col overflow-hidden select-none"
       role="dialog"
       aria-modal="true"
-      aria-label="Mode Layar Mading Digital & Screen Saver Divisi QM-GP"
+      aria-label={tr(
+        'Mode Layar Mading Digital & Screen Saver Divisi QM-GP',
+        'QM-GP 部门电子看板与屏保展示模式'
+      )}
     >
       {/* Atmospheric Industrial Background Image + High-Contrast Dark Scrim */}
       <img
@@ -516,7 +602,10 @@ export function ScreenSaverMode({
           />
           <div className="min-w-0">
             <div className="text-xs font-medium text-sky-300 truncate">
-              Mading Digital &amp; Refleksi Karyawan · Kawasan PT IMIP
+              {tr(
+                'Mading Digital & Refleksi Karyawan · Kawasan PT IMIP',
+                '电子看板与员工反思 · PT IMIP 园区'
+              )}
             </div>
             <h1 className="font-display font-bold text-lg lg:text-xl tracking-tight text-white truncate">
               {brandTitle} · PT. TTRI
@@ -526,7 +615,7 @@ export function ScreenSaverMode({
 
         {/* Slide Switcher Tabs */}
         <nav className="hidden xl:flex items-center gap-1 p-1 rounded-lg bg-white/8 border border-white/10">
-          {SLIDE_LABELS.map((label, idx) => (
+          {activeSlideLabels.map((label, idx) => (
             <button
               key={label}
               type="button"
@@ -543,13 +632,33 @@ export function ScreenSaverMode({
         </nav>
 
         {/* Live Clock & Playback Controls */}
-        <div className="flex items-center gap-3 shrink-0">
+        <div className="flex items-center gap-2.5 shrink-0">
           <div className="hidden sm:block text-right pr-3 border-r border-white/15">
             <div className="font-mono text-lg font-bold text-white tabular-nums leading-tight">
               {timeFormatted}
             </div>
             <div className="text-[11px] text-slate-300">{dateFormatted}</div>
           </div>
+
+          <LanguageSwitcher variant="dark" />
+
+          {isAdmin && onOpenCollageManager && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                onOpenCollageManager();
+              }}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#2563A6]/80 hover:bg-[#2563A6] text-xs font-medium text-white transition-colors cursor-pointer"
+              title={tr(
+                'Kelola Kolase Foto & Screen Saver (Khusus Administrator)',
+                '管理照片拼图与屏保（仅管理员）'
+              )}
+            >
+              <Settings2 className="w-3.5 h-3.5" />
+              <span className="hidden md:inline">{tr('Kelola Kolase', '管理拼图')}</span>
+            </button>
+          )}
 
           {canEditMading && (
             <button
@@ -562,10 +671,13 @@ export function ScreenSaverMode({
                 setEditingBulletin(true);
               }}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/18 text-xs font-medium text-white transition-colors cursor-pointer"
-              title="Ubah Pesan Pengumuman / Refleksi Mading"
+              title={tr(
+                'Ubah Pesan Pengumuman / Refleksi Mading',
+                '编辑电子看板公告 / 反思内容'
+              )}
             >
               <Edit3 className="w-3.5 h-3.5" />
-              <span className="hidden md:inline">Tulis Mading</span>
+              <span className="hidden md:inline">{tr('Tulis Mading', '编辑公告')}</span>
             </button>
           )}
 
@@ -573,28 +685,44 @@ export function ScreenSaverMode({
             type="button"
             onClick={() => setIsPlaying((p) => !p)}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/18 text-xs font-medium text-white transition-colors cursor-pointer"
-            title={isPlaying ? 'Jeda rotasi slide' : 'Lanjutkan rotasi slide'}
+            title={
+              isPlaying
+                ? tr('Jeda rotasi slide', '暂停幻灯片轮播')
+                : tr('Lanjutkan rotasi slide', '继续幻灯片轮播')
+            }
           >
             {isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-            <span className="hidden sm:inline">{isPlaying ? 'Jeda' : 'Putar'}</span>
+            <span className="hidden sm:inline">
+              {isPlaying ? tr('Jeda', '暂停') : tr('Putar', '播放')}
+            </span>
           </button>
 
           <select
             value={intervalSec}
             onChange={(e) => setIntervalSec(Number(e.target.value) as 10 | 15 | 30)}
-            aria-label="Durasi pergantian slide"
+            aria-label={tr('Durasi pergantian slide', '幻灯片切换间隔')}
             className="px-2.5 py-2 rounded-lg bg-white/10 border border-white/15 text-xs font-mono text-white focus:outline-none cursor-pointer"
           >
-            <option value={10} className="bg-[#102A43] text-white">10 dtk</option>
-            <option value={15} className="bg-[#102A43] text-white">15 dtk</option>
-            <option value={30} className="bg-[#102A43] text-white">30 dtk</option>
+            <option value={10} className="bg-[#102A43] text-white">
+              {tr('10 dtk', '10 秒')}
+            </option>
+            <option value={15} className="bg-[#102A43] text-white">
+              {tr('15 dtk', '15 秒')}
+            </option>
+            <option value={30} className="bg-[#102A43] text-white">
+              {tr('30 dtk', '30 秒')}
+            </option>
           </select>
 
           <button
             type="button"
             onClick={toggleFullscreen}
             className="p-2 rounded-lg bg-white/10 hover:bg-white/18 text-white transition-colors cursor-pointer"
-            title={isFullscreen ? 'Keluar layar penuh' : 'Layar penuh (TV / Monitor)'}
+            title={
+              isFullscreen
+                ? tr('Keluar layar penuh', '退出全屏')
+                : tr('Layar penuh (TV / Monitor)', '全屏显示（电视/显示器）')
+            }
           >
             {isFullscreen ? <Minimize2 className="w-4 h-4" /> : <Maximize2 className="w-4 h-4" />}
           </button>
@@ -610,7 +738,7 @@ export function ScreenSaverMode({
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600/90 hover:bg-red-600 text-xs font-semibold text-white transition-colors cursor-pointer"
           >
             <X className="w-4 h-4" />
-            <span>Keluar</span>
+            <span>{tr('Keluar', '退出')}</span>
           </button>
         </div>
       </header>
@@ -624,7 +752,7 @@ export function ScreenSaverMode({
               <div className="lg:col-span-8 flex flex-col justify-between p-8 lg:p-10 rounded-2xl bg-white/[0.06] border border-white/12 backdrop-blur-sm">
                 <div className="space-y-5">
                   <div className="flex items-center gap-2 text-xs font-semibold tracking-wide text-sky-300">
-                    <span>Refleksi Karyawan QM-GP</span>
+                    <span>{tr('Refleksi Karyawan QM-GP', 'QM-GP 员工反思')}</span>
                     <span aria-hidden="true">·</span>
                     <span>{currentReflection.pillar}</span>
                   </div>
@@ -655,7 +783,7 @@ export function ScreenSaverMode({
                       }
                       className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer"
                     >
-                      Pesan Sebelumnya
+                      {tr('Pesan Sebelumnya', '上一条')}
                     </button>
                     <button
                       type="button"
@@ -664,7 +792,7 @@ export function ScreenSaverMode({
                       }
                       className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-medium cursor-pointer"
                     >
-                      Pesan Berikutnya
+                      {tr('Pesan Berikutnya', '下一条')}
                     </button>
                   </div>
                 </div>
@@ -675,37 +803,52 @@ export function ScreenSaverMode({
                 <div className="flex-1 p-6 rounded-2xl bg-white/[0.06] border border-white/12 flex flex-col justify-between">
                   <div className="space-y-3">
                     <div className="text-xs font-semibold text-amber-300">
-                      Papan Publikasi Resmi Divisi
+                      {tr('Papan Publikasi Resmi Divisi', '部门官方公告栏')}
                     </div>
                     <h3 className="font-display font-bold text-xl text-white">
-                      {bulletin?.title || 'Komitmen Mutu & Keselamatan Area Slab Baja'}
+                      {bulletin?.title ||
+                        tr(
+                          'Komitmen Mutu & Keselamatan Area Slab Baja',
+                          '钢坯检验区质量与安全承诺'
+                        )}
                     </h3>
                     <p className="text-sm text-slate-200 leading-relaxed">
                       {bulletin?.body ||
-                        'Seluruh personel GRUP A, GRUP B, dan GRUP C diharapkan melakukan verifikasi ID Card sebelum pengisian laporan harian serta menjaga standar pemeriksaan Baja Lebar, Balok, dan Bulat sesuai SOP PT. TTRI.'}
+                        tr(
+                          'Seluruh personel GRUP A, GRUP B, dan GRUP C diharapkan melakukan verifikasi ID Card sebelum pengisian laporan harian serta menjaga standar pemeriksaan Baja Lebar, Balok, dan Bulat sesuai SOP PT. TTRI.',
+                          '请 A、B、C 班组全体人员在填写日报前完成工牌核验，并严格按照 PT. TTRI SOP 执行宽幅钢、型钢和圆钢检验标准。'
+                        )}
                     </p>
                   </div>
                   <div className="mt-5 pt-4 border-t border-white/10 text-xs text-slate-300 flex items-center justify-between">
-                    <span>{bulletin?.author || 'Divisi QM-GP PT. TTRI'}</span>
+                    <span>
+                      {bulletin?.author || tr('Divisi QM-GP PT. TTRI', 'PT. TTRI QM-GP 部门')}
+                    </span>
                     <span>{bulletin?.updatedAt || madingData.activeDate}</span>
                   </div>
                 </div>
 
                 <div className="grid grid-cols-3 gap-3">
                   <div className="p-4 rounded-xl bg-white/[0.06] border border-white/12">
-                    <div className="text-[11px] text-slate-300">Personel</div>
+                    <div className="text-[11px] text-slate-300">
+                      {tr('Personel', '在册人员')}
+                    </div>
                     <div className="font-mono text-2xl font-bold text-white mt-1 tabular-nums">
                       {orgMembers.length}
                     </div>
                   </div>
                   <div className="p-4 rounded-xl bg-white/[0.06] border border-white/12">
-                    <div className="text-[11px] text-slate-300">Prestasi</div>
+                    <div className="text-[11px] text-slate-300">
+                      {tr('Prestasi', '表彰记录')}
+                    </div>
                     <div className="font-mono text-2xl font-bold text-emerald-400 mt-1 tabular-nums">
                       {ncrs.filter((n) => n.reportType === 'Prestasi').length}
                     </div>
                   </div>
                   <div className="p-4 rounded-xl bg-white/[0.06] border border-white/12">
-                    <div className="text-[11px] text-slate-300">Tindak Lanjut</div>
+                    <div className="text-[11px] text-slate-300">
+                      {tr('Tindak Lanjut', '待跟进')}
+                    </div>
                     <div className="font-mono text-2xl font-bold text-sky-300 mt-1 tabular-nums">
                       {madingData.openCapaCount}
                     </div>
@@ -721,16 +864,25 @@ export function ScreenSaverMode({
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
                   <div className="text-xs font-semibold text-sky-300">
-                    Publikasi Kinerja Harian · Tanggal Data {madingData.activeDate}
+                    {tr(
+                      `Publikasi Kinerja Harian · Tanggal Data ${madingData.activeDate}`,
+                      `每日绩效发布 · 数据日期 ${madingData.activeDate}`
+                    )}
                   </div>
                   <h2 className="font-display font-bold text-2xl lg:text-3xl text-white mt-1">
-                    Capaian Target Pemeriksaan Baja (Dibagi 3 Grup)
+                    {tr(
+                      'Capaian Target Pemeriksaan Baja (Dibagi 3 Grup)',
+                      '钢材检验目标达成情况（分 3 个班组）'
+                    )}
                   </h2>
                 </div>
                 <div className="text-xs text-slate-300 font-mono tabular-nums">
-                  Export: {madingData.resolvedTargets.bajaExportPerGroup}/grup · Balok:{' '}
-                  {madingData.resolvedTargets.bajaBalokPerGroup}/grup · Bulat:{' '}
-                  {madingData.resolvedTargets.bajaBulatPerGroup}/grup
+                  {tr('Export', '出口')}: {madingData.resolvedTargets.bajaExportPerGroup}
+                  {tr('/grup', '/组')} · {tr('Balok', '型钢')}:{' '}
+                  {madingData.resolvedTargets.bajaBalokPerGroup}
+                  {tr('/grup', '/组')} · {tr('Bulat', '圆钢')}:{' '}
+                  {madingData.resolvedTargets.bajaBulatPerGroup}
+                  {tr('/grup', '/组')}
                 </div>
               </div>
 
@@ -740,10 +892,18 @@ export function ScreenSaverMode({
                   <div className="flex items-center justify-between gap-2 mb-4">
                     <div className="flex items-center gap-2 text-sm font-bold text-white">
                       <TrendingUp className="w-4 h-4 text-sky-300" />
-                      <span>Grafik Garis Capaian Target Gabungan (%)</span>
+                      <span>
+                        {tr(
+                          'Grafik Garis Capaian Target Gabungan (%)',
+                          '综合目标达成率折线图 (%)'
+                        )}
+                      </span>
                     </div>
                     <span className="text-xs text-slate-300">
-                      Merah = Belum Target · Hijau = Tercapai
+                      {tr(
+                        'Merah = Belum Target · Hijau = Tercapai',
+                        '红色 = 未达标 · 绿色 = 已达标'
+                      )}
                     </span>
                   </div>
                   <div className="h-72 w-full">
@@ -767,8 +927,8 @@ export function ScreenSaverMode({
                           formatter={(_v: any, _n: any, props: any) => {
                             const p = props?.payload;
                             return [
-                              `${p.pct}% (${p.actual.toLocaleString('id-ID')} / ${p.target.toLocaleString('id-ID')} btg)`,
-                              p.met ? 'Tercapai' : 'Belum Target',
+                              `${p.pct}% (${p.actual.toLocaleString(dateLocale)} / ${p.target.toLocaleString(dateLocale)} ${tr('btg', '根')})`,
+                              p.met ? tr('Tercapai', '已达标') : tr('Belum Target', '未达标'),
                             ];
                           }}
                           contentStyle={{
@@ -783,13 +943,23 @@ export function ScreenSaverMode({
                           y={100}
                           stroke="#34D399"
                           strokeDasharray="4 4"
-                          label={{ value: 'Target 100%', position: 'insideTopRight', fill: '#34D399', fontSize: 11 }}
+                          label={{
+                            value: tr('Target 100%', '目标 100%'),
+                            position: 'insideTopRight',
+                            fill: '#34D399',
+                            fontSize: 11,
+                          }}
                         />
                         <ReferenceLine
                           y={50}
                           stroke="#F87171"
                           strokeDasharray="3 3"
-                          label={{ value: 'Min. 50%', position: 'insideBottomRight', fill: '#F87171', fontSize: 11 }}
+                          label={{
+                            value: tr('Min. 50%', '最低 50%'),
+                            position: 'insideBottomRight',
+                            fill: '#F87171',
+                            fontSize: 11,
+                          }}
                         />
                         <Line
                           type="monotone"
@@ -833,35 +1003,41 @@ export function ScreenSaverMode({
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span className="font-display font-bold text-base text-white">
-                          {g.group}
+                          {groupUnitLabel(g.group)}
                         </span>
                         {g.metAll ? (
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
                             <CheckCircle2 className="w-4 h-4" />
-                            <span>Target Tercapai</span>
+                            <span>{tr('Target Tercapai', '目标已达成')}</span>
                           </span>
                         ) : (
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-red-300">
                             <TrendingDown className="w-4 h-4" />
-                            <span>Belum Mencapai Target</span>
+                            <span>{tr('Belum Mencapai Target', '尚未达成目标')}</span>
                           </span>
                         )}
                       </div>
                       <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums text-slate-200">
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Export</span>
+                          <span className="text-slate-400 block text-[10px]">
+                            {tr('Export', '出口钢')}
+                          </span>
                           <span className={g.ePct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
                             {g.bajaExport} ({g.ePct}%)
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Balok</span>
+                          <span className="text-slate-400 block text-[10px]">
+                            {tr('Balok', '型钢')}
+                          </span>
                           <span className={g.blkPct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
                             {g.bajaBalok} ({g.blkPct}%)
                           </span>
                         </div>
                         <div>
-                          <span className="text-slate-400 block text-[10px]">Bulat</span>
+                          <span className="text-slate-400 block text-[10px]">
+                            {tr('Bulat', '圆钢')}
+                          </span>
                           <span className={g.bltPct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
                             {g.bajaBulat} ({g.bltPct}%)
                           </span>
@@ -869,7 +1045,7 @@ export function ScreenSaverMode({
                       </div>
                       {g.reasons.length > 0 && (
                         <div className="text-[11px] text-amber-200 pt-1 border-t border-white/10">
-                          Refleksi kendala: {g.reasons[0]}
+                          {tr('Refleksi kendala', '未达标原因')}: {g.reasons[0]}
                         </div>
                       )}
                     </div>
@@ -887,18 +1063,21 @@ export function ScreenSaverMode({
                 <div className="flex items-center justify-between">
                   <div>
                     <div className="text-xs font-semibold text-emerald-300">
-                      Apresiasi Kinerja Personel
+                      {tr('Apresiasi Kinerja Personel', '人员优秀绩效表彰')}
                     </div>
                     <h2 className="font-display font-bold text-2xl text-white mt-1 flex items-center gap-2">
                       <Award className="w-6 h-6 text-emerald-400" />
-                      <span>Catatan Prestasi Karyawan</span>
+                      <span>{tr('Catatan Prestasi Karyawan', '员工表彰记录')}</span>
                     </h2>
                   </div>
                 </div>
 
                 {madingData.prestasiList.length === 0 ? (
                   <div className="py-12 text-center text-sm text-slate-300 border border-dashed border-white/15 rounded-xl">
-                    Belum ada catatan prestasi tercatat. Terus berikan kinerja terbaik di lapangan!
+                    {tr(
+                      'Belum ada catatan prestasi tercatat. Terus berikan kinerja terbaik di lapangan!',
+                      '暂无表彰记录，请在现场继续保持优异表现！'
+                    )}
                   </div>
                 ) : (
                   <div className="space-y-3">
@@ -909,7 +1088,10 @@ export function ScreenSaverMode({
                       >
                         <div className="flex items-center justify-between gap-2 text-xs text-emerald-300">
                           <span className="font-bold">
-                            {item.responsiblePerson} · {item.groupUnit || 'Divisi QM-GP'}
+                            {item.responsiblePerson} ·{' '}
+                            {item.groupUnit
+                              ? groupUnitLabel(item.groupUnit)
+                              : tr('Divisi QM-GP', 'QM-GP 部门')}
                           </span>
                           <span className="font-mono">{item.targetDate}</span>
                         </div>
@@ -925,11 +1107,16 @@ export function ScreenSaverMode({
               <div className="p-6 lg:p-8 rounded-2xl bg-white/[0.06] border border-white/12 space-y-5">
                 <div>
                   <div className="text-xs font-semibold text-amber-300">
-                    Bahan Refleksi Bersama &amp; Tindak Lanjut
+                    {tr(
+                      'Bahan Refleksi Bersama & Tindak Lanjut',
+                      '共同反思与改进跟进'
+                    )}
                   </div>
                   <h2 className="font-display font-bold text-2xl text-white mt-1 flex items-center gap-2">
                     <ShieldCheck className="w-6 h-6 text-sky-300" />
-                    <span>Pembelajaran Temuan &amp; SOP Aktif</span>
+                    <span>
+                      {tr('Pembelajaran Temuan & SOP Aktif', '问题警示与现行 SOP')}
+                    </span>
                   </h2>
                 </div>
 
@@ -942,27 +1129,37 @@ export function ScreenSaverMode({
                       >
                         <div className="flex items-center justify-between gap-2 text-xs text-amber-300">
                           <span className="font-semibold">
-                            {item.violationCategory || item.severity} · {item.groupUnit || 'Lapangan'}
+                            {item.violationCategory
+                              ? violationTitle(item.violationCategory)
+                              : item.severity}{' '}
+                            ·{' '}
+                            {item.groupUnit
+                              ? groupUnitLabel(item.groupUnit)
+                              : tr('Lapangan', '现场')}
                           </span>
                           <span className="font-mono text-slate-300">{item.targetDate}</span>
                         </div>
                         <div className="text-sm font-semibold text-white">{item.productName}</div>
                         <p className="text-xs text-slate-300 line-clamp-2">
-                          Lokasi: {item.inspectionNumber || '-'} — {item.description}
+                          {tr('Lokasi', '地点')}: {item.inspectionNumber || '-'} —{' '}
+                          {item.description}
                         </p>
                       </div>
                     ))}
                   </div>
                 ) : (
                   <div className="p-5 rounded-xl bg-sky-950/30 border border-sky-400/20 text-sm text-sky-100">
-                    Nihil temuan pelanggaran terbaru. Pertahankan kepatuhan K3, kedisiplinan kerja, dan standar mutu inspeksi di seluruh lini pemeriksaan.
+                    {tr(
+                      'Nihil temuan pelanggaran terbaru. Pertahankan kepatuhan K3, kedisiplinan kerja, dan standar mutu inspeksi di seluruh lini pemeriksaan.',
+                      '近期无违规记录，请继续保持各检验线的安全环保 (K3) 合规、工作纪律与检验质量标准。'
+                    )}
                   </div>
                 )}
 
                 {madingData.approvedDocs.length > 0 && (
                   <div className="pt-3 border-t border-white/10 space-y-2">
                     <div className="text-xs font-semibold text-sky-300">
-                      Dokumen SOP / Standar Mutu Berlaku
+                      {tr('Dokumen SOP / Standar Mutu Berlaku', '现行有效 SOP / 质量标准文件')}
                     </div>
                     <div className="space-y-1.5 text-xs text-slate-200">
                       {madingData.approvedDocs.map((doc) => (
@@ -991,15 +1188,24 @@ export function ScreenSaverMode({
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
                   <div className="text-xs font-semibold text-sky-300">
-                    Profil Organisasi · Divisi QM-GP PT. TTRI
+                    {tr(
+                      'Profil Organisasi · Divisi QM-GP PT. TTRI',
+                      '组织简介 · PT. TTRI QM-GP 部门'
+                    )}
                   </div>
                   <h2 className="font-display font-bold text-2xl lg:text-3xl text-white mt-1 flex items-center gap-2.5">
                     <Users className="w-7 h-7 text-sky-300" />
-                    <span>Pimpinan &amp; Penanggung Jawab Grup Operasional</span>
+                    <span>
+                      {tr(
+                        'Pimpinan & Penanggung Jawab Grup Operasional',
+                        '管理层与作业班组负责人'
+                      )}
+                    </span>
                   </h2>
                 </div>
                 <div className="text-xs text-slate-300 font-mono tabular-nums">
-                  Total Personel Terdaftar: {orgMembers.length} Karyawan
+                  {tr('Total Personel Terdaftar', '在册员工总数')}: {orgMembers.length}{' '}
+                  {tr('Karyawan', '人')}
                 </div>
               </div>
 
@@ -1024,13 +1230,13 @@ export function ScreenSaverMode({
                       )}
                       <div className="min-w-0">
                         <div className="text-[11px] font-semibold text-sky-300 truncate">
-                          {m.position}
+                          {orgPositionLabel(m.position)}
                         </div>
                         <div className="font-display font-bold text-sm text-white truncate">
                           {m.fullName}
                         </div>
                         <div className="font-mono text-[11px] text-slate-300">
-                          ID: {m.idCardNumber} · Skill Lv.{m.skillLevel}
+                          {tr('ID', '工号')}: {m.idCardNumber} · {tr('Skill Lv.', '技能等级')}{m.skillLevel}
                         </div>
                       </div>
                     </div>
@@ -1047,39 +1253,120 @@ export function ScreenSaverMode({
                   >
                     <div className="flex items-center justify-between border-b border-white/10 pb-3">
                       <span className="font-display font-bold text-xl text-white">
-                        {card.group}
+                        {groupUnitLabel(card.group)}
                       </span>
                       <span className="font-mono text-xs text-sky-300 tabular-nums">
-                        {card.count} / 20 Anggota
+                        {card.count} / 20 {tr('Anggota', '人')}
                       </span>
                     </div>
 
                     <div className="space-y-3 text-sm">
                       <div>
-                        <div className="text-[11px] text-slate-400">Penanggung Jawab (PJ)</div>
+                        <div className="text-[11px] text-slate-400">
+                          {tr('Penanggung Jawab (PJ)', '班组负责人 (PJ)')}
+                        </div>
                         <div className="font-semibold text-white mt-0.5">
-                          {card.pj ? card.pj.fullName : 'Belum ditentukan'}
+                          {card.pj ? card.pj.fullName : tr('Belum ditentukan', '暂未指定')}
                         </div>
                         {card.pj && (
                           <div className="font-mono text-xs text-sky-300">
-                            ID Card: {card.pj.idCardNumber} · Skill Lv.{card.pj.skillLevel}
+                            {tr('ID Card', '工牌号')}: {card.pj.idCardNumber} · {tr('Skill Lv.', '技能等级')}{card.pj.skillLevel}
                           </div>
                         )}
                       </div>
                       <div className="pt-2 border-t border-white/10">
-                        <div className="text-[11px] text-slate-400">Wakil Penanggung Jawab</div>
+                        <div className="text-[11px] text-slate-400">
+                          {tr('Wakil Penanggung Jawab', '副负责人')}
+                        </div>
                         <div className="font-semibold text-white mt-0.5">
-                          {card.wpj ? card.wpj.fullName : 'Belum ditentukan'}
+                          {card.wpj ? card.wpj.fullName : tr('Belum ditentukan', '暂未指定')}
                         </div>
                         {card.wpj && (
                           <div className="font-mono text-xs text-sky-300">
-                            ID Card: {card.wpj.idCardNumber} · Skill Lv.{card.wpj.skillLevel}
+                            {tr('ID Card', '工牌号')}: {card.wpj.idCardNumber} · {tr('Skill Lv.', '技能等级')}{card.wpj.skillLevel}
                           </div>
                         )}
                       </div>
                     </div>
                   </div>
                 ))}
+              </div>
+            </div>
+          )}
+
+          {/* SLIDE 4: Kolase Foto Divisi (Screen Saver Showcase) */}
+          {activeSlide === 4 && (
+            <div className="space-y-5">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div>
+                  <div className="text-xs font-semibold text-sky-300 flex items-center gap-1.5">
+                    <ImageIcon className="w-3.5 h-3.5" />
+                    <span>
+                      {tr(
+                        'Galeri Visual & Dokumentasi · Divisi QM-GP PT. TTRI',
+                        '视觉画廊与工作记录 · PT. TTRI QM-GP 部门'
+                      )}
+                    </span>
+                  </div>
+                  <h2 className="font-display font-bold text-2xl lg:text-3xl text-white mt-1">
+                    {tr(
+                      'Kolase Foto Aktivitas & Area Kerja Divisi',
+                      '部门工作与现场活动照片拼图'
+                    )}
+                  </h2>
+                </div>
+                <div className="text-xs text-slate-300">
+                  {effectiveCollage.length} {tr('Foto Ditampilkan', '张照片展示中')}
+                  {!isAdmin &&
+                    tr(' · Hanya Administrator yang dapat mengubah', ' · 仅管理员可修改')}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 auto-rows-[160px] sm:auto-rows-[205px]">
+                {effectiveCollage.slice(0, 6).map((photo, idx) => {
+                  const isLead = idx === 0;
+                  const isWide = effectiveCollage.length === 3 && idx === 2;
+                  return (
+                    <div
+                      key={photo.id || `ss-clg-${idx}`}
+                      className={`relative rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-xl ${
+                        isLead
+                          ? 'col-span-2 row-span-2'
+                          : isWide
+                          ? 'col-span-2'
+                          : 'col-span-1 row-span-1'
+                      }`}
+                    >
+                      <img
+                        src={photo.imageUrl}
+                        alt={collageText(photo.title)}
+                        className="w-full h-full object-cover"
+                      />
+                      <div
+                        aria-hidden="true"
+                        className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent"
+                      />
+                      <div className="absolute inset-x-0 bottom-0 p-4 text-white">
+                        <div
+                          className={`font-display font-bold leading-snug ${
+                            isLead ? 'text-lg lg:text-xl' : 'text-sm'
+                          }`}
+                        >
+                          {collageText(photo.title)}
+                        </div>
+                        {photo.caption && (
+                          <p
+                            className={`text-slate-200 mt-0.5 leading-snug ${
+                              isLead ? 'text-xs sm:text-sm line-clamp-2' : 'text-[11px] line-clamp-1'
+                            }`}
+                          >
+                            {collageText(photo.caption)}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             </div>
           )}
@@ -1090,11 +1377,11 @@ export function ScreenSaverMode({
       <footer className="relative z-10 px-6 lg:px-10 py-3.5 border-t border-white/12 bg-[#081320]/75 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-300">
         <div className="flex items-center gap-2">
           <Monitor className="w-3.5 h-3.5 text-sky-300" />
-          <span>Mode Mading Digital QM-GP</span>
+          <span>{tr('Mode Mading Digital QM-GP', 'QM-GP 电子看板模式')}</span>
           <span aria-hidden="true">·</span>
           <span>
-            Slide {activeSlide + 1} / {SLIDE_LABELS.length}:{' '}
-            <strong className="text-white">{SLIDE_LABELS[activeSlide]}</strong>
+            {tr('Slide', '幻灯片')} {activeSlide + 1} / {activeSlideLabels.length}:{' '}
+            <strong className="text-white">{activeSlideLabels[activeSlide]}</strong>
           </span>
         </div>
 
@@ -1105,12 +1392,12 @@ export function ScreenSaverMode({
               setActiveSlide((prev) => (prev - 1 + SLIDE_LABELS.length) % SLIDE_LABELS.length)
             }
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-            aria-label="Slide sebelumnya"
+            aria-label={tr('Slide sebelumnya', '上一页')}
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
           <div className="flex items-center gap-1.5">
-            {SLIDE_LABELS.map((lbl, i) => (
+            {activeSlideLabels.map((lbl, i) => (
               <button
                 key={lbl}
                 type="button"
@@ -1118,7 +1405,7 @@ export function ScreenSaverMode({
                 className={`h-2 rounded-full transition-all cursor-pointer ${
                   activeSlide === i ? 'w-7 bg-[#2563A6]' : 'w-2 bg-white/25 hover:bg-white/45'
                 }`}
-                aria-label={`Buka slide ${lbl}`}
+                aria-label={`${tr('Buka slide', '切换至幻灯片')} ${lbl}`}
               />
             ))}
           </div>
@@ -1126,7 +1413,7 @@ export function ScreenSaverMode({
             type="button"
             onClick={() => setActiveSlide((prev) => (prev + 1) % SLIDE_LABELS.length)}
             className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-            aria-label="Slide berikutnya"
+            aria-label={tr('Slide berikutnya', '下一页')}
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -1134,7 +1421,12 @@ export function ScreenSaverMode({
 
         <div className="hidden md:flex items-center gap-2 text-[11px] text-slate-400">
           <Clock className="w-3.5 h-3.5" />
-          <span>Panah Kiri/Kanan: Pindah Slide · Spasi: Jeda · Esc: Keluar</span>
+          <span>
+            {tr(
+              'Panah Kiri/Kanan: Pindah Slide · Spasi: Jeda · Esc: Keluar',
+              '左右方向键：切换页面 · 空格：暂停 · Esc：退出'
+            )}
+          </span>
         </div>
       </footer>
 
@@ -1147,7 +1439,7 @@ export function ScreenSaverMode({
           >
             <div className="flex items-center justify-between border-b border-slate-200 pb-3">
               <h3 className="font-display font-bold text-base">
-                Edit Pesan Publikasi Mading Digital
+                {tr('Edit Pesan Publikasi Mading Digital', '编辑电子看板公告内容')}
               </h3>
               <button
                 type="button"
@@ -1164,40 +1456,49 @@ export function ScreenSaverMode({
             )}
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Judul Publikasi / Pengumuman
+                {tr('Judul Publikasi / Pengumuman', '公告 / 发布标题')}
               </label>
               <input
                 type="text"
                 maxLength={150}
                 value={draftTitle}
                 onChange={(e) => setDraftTitle(e.target.value)}
-                placeholder="Contoh: Fokus Keselamatan & Kualitas Pekan Ini"
+                placeholder={tr(
+                  'Contoh: Fokus Keselamatan & Kualitas Pekan Ini',
+                  '示例：本周安全与质量重点'
+                )}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6]"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Isi Pesan Refleksi / Pengumuman Mading
+                {tr(
+                  'Isi Pesan Refleksi / Pengumuman Mading',
+                  '反思寄语 / 看板公告正文'
+                )}
               </label>
               <textarea
                 rows={4}
                 maxLength={1500}
                 value={draftBody}
                 onChange={(e) => setDraftBody(e.target.value)}
-                placeholder="Tuliskan pesan refleksi, arahan pimpinan, atau informasi publikasi divisi... (Kosongkan untuk reset ke pesan default)"
+                placeholder={tr(
+                  'Tuliskan pesan refleksi, arahan pimpinan, atau informasi publikasi divisi... (Kosongkan untuk reset ke pesan default)',
+                  '输入员工反思、领导指示或部门公告...（留空将恢复默认文案）'
+                )}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6]"
               />
             </div>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                Penandatangan / Sumber Pesan
+                {tr('Penandatangan / Sumber Pesan', '署名 / 发布来源')}
               </label>
               <input
                 type="text"
                 maxLength={120}
                 value={draftAuthor}
                 onChange={(e) => setDraftAuthor(e.target.value)}
-                placeholder="Pimpinan Divisi QM-GP"
+                placeholder={tr('Pimpinan Divisi QM-GP', 'QM-GP 部门负责人')}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6]"
               />
             </div>
@@ -1207,14 +1508,16 @@ export function ScreenSaverMode({
                 onClick={() => setEditingBulletin(false)}
                 className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
               >
-                Batal
+                {tr('Batal', '取消')}
               </button>
               <button
                 type="submit"
                 disabled={savingBulletin}
                 className="px-4 py-2 rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                {savingBulletin ? 'Menyimpan...' : 'Simpan ke Mading'}
+                {savingBulletin
+                  ? tr('Menyimpan...', '保存中...')
+                  : tr('Simpan ke Mading', '保存至电子看板')}
               </button>
             </div>
           </form>

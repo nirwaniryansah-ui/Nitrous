@@ -89,6 +89,22 @@ service cloud.firestore {
       return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Auditor']);
     }
 
+    function hasGmgpDocAccessDoc() {
+      return isVerified() && exists(/databases/$(database)/documents/gmgp_doc_access/$(request.auth.uid));
+    }
+
+    function gmgpDocRole() {
+      return isAdmin()
+        ? 'Administrator'
+        : hasGmgpDocAccessDoc()
+          ? get(/databases/$(database)/documents/gmgp_doc_access/$(request.auth.uid)).data.docRole
+          : userRole() == 'QM-GP Manager'
+            ? 'Approver'
+            : userRole() == 'Quality Supervisor'
+              ? 'Pengelola Dokumen'
+              : 'Viewer';
+    }
+
     function isValidOrg(data) {
       return data.organizationId is string && data.organizationId == 'PT_TTRI_QMGP';
     }
@@ -938,6 +954,302 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(targetId) && isAdmin();
+    }
+
+    // 16. GM-GP Document Center — Documents Repository
+    match /gmgp_documents/{docId} {
+      function isValidGmgpCategory(cat) {
+        return cat in [
+          'ADMINISTRASI',
+          'KEBIJAKAN & PERATURAN',
+          'SOP & INSTRUKSI KERJA',
+          'PROGRAM KERJA',
+          'LAPORAN KEGIATAN',
+          'EVALUASI & MONITORING',
+          'MEETING & KOORDINASI',
+          'DATA & ANALISIS',
+          'PROJECT & IMPROVEMENT',
+          'ARSIP & DOKUMENTASI'
+        ];
+      }
+
+      function isValidGmgpStatus(st) {
+        return st in ['Draft', 'Pending Review', 'Approved', 'Rejected', 'Published', 'Archived'];
+      }
+
+      function isValidGmgpDocument(data) {
+        return data.keys().hasAll([
+            'organizationId', 'division', 'documentCode', 'title', 'category',
+            'issueDate', 'version', 'revisionCount', 'isUnderRevision',
+            'uploaderId', 'uploaderName', 'responsiblePerson', 'description',
+            'status', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'division', 'documentCode', 'title', 'category', 'subCategory',
+            'issueDate', 'version', 'revisionCount', 'isUnderRevision',
+            'uploaderId', 'uploaderName', 'responsiblePerson', 'description',
+            'status', 'fileName', 'fileUrl', 'storagePath', 'fileSize', 'mimeType', 'storageProvider',
+            'rejectionReason', 'approvedBy', 'approvedByName', 'approvedAt',
+            'publishedBy', 'publishedByName', 'publishedAt', 'archivedBy', 'archivedAt',
+            'revisionHistory', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.division is string && data.division == 'GM-GP'
+          && data.documentCode is string && data.documentCode.size() >= 3 && data.documentCode.size() <= 60
+          && data.title is string && data.title.size() >= 3 && data.title.size() <= 200
+          && isValidGmgpCategory(data.category)
+          && (!('subCategory' in data) || (data.subCategory is string && data.subCategory.size() <= 120))
+          && data.issueDate is string && data.issueDate.size() >= 4 && data.issueDate.size() <= 40
+          && data.version is string && data.version.size() >= 1 && data.version.size() <= 20
+          && data.revisionCount is int && data.revisionCount >= 0 && data.revisionCount <= 1000
+          && data.isUnderRevision is bool
+          && isValidId(data.uploaderId)
+          && data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 120
+          && data.responsiblePerson is string && data.responsiblePerson.size() >= 1 && data.responsiblePerson.size() <= 120
+          && data.description is string && data.description.size() >= 3 && data.description.size() <= 2000
+          && isValidGmgpStatus(data.status)
+          && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 220))
+          && (!('fileUrl' in data) || (data.fileUrl is string && data.fileUrl.size() <= 500000))
+          && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400))
+          && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0))
+          && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 150))
+          && (!('storageProvider' in data) || data.storageProvider in ['firebase-storage', 'inline-cloud', 'none'])
+          && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 1000))
+          && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
+          && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
+          && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40))
+          && (!('publishedBy' in data) || (data.publishedBy is string && data.publishedBy.size() <= 128))
+          && (!('publishedByName' in data) || (data.publishedByName is string && data.publishedByName.size() <= 120))
+          && (!('publishedAt' in data) || (data.publishedAt is string && data.publishedAt.size() <= 40))
+          && (!('archivedBy' in data) || (data.archivedBy is string && data.archivedBy.size() <= 128))
+          && (!('archivedAt' in data) || (data.archivedAt is string && data.archivedAt.size() <= 40))
+          && (!('revisionHistory' in data) || (data.revisionHistory is list && data.revisionHistory.size() <= 30 && (data.revisionHistory.size() == 0 || data.revisionHistory[0] is map)))
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(docId)
+        && isActiveUser()
+        && existing().division == 'GM-GP'
+        && (
+          gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver'] ||
+          existing().status in ['Published', 'Approved']
+        );
+      allow list: if isActiveUser()
+        && existing().organizationId == 'PT_TTRI_QMGP'
+        && existing().division == 'GM-GP'
+        && (
+          gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver'] ||
+          existing().status == 'Published'
+        );
+      allow create: if isValidId(docId)
+        && isValidGmgpDocument(incoming())
+        && gmgpDocRole() in ['Administrator', 'Pengelola Dokumen']
+        && incoming().createdBy == request.auth.uid
+        && incoming().uploaderId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          gmgpDocRole() == 'Administrator' ||
+          incoming().status in ['Draft', 'Pending Review']
+        );
+      allow update: if isValidId(docId)
+        && isValidGmgpDocument(incoming())
+        && incoming().organizationId == existing().organizationId
+        && incoming().division == existing().division
+        && incoming().createdBy == existing().createdBy
+        && incoming().uploaderId == existing().uploaderId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAdmin() ||
+          gmgpDocRole() == 'Administrator' ||
+          (
+            existing().status != 'Archived'
+            && gmgpDocRole() == 'Pengelola Dokumen'
+            && incoming().status in ['Draft', 'Pending Review']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'documentCode', 'title', 'category', 'subCategory', 'issueDate',
+              'version', 'revisionCount', 'isUnderRevision', 'responsiblePerson',
+              'description', 'status', 'fileName', 'fileUrl', 'storagePath',
+              'fileSize', 'mimeType', 'storageProvider', 'rejectionReason',
+              'revisionHistory', 'updatedAt'
+            ])
+          ) ||
+          (
+            gmgpDocRole() == 'Approver'
+            && incoming().status in ['Pending Review', 'Approved', 'Rejected', 'Published', 'Archived']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'rejectionReason', 'approvedBy', 'approvedByName', 'approvedAt',
+              'publishedBy', 'publishedByName', 'publishedAt', 'archivedBy', 'archivedAt',
+              'isUnderRevision', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(docId) && (isAdmin() || gmgpDocRole() == 'Administrator');
+    }
+
+    // 17. GM-GP Document Center — Role & Access Matrix Overrides
+    match /gmgp_doc_access/{userId} {
+      function isValidGmgpAccess(data) {
+        return data.keys().hasAll([
+            'organizationId', 'division', 'uid', 'displayName',
+            'docRole', 'canDownload', 'updatedBy', 'updatedByName', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'division', 'uid', 'displayName',
+            'docRole', 'canDownload', 'allowedCategories', 'updatedBy', 'updatedByName', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.division is string && data.division == 'GM-GP'
+          && isValidId(data.uid)
+          && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+          && data.docRole in ['Administrator', 'Pengelola Dokumen', 'Approver', 'Viewer']
+          && data.canDownload is bool
+          && (!('allowedCategories' in data) || (data.allowedCategories is list && data.allowedCategories.size() <= 10 && (data.allowedCategories.size() == 0 || data.allowedCategories[0] is string)))
+          && isValidId(data.updatedBy)
+          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(userId) && isActiveUser() && (isOwner(userId) || isAdmin());
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && (isAdmin() || existing().uid == request.auth.uid);
+      allow create: if isValidId(userId)
+        && isAdmin()
+        && isValidGmgpAccess(incoming())
+        && incoming().uid == userId
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isAdmin()
+        && isValidGmgpAccess(incoming())
+        && incoming().uid == existing().uid
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    // 18. GM-GP Document Center — Notifications
+    match /gmgp_doc_notifications/{notifId} {
+      function isValidGmgpNotification(data) {
+        return data.keys().hasAll([
+            'organizationId', 'division', 'eventType', 'title', 'message',
+            'documentId', 'documentCode', 'targetRoles', 'actorId', 'actorName',
+            'readBy', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'division', 'eventType', 'title', 'message',
+            'documentId', 'documentCode', 'targetRoles', 'actorId', 'actorName',
+            'readBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.division is string && data.division == 'GM-GP'
+          && data.eventType in ['NEW_DOC', 'PENDING_REVIEW', 'REVISION', 'APPROVED', 'REJECTED', 'PUBLISHED', 'ARCHIVED', 'UPDATED']
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+          && data.message is string && data.message.size() >= 1 && data.message.size() <= 500
+          && isValidId(data.documentId)
+          && data.documentCode is string && data.documentCode.size() >= 1 && data.documentCode.size() <= 60
+          && data.targetRoles is list && data.targetRoles.size() <= 4 && (data.targetRoles.size() == 0 || data.targetRoles[0] is string)
+          && isValidId(data.actorId)
+          && data.actorName is string && data.actorName.size() >= 1 && data.actorName.size() <= 120
+          && data.readBy is list && data.readBy.size() <= 100 && (data.readBy.size() == 0 || data.readBy[0] is string)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(notifId) && isActiveUser() && existing().division == 'GM-GP';
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && existing().division == 'GM-GP';
+      allow create: if isValidId(notifId)
+        && isActiveUser()
+        && isValidGmgpNotification(incoming())
+        && incoming().actorId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(notifId)
+        && isActiveUser()
+        && isValidGmgpNotification(incoming())
+        && incoming().actorId == existing().actorId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'updatedAt']);
+      allow delete: if isValidId(notifId) && isAdmin();
+    }
+
+    // 19. GM-GP Document Center — Immutable Activity Log
+    match /gmgp_doc_logs/{logId} {
+      function isValidGmgpDocLog(data) {
+        return data.keys().hasAll([
+            'organizationId', 'division', 'actionType', 'details',
+            'userId', 'userName', 'userDocRole', 'createdAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'division', 'actionType', 'documentId', 'documentCode',
+            'documentTitle', 'category', 'details', 'userId', 'userName', 'userDocRole', 'createdAt'
+          ])
+          && isValidOrg(data)
+          && data.division is string && data.division == 'GM-GP'
+          && data.actionType in ['UPLOAD', 'DOWNLOAD', 'EDIT', 'REVISION', 'SUBMIT_REVIEW', 'APPROVE', 'REJECT', 'PUBLISH', 'ARCHIVE', 'RESTORE', 'DELETE', 'ACCESS_CHANGE']
+          && (!('documentId' in data) || (data.documentId is string && data.documentId.size() <= 128))
+          && (!('documentCode' in data) || (data.documentCode is string && data.documentCode.size() <= 60))
+          && (!('documentTitle' in data) || (data.documentTitle is string && data.documentTitle.size() <= 200))
+          && (!('category' in data) || (data.category is string && data.category.size() <= 60))
+          && data.details is string && data.details.size() >= 1 && data.details.size() <= 1000
+          && isValidId(data.userId)
+          && data.userName is string && data.userName.size() >= 1 && data.userName.size() <= 120
+          && data.userDocRole is string && data.userDocRole.size() >= 1 && data.userDocRole.size() <= 60
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(logId) && isActiveUser() && existing().division == 'GM-GP';
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && existing().division == 'GM-GP';
+      allow create: if isValidId(logId)
+        && isActiveUser()
+        && isValidGmgpDocLog(incoming())
+        && incoming().userId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // 20. Division Screen Saver & Photo Collage (Strictly Administrator Write-Only)
+    match /collage_photos/{photoId} {
+      function isValidCollagePhoto(data) {
+        return data.keys().hasAll([
+            'organizationId', 'title', 'imageUrl', 'sortOrder',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'title', 'caption', 'imageUrl', 'storagePath',
+            'sortOrder', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+          && (!('caption' in data) || (data.caption is string && data.caption.size() <= 300))
+          && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 350000
+          && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300))
+          && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+          && isValidId(data.createdBy)
+          && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(photoId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(photoId)
+        && isAdmin()
+        && isValidCollagePhoto(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(photoId)
+        && isAdmin()
+        && isValidCollagePhoto(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(photoId) && isAdmin();
     }
   }
 }

@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from 'react';
 import { Bot, Send, FileText, ShieldAlert, Sparkles } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   getInspectionGroupPicLabel,
   type CapaRecord,
@@ -24,12 +25,27 @@ interface ChatMessage {
   timestamp: string;
 }
 
-const QUICK_PROMPTS = [
-  'Ringkas tren kualitas inspeksi dan distribusi OK/NG/HOLD saat ini.',
-  'Apa faktor utama keterlambatan operasional inspeksi di lapangan?',
-  'Berdasarkan dokumen SOP yang disetujui, apa ketentuan toleransi dan prosedur evaluasinya?',
-  'Identifikasi masalah mutu berulang dari NCR dan CAPA yang tercatat.',
-  'Susun draf laporan mutu mingguan divisi QM-GP PT. TTRI.',
+const QUICK_PROMPTS: Array<{ id: string; zh: string }> = [
+  {
+    id: 'Ringkas tren kualitas inspeksi dan distribusi OK/NG/HOLD saat ini.',
+    zh: '总结当前的检验质量趋势以及 OK/NG/HOLD 的分布情况。',
+  },
+  {
+    id: 'Apa faktor utama keterlambatan operasional inspeksi di lapangan?',
+    zh: '导致现场检验运行延误的主要因素有哪些？',
+  },
+  {
+    id: 'Berdasarkan dokumen SOP yang disetujui, apa ketentuan toleransi dan prosedur evaluasinya?',
+    zh: '根据已批准的 SOP 文件，公差要求和评估流程是什么？',
+  },
+  {
+    id: 'Identifikasi masalah mutu berulang dari NCR dan CAPA yang tercatat.',
+    zh: '识别已记录的 NCR 和 CAPA 中重复出现的质量问题。',
+  },
+  {
+    id: 'Susun draf laporan mutu mingguan divisi QM-GP PT. TTRI.',
+    zh: '起草一份 PT. TTRI QM-GP 部门的周度质量报告。',
+  },
 ];
 
 export function AiAssistantView({
@@ -40,6 +56,7 @@ export function AiAssistantView({
   documents,
 }: AiAssistantViewProps) {
   const { profile, getIdToken } = useAuth();
+  const { tr, isZh, dateLocale } = useLanguage();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
@@ -105,7 +122,7 @@ export function AiAssistantView({
     const userMsg: ChatMessage = {
       role: 'user',
       text: trimmed,
-      timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date().toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }),
     };
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
@@ -136,18 +153,18 @@ export function AiAssistantView({
       });
       const json = await res.json();
       if (!res.ok) {
-        throw new Error(json.error || 'Gagal memproses respons AI.');
+        throw new Error(json.error || tr('Gagal memproses respons AI.', 'AI 响应处理失败。'));
       }
       setMessages((prev) => [
         ...prev,
         {
           role: 'assistant',
           text: json.reply,
-          timestamp: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }),
+          timestamp: new Date().toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }),
         },
       ]);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal terhubung ke server AI.');
+      setErrorMsg(err?.message || tr('Gagal terhubung ke server AI.', '无法连接到 AI 服务器。'));
     } finally {
       setLoading(false);
     }
@@ -164,23 +181,32 @@ export function AiAssistantView({
             </div>
             <div>
               <h2 className="font-display font-bold text-lg text-[#102A43]">
-                QM-GP AI ASSISTANT
+                {tr('QM-GP AI ASSISTANT', 'QM-GP AI 智能助手')}
               </h2>
               <p className="text-xs text-slate-500">
-                Asisten Analitik Mutu & Pencarian Dokumen Terkendali (Server-Side Gemini API)
+                {tr(
+                  'Asisten Analitik Mutu & Pencarian Dokumen Terkendali',
+                  '质量分析与受控文件检索助手'
+                )}
               </p>
             </div>
           </div>
           <div className="flex items-center gap-2 text-xs text-[#2563A6] font-medium">
             <FileText className="w-4 h-4" />
-            <span>{approvedDocuments.length} Dokumen Approved Terindeks</span>
+            <span>
+              {approvedDocuments.length}{' '}
+              {tr('Dokumen Approved Terindeks', '份已批准文件已索引')}
+            </span>
           </div>
         </div>
 
         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-xs text-slate-600">
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <p>
-            AI membedakan <strong>Data Faktual Tercatat</strong> dan <strong>Rekomendasi Analisis AI</strong>, menyertakan referensi dokumen resmi, serta <strong>tidak berwenang</strong> menyetujui produk (OK/NG) atau mengubah standar spesifikasi.
+            {tr(
+              'AI membedakan Data Faktual Tercatat dan Rekomendasi Analisis AI, menyertakan referensi dokumen resmi, serta tidak berwenang menyetujui produk (OK/NG) atau mengubah standar spesifikasi.',
+              'AI 会区分“已记录的事实数据”与“AI 分析建议”，引用官方文件，且无权批准产品（OK/NG）或修改技术规格标准。'
+            )}
           </p>
         </div>
       </div>
@@ -193,23 +219,32 @@ export function AiAssistantView({
               <Sparkles className="w-8 h-8 text-[#2563A6] mx-auto" />
               <div>
                 <h3 className="font-display font-bold text-base text-[#102A43]">
-                  Ajukan Pertanyaan Mutu, Operasional, atau SOP
+                  {tr(
+                    'Ajukan Pertanyaan Mutu, Operasional, atau SOP',
+                    '提出有关质量、运行或 SOP 的问题'
+                  )}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
-                  Pilih contoh perintah cepat di bawah ini atau ketik pertanyaan Anda secara langsung.
+                  {tr(
+                    'Pilih contoh perintah cepat di bawah ini atau ketik pertanyaan Anda secara langsung.',
+                    '选择下方快捷问题，或直接输入您的问题。'
+                  )}
                 </p>
               </div>
               <div className="flex flex-wrap justify-center gap-2">
-                {QUICK_PROMPTS.map((q) => (
-                  <button
-                    key={q}
-                    type="button"
-                    onClick={() => sendMessage(q)}
-                    className="text-left px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-[#2563A6]/40 text-xs text-[#102A43] transition-colors cursor-pointer"
-                  >
-                    {q}
-                  </button>
-                ))}
+                {QUICK_PROMPTS.map((q) => {
+                  const text = isZh ? q.zh : q.id;
+                  return (
+                    <button
+                      key={q.id}
+                      type="button"
+                      onClick={() => sendMessage(text)}
+                      className="text-left px-3.5 py-2 rounded-lg border border-slate-200 bg-slate-50 hover:bg-sky-50 hover:border-[#2563A6]/40 text-xs text-[#102A43] transition-colors cursor-pointer"
+                    >
+                      {text}
+                    </button>
+                  );
+                })}
               </div>
             </div>
           ) : (
@@ -240,7 +275,10 @@ export function AiAssistantView({
           {loading && (
             <div className="flex justify-start">
               <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-500">
-                Menganalisis data QM-GP & dokumen referensi...
+                {tr(
+                  'Menganalisis data QM-GP & dokumen referensi...',
+                  '正在分析 QM-GP 数据与参考文件...'
+                )}
               </div>
             </div>
           )}
@@ -263,7 +301,10 @@ export function AiAssistantView({
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder="Tanyakan analisis inspeksi, delay operasional, NCR/CAPA, atau isi SOP..."
+            placeholder={tr(
+              'Tanyakan analisis inspeksi, delay operasional, NCR/CAPA, atau isi SOP...',
+              '询问检验分析、运行延误、NCR/CAPA 或 SOP 内容...'
+            )}
             className="flex-1 px-4 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6] min-h-[44px]"
           />
           <button
@@ -272,7 +313,7 @@ export function AiAssistantView({
             className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-white text-sm font-semibold disabled:opacity-50 min-h-[44px] cursor-pointer"
           >
             <Send className="w-4 h-4" />
-            <span className="hidden sm:inline">Kirim</span>
+            <span className="hidden sm:inline">{tr('Kirim', '发送')}</span>
           </button>
         </form>
       </div>

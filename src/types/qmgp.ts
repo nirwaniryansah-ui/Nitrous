@@ -64,6 +64,395 @@ export const DOCUMENT_CATEGORIES: DocumentCategory[] = [
 
 export type DocumentApprovalStatus = 'Draft' | 'Pending Approval' | 'Approved' | 'Obsolete';
 
+// ==================== GM-GP DOCUMENT CENTER ====================
+export const GMGP_DIVISION_CODE = 'GM-GP' as const;
+
+export type GmgpDocCategory =
+  | 'ADMINISTRASI'
+  | 'KEBIJAKAN & PERATURAN'
+  | 'SOP & INSTRUKSI KERJA'
+  | 'PROGRAM KERJA'
+  | 'LAPORAN KEGIATAN'
+  | 'EVALUASI & MONITORING'
+  | 'MEETING & KOORDINASI'
+  | 'DATA & ANALISIS'
+  | 'PROJECT & IMPROVEMENT'
+  | 'ARSIP & DOKUMENTASI';
+
+export interface GmgpDocCategoryMeta {
+  id: GmgpDocCategory;
+  codePrefix: string;
+  label: string;
+  shortLabel: string;
+  subCategories: string[];
+  description: string;
+}
+
+export const GMGP_DOC_CATEGORIES: GmgpDocCategoryMeta[] = [
+  {
+    id: 'ADMINISTRASI',
+    codePrefix: 'ADM',
+    label: '1. ADMINISTRASI',
+    shortLabel: 'Administrasi',
+    subCategories: [
+      'Surat masuk',
+      'Surat keluar',
+      'Memo internal',
+      'Disposisi',
+      'Dokumen administrasi lainnya',
+    ],
+    description: 'Surat menyurat, memo internal, disposisi, dan arsip administrasi Divisi GM-GP.',
+  },
+  {
+    id: 'KEBIJAKAN & PERATURAN',
+    codePrefix: 'KBJ',
+    label: '2. KEBIJAKAN & PERATURAN',
+    shortLabel: 'Kebijakan',
+    subCategories: [
+      'Kebijakan internal',
+      'Peraturan dan ketentuan kerja',
+      'Pedoman pelaksanaan tugas',
+      'Standar ketentuan operasional',
+      'Dokumen kebijakan perusahaan terkait GM-GP',
+    ],
+    description: 'Kebijakan internal, peraturan kerja, pedoman tugas, dan ketentuan terkait GM-GP.',
+  },
+  {
+    id: 'SOP & INSTRUKSI KERJA',
+    codePrefix: 'SOP',
+    label: '3. SOP & INSTRUKSI KERJA',
+    shortLabel: 'SOP & WI',
+    subCategories: [
+      'Standard Operating Procedure (SOP)',
+      'Work Instruction (WI)',
+      'Prosedur pelaksanaan pekerjaan',
+      'Panduan teknis pekerjaan',
+      'Standar pelaksanaan kegiatan',
+    ],
+    description: 'Prosedur standar operasional, instruksi kerja, dan panduan teknis pekerjaan.',
+  },
+  {
+    id: 'PROGRAM KERJA',
+    codePrefix: 'PRK',
+    label: '4. PROGRAM KERJA',
+    shortLabel: 'Program Kerja',
+    subCategories: [
+      'Rencana kerja tahunan',
+      'Program kerja bulanan',
+      'Target pencapaian',
+      'Jadwal kegiatan',
+      'Rencana pengembangan program',
+    ],
+    description: 'Rencana tahunan, program bulanan, target pencapaian, dan jadwal kegiatan divisi.',
+  },
+  {
+    id: 'LAPORAN KEGIATAN',
+    codePrefix: 'LPK',
+    label: '5. LAPORAN KEGIATAN',
+    shortLabel: 'Laporan',
+    subCategories: [
+      'Laporan harian',
+      'Laporan mingguan',
+      'Laporan bulanan',
+      'Laporan pelaksanaan kegiatan',
+      'Laporan hasil pekerjaan',
+    ],
+    description: 'Rekaman laporan harian, mingguan, bulanan, dan hasil pelaksanaan kegiatan.',
+  },
+  {
+    id: 'EVALUASI & MONITORING',
+    codePrefix: 'EVM',
+    label: '6. EVALUASI & MONITORING',
+    shortLabel: 'Evaluasi',
+    subCategories: [
+      'Evaluasi program kerja',
+      'Monitoring pelaksanaan kegiatan',
+      'Evaluasi pencapaian target',
+      'Temuan permasalahan',
+      'Tindakan perbaikan dan tindak lanjut',
+    ],
+    description: 'Evaluasi program, monitoring target, temuan masalah, dan tindak lanjut perbaikan.',
+  },
+  {
+    id: 'MEETING & KOORDINASI',
+    codePrefix: 'MTG',
+    label: '7. MEETING & KOORDINASI',
+    shortLabel: 'Meeting',
+    subCategories: [
+      'Undangan rapat',
+      'Notulen rapat',
+      'Daftar hadir rapat',
+      'Hasil koordinasi',
+      'Dokumentasi hasil pembahasan',
+      'Keputusan dan tindak lanjut rapat',
+    ],
+    description: 'Undangan, notulen, daftar hadir, hasil koordinasi, dan tindak lanjut rapat.',
+  },
+  {
+    id: 'DATA & ANALISIS',
+    codePrefix: 'DTA',
+    label: '8. DATA & ANALISIS',
+    shortLabel: 'Data & Analisis',
+    subCategories: [
+      'Rekapitulasi data',
+      'Data statistik',
+      'Analisis permasalahan',
+      'Data pendukung pekerjaan',
+      'Hasil pengolahan dan analisis informasi',
+    ],
+    description: 'Rekapitulasi data, statistik operasional, analisis masalah, dan data pendukung.',
+  },
+  {
+    id: 'PROJECT & IMPROVEMENT',
+    codePrefix: 'PRJ',
+    label: '9. PROJECT & IMPROVEMENT',
+    shortLabel: 'Project',
+    subCategories: [
+      'Proposal proyek',
+      'Program inovasi',
+      'Continuous Improvement',
+      'Rencana pengembangan sistem',
+      'Laporan progres proyek',
+      'Hasil implementasi dan evaluasi improvement',
+    ],
+    description: 'Proposal proyek, inovasi, continuous improvement, dan evaluasi implementasi.',
+  },
+  {
+    id: 'ARSIP & DOKUMENTASI',
+    codePrefix: 'ARS',
+    label: '10. ARSIP & DOKUMENTASI',
+    shortLabel: 'Arsip',
+    subCategories: [
+      'Arsip dokumen lama',
+      'Dokumentasi foto kegiatan',
+      'Dokumentasi video',
+      'Bukti pelaksanaan pekerjaan',
+      'Dokumen historis',
+      'Dokumentasi pendukung lainnya',
+    ],
+    description: 'Arsip lama, foto kegiatan, video, bukti kerja, dan dokumen historis divisi.',
+  },
+];
+
+export const GMGP_DOC_CATEGORY_IDS: GmgpDocCategory[] = GMGP_DOC_CATEGORIES.map((c) => c.id);
+
+export type GmgpDocStatus =
+  | 'Draft'
+  | 'Pending Review'
+  | 'Approved'
+  | 'Rejected'
+  | 'Published'
+  | 'Archived';
+
+export const GMGP_DOC_STATUSES: GmgpDocStatus[] = [
+  'Draft',
+  'Pending Review',
+  'Approved',
+  'Rejected',
+  'Published',
+  'Archived',
+];
+
+export const GMGP_DOC_STATUS_INFO: Record<
+  GmgpDocStatus,
+  { label: string; desc: string; badgeClass: string }
+> = {
+  Draft: {
+    label: 'Draft',
+    desc: 'Dokumen masih dalam penyusunan',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+  },
+  'Pending Review': {
+    label: 'Pending Review',
+    desc: 'Menunggu pemeriksaan',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-300',
+  },
+  Approved: {
+    label: 'Approved',
+    desc: 'Telah disetujui',
+    badgeClass: 'bg-sky-50 text-[#2563A6] border-sky-300',
+  },
+  Rejected: {
+    label: 'Rejected',
+    desc: 'Ditolak dan perlu diperbaiki',
+    badgeClass: 'bg-red-50 text-red-700 border-red-300',
+  },
+  Published: {
+    label: 'Published',
+    desc: 'Telah diterbitkan dan dapat digunakan',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-300',
+  },
+  Archived: {
+    label: 'Archived',
+    desc: 'Telah diarsipkan atau tidak aktif',
+    badgeClass: 'bg-slate-200 text-slate-600 border-slate-300',
+  },
+};
+
+export type GmgpDocAccessRole =
+  | 'Administrator'
+  | 'Pengelola Dokumen'
+  | 'Approver'
+  | 'Viewer';
+
+export const GMGP_DOC_ACCESS_ROLES: GmgpDocAccessRole[] = [
+  'Administrator',
+  'Pengelola Dokumen',
+  'Approver',
+  'Viewer',
+];
+
+export const GMGP_DOC_ROLE_DESC: Record<GmgpDocAccessRole, string> = {
+  Administrator: 'Mengelola seluruh modul dokumen, hak akses, persetujuan, dan penghapusan.',
+  'Pengelola Dokumen': 'Mengunggah, mengedit, merevisi, dan mengajukan pemeriksaan dokumen.',
+  Approver: 'Memeriksa, menyetujui, menolak, menerbitkan, dan mengarsipkan dokumen.',
+  Viewer: 'Hanya dapat melihat dan mengunduh dokumen yang diizinkan.',
+};
+
+export interface GmgpDocRevision {
+  version: string;
+  date: string;
+  updatedBy: string;
+  notes: string;
+  fileName?: string;
+  fileUrl?: string;
+  storagePath?: string;
+}
+
+export interface GmgpDocument {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  division: typeof GMGP_DIVISION_CODE;
+  documentCode: string;
+  title: string;
+  category: GmgpDocCategory;
+  subCategory?: string;
+  issueDate: string;
+  version: string;
+  revisionCount: number;
+  isUnderRevision: boolean;
+  uploaderId: string;
+  uploaderName: string;
+  responsiblePerson: string;
+  description: string;
+  status: GmgpDocStatus;
+  fileName?: string;
+  fileUrl?: string;
+  storagePath?: string;
+  fileSize?: number;
+  mimeType?: string;
+  storageProvider?: 'firebase-storage' | 'inline-cloud' | 'none';
+  rejectionReason?: string;
+  approvedBy?: string;
+  approvedByName?: string;
+  approvedAt?: string;
+  publishedBy?: string;
+  publishedByName?: string;
+  publishedAt?: string;
+  archivedBy?: string;
+  archivedAt?: string;
+  revisionHistory?: GmgpDocRevision[];
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface GmgpDocAccessEntry {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  division: typeof GMGP_DIVISION_CODE;
+  uid: string;
+  displayName: string;
+  docRole: GmgpDocAccessRole;
+  canDownload: boolean;
+  allowedCategories?: GmgpDocCategory[];
+  updatedBy: string;
+  updatedByName: string;
+  updatedAt?: unknown;
+}
+
+export type GmgpDocNotificationEvent =
+  | 'NEW_DOC'
+  | 'PENDING_REVIEW'
+  | 'REVISION'
+  | 'APPROVED'
+  | 'REJECTED'
+  | 'PUBLISHED'
+  | 'ARCHIVED'
+  | 'UPDATED';
+
+export interface GmgpDocNotification {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  division: typeof GMGP_DIVISION_CODE;
+  eventType: GmgpDocNotificationEvent;
+  title: string;
+  message: string;
+  documentId: string;
+  documentCode: string;
+  targetRoles: GmgpDocAccessRole[];
+  actorId: string;
+  actorName: string;
+  readBy: string[];
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type GmgpDocLogAction =
+  | 'UPLOAD'
+  | 'DOWNLOAD'
+  | 'EDIT'
+  | 'REVISION'
+  | 'SUBMIT_REVIEW'
+  | 'APPROVE'
+  | 'REJECT'
+  | 'PUBLISH'
+  | 'ARCHIVE'
+  | 'RESTORE'
+  | 'DELETE'
+  | 'ACCESS_CHANGE';
+
+export interface GmgpDocLog {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  division: typeof GMGP_DIVISION_CODE;
+  actionType: GmgpDocLogAction;
+  documentId?: string;
+  documentCode?: string;
+  documentTitle?: string;
+  category?: string;
+  details: string;
+  userId: string;
+  userName: string;
+  userDocRole: string;
+  createdAt?: unknown;
+}
+
+export function resolveDefaultGmgpDocRole(systemRole?: UserRole | null): GmgpDocAccessRole {
+  if (systemRole === 'Administrator') return 'Administrator';
+  if (systemRole === 'QM-GP Manager') return 'Approver';
+  if (systemRole === 'Quality Supervisor') return 'Pengelola Dokumen';
+  return 'Viewer';
+}
+
+export function formatGmgpDocCode(category: GmgpDocCategory): string {
+  const meta = GMGP_DOC_CATEGORIES.find((c) => c.id === category);
+  const prefix = meta?.codePrefix || 'DOC';
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  const seq = String(Math.floor(100 + Math.random() * 900));
+  return `GMGP-${prefix}-${y}${m}${day}-${seq}`;
+}
+
+export function formatFileSize(bytes?: number): string {
+  if (!bytes || bytes <= 0) return '-';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export interface UserProfile {
   uid: string;
   displayName: string;
@@ -619,6 +1008,47 @@ export const DASHBOARD_BG_PRESETS: Array<{ label: string; url: string }> = [
   {
     label: 'Kawasan PT IMIP — Jalur Inspeksi & Pengujian Slab 2',
     url: '/bg-imip-slab-2.jpg',
+  },
+];
+
+export interface CollagePhoto {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  title: string;
+  caption?: string;
+  imageUrl: string;
+  storagePath?: string;
+  sortOrder: number;
+  createdBy: string;
+  createdByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export const DEFAULT_COLLAGE_PRESETS: Array<{
+  title: string;
+  caption: string;
+  imageUrl: string;
+}> = [
+  {
+    title: 'Area Pemeriksaan Slab Baja',
+    caption: 'Pengawasan mutu visual dan dimensi slab baja di kawasan PT IMIP.',
+    imageUrl: '/bg-imip-slab-1.jpg',
+  },
+  {
+    title: 'Jalur Inspeksi & Pengujian Material',
+    caption: 'Pemeriksaan terpadu Baja Lebar, Balok, dan Bulat sesuai standar PT. TTRI.',
+    imageUrl: '/bg-imip-slab-2.jpg',
+  },
+  {
+    title: 'Koordinasi & Keselamatan Tim QM-GP',
+    caption: 'Briefing keselamatan K3 dan sinkronisasi target kerja harian antar grup.',
+    imageUrl: '/collage-preset-3.jpg',
+  },
+  {
+    title: 'Pengendalian Kualitas Produk Baja',
+    caption: 'Verifikasi hasil ukur dan dokumentasi mutu sebelum pengiriman.',
+    imageUrl: '/collage-preset-4.jpg',
   },
 ];
 

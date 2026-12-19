@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import { LanguageProvider, useLanguage } from './contexts/LanguageContext';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginGate } from './components/LoginGate';
 import { Layout, type NavModuleId } from './components/Layout';
@@ -8,7 +9,6 @@ import {
   createOperationalCondition,
   getSystemSettings,
   listAllPhotos,
-  listAudits,
   listCapas,
   listDocuments,
   listInspections,
@@ -20,6 +20,8 @@ import {
   seedDemonstrationRecords,
   subscribeSystemSettings,
 } from './lib/dbService';
+import { listCollagePhotos, subscribeCollagePhotos } from './lib/collageService';
+import { CollageManagerModal } from './components/CollageGallery';
 import {
   getOfflineQueue,
   markOfflineItemStatus,
@@ -27,8 +29,8 @@ import {
   type OfflineQueueItem,
 } from './lib/offlineSync';
 import type {
-  AuditRecord,
   CapaRecord,
+  CollagePhoto,
   InspectionPhoto,
   InspectionRecord,
   NcrRecord,
@@ -57,13 +59,8 @@ const NcrManagementView = lazy(() =>
 const CapaManagementView = lazy(() =>
   import('./components/NcrCapaView').then((m) => ({ default: m.CapaManagementView }))
 );
-const AuditManagementView = lazy(() =>
-  import('./components/AuditManagementView').then((m) => ({ default: m.AuditManagementView }))
-);
-const DocumentManagementView = lazy(() =>
-  import('./components/DocumentManagementView').then((m) => ({
-    default: m.DocumentManagementView,
-  }))
+const GmgpDocumentCenterView = lazy(() =>
+  import('./components/GmgpDocCenterView').then((m) => ({ default: m.GmgpDocumentCenterView }))
 );
 const AiAssistantView = lazy(() =>
   import('./components/AiAssistantView').then((m) => ({ default: m.AiAssistantView }))
@@ -82,27 +79,29 @@ const ScreenSaverMode = lazy(() =>
 );
 
 function ModuleFallback() {
+  const { tr } = useLanguage();
   return (
     <div className="bg-white/95 border border-slate-200 rounded-xl p-8 text-center text-xs text-slate-500">
-      Memuat modul aplikasi...
+      {tr('Memuat modul aplikasi...', '正在加载应用模块...')}
     </div>
   );
 }
 
 function MainWorkspace() {
   const { authReady, user, profile, permissions } = useAuth();
+  const { tr } = useLanguage();
   const [activeModule, setActiveModule] = useState<NavModuleId>('dashboard');
 
   const [inspections, setInspections] = useState<InspectionRecord[]>([]);
   const [operationalConditions, setOperationalConditions] = useState<OperationalCondition[]>([]);
   const [ncrs, setNcrs] = useState<NcrRecord[]>([]);
   const [capas, setCapas] = useState<CapaRecord[]>([]);
-  const [audits, setAudits] = useState<AuditRecord[]>([]);
   const [documents, setDocuments] = useState<QualityDocument[]>([]);
   const [products, setProducts] = useState<ProductMaster[]>([]);
   const [photos, setPhotos] = useState<InspectionPhoto[]>([]);
   const [orgMembers, setOrgMembers] = useState<OrgMember[]>([]);
   const [stockpileTargets, setStockpileTargets] = useState<StockpileTarget[]>([]);
+  const [collagePhotos, setCollagePhotos] = useState<CollagePhoto[]>([]);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
 
   const [loadingData, setLoadingData] = useState(true);
@@ -118,6 +117,7 @@ function MainWorkspace() {
   const [prefillNcrInspection, setPrefillNcrInspection] = useState<InspectionRecord | null>(null);
   const [prefillCapaNcr, setPrefillCapaNcr] = useState<NcrRecord | null>(null);
   const [screenSaverOpen, setScreenSaverOpen] = useState(false);
+  const [collageManagerOpen, setCollageManagerOpen] = useState(false);
   const [idleScreenSaverMinutes, setIdleScreenSaverMinutes] = useState<number>(() => {
     try {
       const raw = localStorage.getItem('qmgp_idle_screensaver_min_v1');
@@ -151,13 +151,13 @@ function MainWorkspace() {
         { label: 'Kondisi Operasional', run: listOperationalConditions() },
         { label: 'Prestasi & Pelanggaran', run: listNcrs() },
         { label: 'Evaluasi Tindak Lanjut', run: listCapas() },
-        { label: 'Audit Mutu', run: listAudits() },
         { label: 'Dokumen Mutu', run: listDocuments() },
         { label: 'Master Produk', run: listProducts() },
         { label: 'Foto Dokumentasi', run: listAllPhotos() },
         { label: 'Struktur Organisasi', run: listOrgMembers() },
         { label: 'Target Stockpile', run: listStockpileTargets() },
         { label: 'Pengaturan Sistem', run: getSystemSettings() },
+        { label: 'Kolase Foto', run: listCollagePhotos() },
       ];
 
       const results = await Promise.allSettled(loaders.map((l) => l.run));
@@ -176,25 +176,34 @@ function MainWorkspace() {
       pick<OperationalCondition[]>(1, setOperationalConditions);
       pick<NcrRecord[]>(2, setNcrs);
       pick<CapaRecord[]>(3, setCapas);
-      pick<AuditRecord[]>(4, setAudits);
-      pick<QualityDocument[]>(5, setDocuments);
-      pick<ProductMaster[]>(6, setProducts);
-      pick<InspectionPhoto[]>(7, setPhotos);
-      pick<OrgMember[]>(8, setOrgMembers);
-      pick<StockpileTarget[]>(9, setStockpileTargets);
-      pick<SystemSettings | null>(10, setSettings);
+      pick<QualityDocument[]>(4, setDocuments);
+      pick<ProductMaster[]>(5, setProducts);
+      pick<InspectionPhoto[]>(6, setPhotos);
+      pick<OrgMember[]>(7, setOrgMembers);
+      pick<StockpileTarget[]>(8, setStockpileTargets);
+      pick<SystemSettings | null>(9, setSettings);
+      pick<CollagePhoto[]>(10, setCollagePhotos);
 
       if (failedLabels.length > 0) {
         setDataLoadError(
-          `Sebagian data gagal dimuat (${failedLabels.join(', ')}). Periksa koneksi atau indeks Firestore lalu coba muat ulang.`
+          tr(
+            `Sebagian data gagal dimuat (${failedLabels.join(', ')}). Periksa koneksi atau indeks Firestore lalu coba muat ulang.`,
+            `部分数据加载失败（${failedLabels.join('、')}）。请检查网络连接或 Firestore 索引后重试。`
+          )
         );
       }
     } catch (err: any) {
-      setDataLoadError(err?.message || 'Gagal memuat data workspace dari Firestore.');
+      setDataLoadError(
+        err?.message ||
+          tr(
+            'Gagal memuat data workspace dari Firestore.',
+            '无法从 Firestore 加载工作区数据。'
+          )
+      );
     } finally {
       setLoadingData(false);
     }
-  }, [authReady, user, profile]);
+  }, [authReady, user, profile, tr]);
 
   useEffect(() => {
     if (authReady && user && profile?.status === 'Active') {
@@ -202,8 +211,12 @@ function MainWorkspace() {
       const unsubSettings = subscribeSystemSettings((liveSettings) => {
         setSettings(liveSettings);
       });
+      const unsubCollage = subscribeCollagePhotos((livePhotos) => {
+        setCollagePhotos(livePhotos);
+      });
       return () => {
         unsubSettings();
+        unsubCollage();
       };
     }
   }, [authReady, user, profile, loadAllData]);
@@ -236,7 +249,11 @@ function MainWorkspace() {
             }
             removeOfflineItem(item.localId);
           } catch (err: any) {
-            markOfflineItemStatus(item.localId, 'conflict', err?.message || 'Gagal sinkronisasi');
+            markOfflineItemStatus(
+              item.localId,
+              'conflict',
+              err?.message || tr('Gagal sinkronisasi', '同步失败')
+            );
           }
         }
         refreshOfflineQueue();
@@ -245,7 +262,7 @@ function MainWorkspace() {
         setIsSyncing(false);
       }
     },
-    [profile, isSyncing, loadAllData, refreshOfflineQueue]
+    [profile, isSyncing, loadAllData, refreshOfflineQueue, tr]
   );
 
   const handleRetryOfflineItem = useCallback(
@@ -273,13 +290,17 @@ function MainWorkspace() {
         refreshOfflineQueue();
         await loadAllData();
       } catch (err: any) {
-        markOfflineItemStatus(item.localId, 'conflict', err?.message || 'Gagal sinkronisasi');
+        markOfflineItemStatus(
+          item.localId,
+          'conflict',
+          err?.message || tr('Gagal sinkronisasi', '同步失败')
+        );
         refreshOfflineQueue();
       } finally {
         setIsSyncing(false);
       }
     },
-    [profile, isSyncing, loadAllData, refreshOfflineQueue]
+    [profile, isSyncing, loadAllData, refreshOfflineQueue, tr]
   );
 
   const handleDiscardOfflineItem = useCallback(
@@ -345,9 +366,11 @@ function MainWorkspace() {
       <div className="min-h-screen bg-[#F3F6FA] flex items-center justify-center">
         <div className="text-center space-y-2">
           <div className="font-display font-bold text-lg text-[#102A43]">
-            PROFIL DIVISI QM-GP
+            {tr('PROFIL DIVISI QM-GP', 'QM-GP 部门概览')}
           </div>
-          <div className="text-xs text-slate-500">Memverifikasi sesi keamanan PT. TTRI...</div>
+          <div className="text-xs text-slate-500">
+            {tr('Memverifikasi sesi keamanan PT. TTRI...', '正在验证 PT. TTRI 安全登录状态...')}
+          </div>
         </div>
       </div>
     );
@@ -361,9 +384,14 @@ function MainWorkspace() {
     return (
       <div className="min-h-screen bg-[#F3F6FA] flex items-center justify-center p-6">
         <div className="max-w-md bg-white border border-red-200 rounded-xl p-6 text-center space-y-3">
-          <h2 className="font-display font-bold text-lg text-red-700">Akun Dinonaktifkan</h2>
+          <h2 className="font-display font-bold text-lg text-red-700">
+            {tr('Akun Dinonaktifkan', '账户已停用')}
+          </h2>
           <p className="text-sm text-slate-600">
-            Status akun Anda saat ini ditangguhkan oleh Administrator Divisi QM-GP PT. TTRI.
+            {tr(
+              'Status akun Anda saat ini ditangguhkan oleh Administrator Divisi QM-GP PT. TTRI.',
+              '您的账户当前已被 PT. TTRI QM-GP 部门管理员暂停使用。'
+            )}
           </p>
         </div>
       </div>
@@ -380,7 +408,9 @@ function MainWorkspace() {
       });
       await loadAllData();
     } catch (err: any) {
-      setDataLoadError(err?.message || 'Gagal memuat data demonstrasi.');
+      setDataLoadError(
+        err?.message || tr('Gagal memuat data demonstrasi.', '加载演示数据失败。')
+      );
       throw err;
     }
   };
@@ -411,10 +441,13 @@ function MainWorkspace() {
             ncrs={ncrs}
             capas={capas}
             orgMembers={orgMembers}
+            collagePhotos={collagePhotos}
             settings={settings}
             loading={loadingData}
             isAdmin={permissions.canManageSettings}
             onNavigate={setActiveModule}
+            onOpenScreenSaver={() => setScreenSaverOpen(true)}
+            onOpenCollageManager={() => setCollageManagerOpen(true)}
             onRefresh={loadAllData}
           />
         )}
@@ -430,7 +463,7 @@ function MainWorkspace() {
             onOfflineQueued={refreshOfflineQueue}
             onCreateNcrFromInspection={(ins) => {
               setPrefillNcrInspection(ins);
-              setActiveModule('ncr');
+              setActiveModule('pelanggaran');
             }}
           />
         )}
@@ -446,8 +479,25 @@ function MainWorkspace() {
           />
         )}
 
-        {activeModule === 'ncr' && (
+        {activeModule === 'prestasi' && (
           <NcrManagementView
+            mode="prestasi"
+            ncrs={ncrs}
+            orgMembers={orgMembers}
+            approvedDocs={approvedDocs}
+            prefillInspection={null}
+            onClearPrefill={() => setPrefillNcrInspection(null)}
+            onRefresh={loadAllData}
+            onCreateCapaFromNcr={(ncr) => {
+              setPrefillCapaNcr(ncr);
+              setActiveModule('capa');
+            }}
+          />
+        )}
+
+        {activeModule === 'pelanggaran' && (
+          <NcrManagementView
+            mode="pelanggaran"
             ncrs={ncrs}
             orgMembers={orgMembers}
             approvedDocs={approvedDocs}
@@ -472,13 +522,7 @@ function MainWorkspace() {
           />
         )}
 
-        {activeModule === 'audit' && (
-          <AuditManagementView audits={audits} onRefresh={loadAllData} />
-        )}
-
-        {activeModule === 'documents' && (
-          <DocumentManagementView documents={documents} onRefresh={loadAllData} />
-        )}
+        {activeModule === 'gmgp_docs' && <GmgpDocumentCenterView />}
 
         {activeModule === 'ai' && (
           <AiAssistantView
@@ -514,7 +558,6 @@ function MainWorkspace() {
               operationalConditions,
               ncrs,
               capas,
-              audits,
               documents,
               orgMembers,
             }}
@@ -534,11 +577,26 @@ function MainWorkspace() {
             ncrs={ncrs}
             capas={capas}
             documents={documents}
+            collagePhotos={collagePhotos}
+            isAdmin={permissions.canManageSettings}
             canEditMading={permissions.canManageSettings || permissions.canEvaluateInspection}
+            onOpenCollageManager={() => setCollageManagerOpen(true)}
             onRefresh={loadAllData}
           />
         )}
       </Suspense>
+
+      {permissions.canManageSettings && (
+        <CollageManagerModal
+          open={collageManagerOpen}
+          photos={collagePhotos}
+          onClose={() => setCollageManagerOpen(false)}
+          onRefresh={async () => {
+            const refreshed = await listCollagePhotos();
+            setCollagePhotos(refreshed);
+          }}
+        />
+      )}
     </Layout>
   );
 }
@@ -546,9 +604,11 @@ function MainWorkspace() {
 export default function App() {
   return (
     <ErrorBoundary>
-      <AuthProvider>
-        <MainWorkspace />
-      </AuthProvider>
+      <LanguageProvider>
+        <AuthProvider>
+          <MainWorkspace />
+        </AuthProvider>
+      </LanguageProvider>
     </ErrorBoundary>
   );
 }

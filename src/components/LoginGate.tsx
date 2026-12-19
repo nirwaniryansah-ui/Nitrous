@@ -1,11 +1,14 @@
 import React from 'react';
 import { ShieldCheck, Lock, ArrowRight } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export function LoginGate() {
   const { signInWithGoogle, authError } = useAuth();
+  const { tr } = useLanguage();
   const [signingIn, setSigningIn] = React.useState(false);
+  const [copiedDomain, setCopiedDomain] = React.useState(false);
 
   const handleLogin = async () => {
     setSigningIn(true);
@@ -30,44 +33,62 @@ export function LoginGate() {
           className="absolute inset-0 bg-gradient-to-t from-[#102A43] via-[#102A43]/70 to-[#102A43]/40"
         />
 
-        <div className="relative z-10 flex items-center gap-3">
-          <img
-            src="/assets/aistudio/25_9d63ce08.png"
-            alt="Logo Profil Divisi QM-GP"
-            className="w-11 h-11 rounded-lg object-contain p-1 bg-white border border-white/25 shrink-0"
-          />
-          <div>
-            <div className="text-white font-display font-bold tracking-tight text-lg">
-              PROFIL DIVISI QM-GP
-            </div>
-            <div className="text-slate-300 text-xs">
-              PT. TTRI · Quality Management Department
+        <div className="relative z-10 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <img
+              src="/assets/aistudio/25_9d63ce08.png"
+              alt="Logo Profil Divisi QM-GP"
+              className="w-11 h-11 rounded-lg object-contain p-1 bg-white border border-white/25 shrink-0"
+            />
+            <div className="min-w-0">
+              <div className="text-white font-display font-bold tracking-tight text-lg truncate">
+                {tr('PROFIL DIVISI QM-GP', 'QM-GP 部门概览')}
+              </div>
+              <div className="text-slate-300 text-xs truncate">
+                {tr('PT. TTRI · Quality Management Department', 'PT. TTRI · 质量管理部')}
+              </div>
             </div>
           </div>
+          <LanguageSwitcher variant="dark" />
         </div>
 
         <div className="relative z-10 max-w-xl mt-12 lg:mt-0">
           <p className="text-sky-300 text-xs font-semibold tracking-wider mb-3">
-            SISTEM PROFIL DIVISI & MANAJEMEN MUTU TERPADU
+            {tr(
+              'SISTEM PROFIL DIVISI & MANAJEMEN MUTU TERPADU',
+              '部门概况与综合质量管理系统'
+            )}
           </p>
           <h1 className="text-white font-display text-3xl lg:text-4xl font-bold leading-tight mb-4 [text-wrap:balance]">
-            Profil Divisi QM-GP, Kompetensi Personel & Pengendalian Mutu Slab Baja
+            {tr(
+              'Profil Divisi QM-GP, Kompetensi Personel & Pengendalian Mutu Slab Baja',
+              'QM-GP 部门概况、人员技能与钢坯质量管控平台'
+            )}
           </h1>
           <p className="text-slate-200 text-sm lg:text-base leading-relaxed mb-8">
-            Platform internal Divisi QM-GP PT. TTRI untuk struktur organisasi karyawan, tingkat skill 1–5, laporan prestasi & pelanggaran, evaluasi tindak lanjut lapangan, serta inspeksi baja.
+            {tr(
+              'Platform internal Divisi QM-GP PT. TTRI untuk struktur organisasi karyawan, tingkat skill 1–5, laporan prestasi & pelanggaran, evaluasi tindak lanjut lapangan, serta inspeksi baja.',
+              'PT. TTRI QM-GP 部门内部管理平台，涵盖组织架构、1–5 级技能评定、表彰与违规记录、现场整改评估及每日钢材质量检验。'
+            )}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-white/15 pt-6 text-white">
             <div>
-              <div className="text-xs text-slate-300">Kategori Produk</div>
-              <div className="font-semibold text-sm mt-1">Baja Lebar, Balok & Bulat</div>
+              <div className="text-xs text-slate-300">{tr('Kategori Produk', '产品类别')}</div>
+              <div className="font-semibold text-sm mt-1">
+                {tr('Baja Lebar, Balok & Bulat', '宽幅钢、型钢与圆钢')}
+              </div>
             </div>
             <div>
-              <div className="text-xs text-slate-300">Kontrol Akses</div>
-              <div className="font-semibold text-sm mt-1">6 Tingkat Otoritas Peran</div>
+              <div className="text-xs text-slate-300">{tr('Kontrol Akses', '权限控制')}</div>
+              <div className="font-semibold text-sm mt-1">
+                {tr('6 Tingkat Otoritas Peran', '6 级角色权限体系')}
+              </div>
             </div>
             <div>
-              <div className="text-xs text-slate-300">Ketertelusuran</div>
-              <div className="font-semibold text-sm mt-1">Lot, Heat & Riwayat Approval</div>
+              <div className="text-xs text-slate-300">{tr('Ketertelusuran', '可追溯性')}</div>
+              <div className="font-semibold text-sm mt-1">
+                {tr('Lot, Heat & Riwayat Approval', '炉号、批次与审批记录')}
+              </div>
             </div>
           </div>
         </div>
@@ -79,19 +100,41 @@ export function LoginGate() {
           <div className="mb-8">
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[#2563A6] mb-2">
               <Lock className="w-3.5 h-3.5" />
-              <span>Akses Internal Terverifikasi</span>
+              <span>{tr('Akses Internal Terverifikasi', '经验证的内部访问')}</span>
             </div>
             <h2 className="font-display text-2xl font-bold text-[#102A43]">
-              Masuk ke Platform QM-GP
+              {tr('Masuk ke Platform QM-GP', '登录 QM-GP 管理平台')}
             </h2>
             <p className="text-sm text-slate-600 mt-2">
-              Gunakan akun Google resmi perusahaan Anda untuk mengakses data inspeksi, NCR, CAPA, dan dokumen mutu PT. TTRI.
+              {tr(
+                'Gunakan akun Google resmi perusahaan Anda untuk mengakses data inspeksi, laporan prestasi/pelanggaran, evaluasi tindak lanjut, dan dokumen divisi PT. TTRI.',
+                '请使用您的公司官方 Google 账号登录，以访问检验数据、表彰/违规报告、整改评估及部门文件中心。'
+              )}
             </p>
           </div>
 
           {authError && (
-            <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm">
-              {authError}
+            <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm space-y-2 break-words">
+              <p>{authError}</p>
+              {authError.includes('Authorized domains') && typeof window !== 'undefined' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard
+                      ?.writeText(window.location.hostname)
+                      .then(() => {
+                        setCopiedDomain(true);
+                        window.setTimeout(() => setCopiedDomain(false), 2000);
+                      })
+                      .catch(() => {});
+                  }}
+                  className="inline-flex items-center px-3 py-1.5 rounded-md bg-white border border-red-300 text-xs font-semibold text-red-800 hover:bg-red-100 cursor-pointer"
+                >
+                  {copiedDomain
+                    ? tr('Domain Tersalin!', '域名已复制！')
+                    : `${tr('Salin Domain', '复制域名')}: ${window.location.hostname}`}
+                </button>
+              )}
             </div>
           )}
 
@@ -108,7 +151,11 @@ export function LoginGate() {
                   d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
                 />
               </svg>
-              <span>{signingIn ? 'Memverifikasi Akun...' : 'Masuk dengan Akun Google'}</span>
+              <span>
+                {signingIn
+                  ? tr('Memverifikasi Akun...', '正在验证账号...')
+                  : tr('Masuk dengan Akun Google', '使用 Google 账号登录')}
+              </span>
             </span>
             <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
@@ -121,7 +168,10 @@ export function LoginGate() {
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-[#2563A6] shrink-0 mt-0.5" />
               <p>
-                Seluruh aktivitas inspeksi, evaluasi OK/NG/HOLD, dan revisi dokumen dicatat secara permanen dalam log audit sistem sesuai otoritas peran.
+                {tr(
+                  'Seluruh aktivitas inspeksi, evaluasi OK/NG/HOLD, dan revisi dokumen dicatat secara permanen dalam log audit sistem sesuai otoritas peran.',
+                  '所有检验活动、OK/NG/HOLD 判定及文件修订均按角色权限永久记录在系统审计日志中。'
+                )}
               </p>
             </div>
           </div>

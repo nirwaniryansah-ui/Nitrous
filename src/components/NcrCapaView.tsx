@@ -13,6 +13,7 @@ import {
   MapPin,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   createCapa,
   createNcr,
@@ -39,34 +40,9 @@ import {
   type QualityDocument,
 } from '../types/qmgp';
 
-const STATUS_LABELS: Record<NcrStatus, string> = {
-  Open: 'Dilaporkan',
-  'In Review': 'Dalam Tinjauan',
-  'CAPA Required': 'Perlu Tindak Lanjut',
-  Verified: 'Terverifikasi',
-  Closed: 'Selesai',
-};
-
-const CAPA_STATUS_LABELS: Record<CapaStatus, string> = {
-  Open: 'Terbuka',
-  'In Progress': 'Proses Tindak Lanjut',
-  Verification: 'Menunggu Evaluasi',
-  Closed: 'Selesai / Efektif',
-};
-
-function getSeverityLabel(reportType: NcrReportType | undefined, severity: NcrSeverity): string {
-  if (reportType === 'Prestasi') {
-    if (severity === 'Critical') return 'Prestasi Teladan';
-    if (severity === 'Major') return 'Prestasi Menonjol';
-    return 'Apresiasi Baik';
-  }
-  if (severity === 'Critical') return 'Pelanggaran Berat';
-  if (severity === 'Major') return 'Pelanggaran Sedang';
-  return 'Pelanggaran Ringan';
-}
-
 // ==================== LAPORAN PRESTASI & PELANGGARAN KARYAWAN ====================
 interface NcrManagementViewProps {
+  mode?: 'all' | 'prestasi' | 'pelanggaran';
   ncrs: NcrRecord[];
   orgMembers: OrgMember[];
   approvedDocs: QualityDocument[];
@@ -77,6 +53,7 @@ interface NcrManagementViewProps {
 }
 
 export function NcrManagementView({
+  mode = 'all',
   ncrs,
   orgMembers,
   approvedDocs,
@@ -85,10 +62,17 @@ export function NcrManagementView({
   onRefresh,
   onCreateCapaFromNcr,
 }: NcrManagementViewProps) {
+  const lockedType: NcrReportType | null =
+    mode === 'prestasi' ? 'Prestasi' : mode === 'pelanggaran' ? 'Pelanggaran' : null;
+  const codePrefix =
+    mode === 'prestasi' ? 'LPR' : mode === 'pelanggaran' ? 'LPL' : 'LPP';
+
   const { profile, permissions, getIdToken } = useAuth();
-  const [showForm, setShowForm] = useState(Boolean(prefillInspection));
+  const { tr, ncrStatusLabel, severityLabel, groupUnitLabel, orgPositionLabel, locationLabel } =
+    useLanguage();
+  const [showForm, setShowForm] = useState(Boolean(prefillInspection && mode !== 'prestasi'));
   const [search, setSearch] = useState('');
-  const [typeFilter, setTypeFilter] = useState<'ALL' | NcrReportType>('ALL');
+  const [typeFilter, setTypeFilter] = useState<'ALL' | NcrReportType>(lockedType || 'ALL');
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [submitting, setSubmitting] = useState(false);
   const [aiDraftLoading, setAiDraftLoading] = useState(false);
@@ -106,7 +90,12 @@ export function NcrManagementView({
         deleteTargetNcr.id,
         { uid: profile.uid, name: profile.displayName, role: profile.role },
         {
-          module: 'Prestasi & Pelanggaran Karyawan',
+          module:
+            mode === 'prestasi'
+              ? 'Laporan Prestasi Karyawan'
+              : mode === 'pelanggaran'
+              ? 'Laporan Pelanggaran Karyawan'
+              : 'Prestasi & Pelanggaran Karyawan',
           details: `Hapus ${deleteTargetNcr.ncrNumber} (${deleteTargetNcr.responsiblePerson} · ${deleteTargetNcr.productName}) — ${reason}`,
           photoIds: deleteTargetNcr.photoIds,
         }
@@ -114,20 +103,24 @@ export function NcrManagementView({
       setDeleteTargetNcr(null);
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghapus laporan prestasi/pelanggaran.');
+      setErrorMsg(err?.message || tr('Gagal menghapus laporan.', '删除报告失败。'));
     } finally {
       setDeletingNcr(false);
     }
   };
 
-  const [reportNumber, setReportNumber] = useState(() => formatCodeNumber('LPP'));
-  const [reportType, setReportType] = useState<NcrReportType>('Pelanggaran');
+  const [reportNumber, setReportNumber] = useState(() => formatCodeNumber(codePrefix));
+  const [reportType, setReportType] = useState<NcrReportType>(lockedType || 'Pelanggaran');
   const [selectedMemberId, setSelectedMemberId] = useState('');
   const [employeeName, setEmployeeName] = useState('');
   const [employeeIdCard, setEmployeeIdCard] = useState('');
   const [groupUnit, setGroupUnit] = useState<string>('GRUP A');
-  const [reportTitle, setReportTitle] = useState(prefillInspection?.productName || '');
-  const [incidentLocation, setIncidentLocation] = useState(prefillInspection?.location || '');
+  const [reportTitle, setReportTitle] = useState(
+    prefillInspection && mode !== 'prestasi' ? prefillInspection.productName || '' : ''
+  );
+  const [incidentLocation, setIncidentLocation] = useState(
+    prefillInspection && mode !== 'prestasi' ? prefillInspection.location || '' : ''
+  );
   const [description, setDescription] = useState('');
   const [severity, setSeverity] = useState<NcrSeverity>('Major');
   const [rootCause, setRootCause] = useState('');
@@ -139,7 +132,16 @@ export function NcrManagementView({
   const [verifyNotes, setVerifyNotes] = useState('');
 
   useEffect(() => {
-    if (prefillInspection) {
+    setTypeFilter(lockedType || 'ALL');
+    setReportType(lockedType || 'Pelanggaran');
+    setReportNumber(formatCodeNumber(codePrefix));
+    setStatusFilter('ALL');
+    setSearch('');
+    setShowForm(Boolean(prefillInspection && mode !== 'prestasi'));
+  }, [mode, lockedType, codePrefix, prefillInspection]);
+
+  useEffect(() => {
+    if (prefillInspection && mode !== 'prestasi') {
       setShowForm(true);
       setReportType('Pelanggaran');
       setReportTitle(prefillInspection.productName || '');
@@ -154,7 +156,7 @@ export function NcrManagementView({
         setEmployeeIdCard(prefillInspection.picData.penanggungJawabIdCard || '');
       }
     }
-  }, [prefillInspection]);
+  }, [prefillInspection, mode]);
 
   const handleSelectOrgMember = (memberId: string) => {
     setSelectedMemberId(memberId);
@@ -193,12 +195,12 @@ export function NcrManagementView({
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal menyusun draf laporan');
+      if (!res.ok) throw new Error(json.error || tr('Gagal menyusun draf laporan', '生成报告草稿失败'));
       setDescription((prev) =>
         (prev ? `${prev}\n\n${json.analysis}` : json.analysis).slice(0, 1900)
       );
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghubungi layanan AI');
+      setErrorMsg(err?.message || tr('Gagal menghubungi layanan AI', '连接智能助手服务失败'));
     } finally {
       setAiDraftLoading(false);
     }
@@ -249,7 +251,7 @@ export function NcrManagementView({
         { uid: profile.uid, name: profile.displayName, role: profile.role }
       );
 
-      setReportNumber(formatCodeNumber('LPP'));
+      setReportNumber(formatCodeNumber(codePrefix));
       setSelectedMemberId('');
       setEmployeeName('');
       setEmployeeIdCard('');
@@ -262,7 +264,14 @@ export function NcrManagementView({
       onClearPrefill();
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menyimpan laporan prestasi & pelanggaran.');
+      setErrorMsg(
+        err?.message ||
+          (mode === 'prestasi'
+            ? tr('Gagal menyimpan catatan prestasi.', '保存表彰记录失败。')
+            : mode === 'pelanggaran'
+            ? tr('Gagal menyimpan laporan pelanggaran.', '保存违规报告失败。')
+            : tr('Gagal menyimpan laporan prestasi & pelanggaran.', '保存表彰与违规报告失败。'))
+      );
     } finally {
       setSubmitting(false);
     }
@@ -285,24 +294,41 @@ export function NcrManagementView({
       setVerifyNotes('');
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal memperbarui status verifikasi laporan.');
+      setErrorMsg(err?.message || tr('Gagal memperbarui status verifikasi laporan.', '更新报告核验状态失败。'));
     } finally {
       setSubmitting(false);
     }
   };
 
+  const scopedNcrs = useMemo(() => {
+    if (mode === 'prestasi') return ncrs.filter((n) => n.reportType === 'Prestasi');
+    if (mode === 'pelanggaran') return ncrs.filter((n) => n.reportType !== 'Prestasi');
+    return ncrs;
+  }, [ncrs, mode]);
+
   const counts = useMemo(() => {
-    const prestasi = ncrs.filter((n) => n.reportType === 'Prestasi').length;
-    const pelanggaran = ncrs.filter((n) => n.reportType !== 'Prestasi').length;
-    const needFollowUp = ncrs.filter(
+    const prestasi = scopedNcrs.filter((n) => n.reportType === 'Prestasi').length;
+    const pelanggaran = scopedNcrs.filter((n) => n.reportType !== 'Prestasi').length;
+    const needFollowUp = scopedNcrs.filter(
       (n) => n.reportType !== 'Prestasi' && n.status !== 'Closed'
     ).length;
-    return { total: ncrs.length, prestasi, pelanggaran, needFollowUp };
-  }, [ncrs]);
+    const criticalCount = scopedNcrs.filter((n) => n.severity === 'Critical').length;
+    const majorCount = scopedNcrs.filter((n) => n.severity === 'Major').length;
+    const minorCount = scopedNcrs.filter((n) => n.severity === 'Minor').length;
+    return {
+      total: scopedNcrs.length,
+      prestasi,
+      pelanggaran,
+      needFollowUp,
+      criticalCount,
+      majorCount,
+      minorCount,
+    };
+  }, [scopedNcrs]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return ncrs.filter((n) => {
+    return scopedNcrs.filter((n) => {
       const resolvedType: NcrReportType = n.reportType === 'Prestasi' ? 'Prestasi' : 'Pelanggaran';
       if (typeFilter !== 'ALL' && resolvedType !== typeFilter) return false;
       if (statusFilter !== 'ALL' && n.status !== statusFilter) return false;
@@ -317,19 +343,57 @@ export function NcrManagementView({
         n.description.toLowerCase().includes(q)
       );
     });
-  }, [ncrs, search, typeFilter, statusFilter]);
+  }, [scopedNcrs, search, typeFilter, statusFilter]);
+
+  const headerTitle =
+    mode === 'prestasi'
+      ? tr('Laporan Prestasi Karyawan', '员工表彰与绩效记录')
+      : mode === 'pelanggaran'
+      ? tr('Laporan Pelanggaran Karyawan', '员工违规行为报告')
+      : tr('Laporan Prestasi dan Pelanggaran Karyawan', '员工表彰与违规记录');
+
+  const headerSubtitle =
+    mode === 'prestasi'
+      ? tr(
+          'Pencatatan pencapaian kerja, apresiasi keteladanan, lokasi, bukti foto, dan verifikasi prestasi personel Divisi QM-GP',
+          '记录 QM-GP 部门员工工作成就、模范表彰、地点、照片佐证及核验情况'
+        )
+      : mode === 'pelanggaran'
+      ? tr(
+          'Pencatatan temuan pelanggaran di lapangan, lokasi kejadian, bukti foto, verifikasi, serta eskalasi evaluasi tindak lanjut',
+          '记录现场违规问题、发生地点、照片佐证、核验及整改跟进升级'
+        )
+      : tr(
+          'Pencatatan prestasi kerja karyawan, temuan pelanggaran di lapangan, lokasi kejadian, bukti foto, serta eskalasi tindak lanjut',
+          '记录员工表彰、现场违规问题、发生地点、照片佐证及跟进处理'
+        );
+
+  const newButtonLabel =
+    mode === 'prestasi'
+      ? tr('Catat Prestasi Baru', '新增表彰记录')
+      : mode === 'pelanggaran'
+      ? tr('Buat Laporan Pelanggaran', '新建违规报告')
+      : tr('Buat Laporan Baru', '新建报告');
 
   return (
     <div className="space-y-6">
       {/* Header */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="font-display font-bold text-lg text-[#102A43]">
-            Laporan Prestasi dan Pelanggaran Karyawan
-          </h2>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Pencatatan prestasi kerja karyawan, temuan pelanggaran di lapangan, lokasi kejadian, bukti foto, serta eskalasi tindak lanjut
-          </p>
+        <div className="flex items-start gap-3">
+          {mode === 'prestasi' && (
+            <div className="w-10 h-10 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center shrink-0">
+              <Award className="w-5 h-5 text-emerald-700" />
+            </div>
+          )}
+          {mode === 'pelanggaran' && (
+            <div className="w-10 h-10 rounded-lg bg-red-50 border border-red-200 flex items-center justify-center shrink-0">
+              <AlertTriangle className="w-5 h-5 text-red-700" />
+            </div>
+          )}
+          <div>
+            <h2 className="font-display font-bold text-lg text-[#102A43]">{headerTitle}</h2>
+            <p className="text-xs text-slate-500 mt-0.5">{headerSubtitle}</p>
+          </div>
         </div>
         {permissions.canCreateNcr && (
           <button
@@ -339,44 +403,107 @@ export function NcrManagementView({
                 setShowForm(false);
                 onClearPrefill();
               } else {
+                if (lockedType) setReportType(lockedType);
                 setShowForm(true);
               }
             }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] text-white text-sm font-medium hover:bg-[#1a3a5c] min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer"
+            className={`inline-flex items-center gap-2 px-4 py-2.5 rounded-lg text-white text-sm font-medium min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer ${
+              mode === 'prestasi'
+                ? 'bg-emerald-700 hover:bg-emerald-800'
+                : mode === 'pelanggaran'
+                ? 'bg-red-700 hover:bg-red-800'
+                : 'bg-[#102A43] hover:bg-[#1a3a5c]'
+            }`}
           >
             {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{showForm ? 'Tutup Formulir' : 'Buat Laporan Baru'}</span>
+            <span>{showForm ? tr('Tutup Formulir', '关闭表单') : newButtonLabel}</span>
           </button>
         )}
       </div>
 
       {/* Summary Strip */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
-        <div className="p-4">
-          <div className="text-xs text-slate-500">Total Laporan</div>
-          <div className="font-display text-2xl font-bold text-[#102A43] tabular-nums mt-1">
-            {counts.total}
+      {mode === 'prestasi' ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+          <div className="p-4">
+            <div className="text-xs text-slate-500">{tr('Total Prestasi', '表彰总数')}</div>
+            <div className="font-display text-2xl font-bold text-[#102A43] tabular-nums mt-1">
+              {counts.total}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-emerald-700 font-medium">{tr('Prestasi Teladan', '典范表彰 (特等)')}</div>
+            <div className="font-display text-2xl font-bold text-emerald-700 tabular-nums mt-1">
+              {counts.criticalCount}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-[#2563A6] font-medium">{tr('Prestasi Menonjol', '突出表现 (一等)')}</div>
+            <div className="font-display text-2xl font-bold text-[#2563A6] tabular-nums mt-1">
+              {counts.majorCount}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-slate-600 font-medium">{tr('Apresiasi Baik', '良好表扬')}</div>
+            <div className="font-display text-2xl font-bold text-slate-700 tabular-nums mt-1">
+              {counts.minorCount}
+            </div>
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-emerald-700 font-medium">Catatan Prestasi</div>
-          <div className="font-display text-2xl font-bold text-emerald-700 tabular-nums mt-1">
-            {counts.prestasi}
+      ) : mode === 'pelanggaran' ? (
+        <div className="grid grid-cols-2 sm:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+          <div className="p-4">
+            <div className="text-xs text-slate-500">{tr('Total Pelanggaran', '违规总数')}</div>
+            <div className="font-display text-2xl font-bold text-[#102A43] tabular-nums mt-1">
+              {counts.total}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-red-700 font-medium">{tr('Pelanggaran Berat', '严重违规')}</div>
+            <div className="font-display text-2xl font-bold text-red-700 tabular-nums mt-1">
+              {counts.criticalCount}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-amber-700 font-medium">{tr('Pelanggaran Sedang', '中度违规')}</div>
+            <div className="font-display text-2xl font-bold text-amber-700 tabular-nums mt-1">
+              {counts.majorCount}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-[#2563A6] font-medium">{tr('Pelanggaran Aktif', '待处理违规')}</div>
+            <div className="font-display text-2xl font-bold text-[#2563A6] tabular-nums mt-1">
+              {counts.needFollowUp}
+            </div>
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-red-700 font-medium">Temuan Pelanggaran</div>
-          <div className="font-display text-2xl font-bold text-red-700 tabular-nums mt-1">
-            {counts.pelanggaran}
+      ) : (
+        <div className="grid grid-cols-2 sm:grid-cols-4 bg-white border border-slate-200 rounded-xl divide-y sm:divide-y-0 sm:divide-x divide-slate-200">
+          <div className="p-4">
+            <div className="text-xs text-slate-500">{tr('Total Laporan', '报告总数')}</div>
+            <div className="font-display text-2xl font-bold text-[#102A43] tabular-nums mt-1">
+              {counts.total}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-emerald-700 font-medium">{tr('Catatan Prestasi', '表彰记录')}</div>
+            <div className="font-display text-2xl font-bold text-emerald-700 tabular-nums mt-1">
+              {counts.prestasi}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-red-700 font-medium">{tr('Temuan Pelanggaran', '违规问题')}</div>
+            <div className="font-display text-2xl font-bold text-red-700 tabular-nums mt-1">
+              {counts.pelanggaran}
+            </div>
+          </div>
+          <div className="p-4">
+            <div className="text-xs text-amber-700 font-medium">{tr('Pelanggaran Aktif', '待处理违规')}</div>
+            <div className="font-display text-2xl font-bold text-amber-700 tabular-nums mt-1">
+              {counts.needFollowUp}
+            </div>
           </div>
         </div>
-        <div className="p-4">
-          <div className="text-xs text-amber-700 font-medium">Pelanggaran Aktif</div>
-          <div className="font-display text-2xl font-bold text-amber-700 tabular-nums mt-1">
-            {counts.needFollowUp}
-          </div>
-        </div>
-      </div>
+      )}
 
       {errorMsg && (
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm">
@@ -388,7 +515,11 @@ export function NcrManagementView({
         <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-6 space-y-5">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <h3 className="font-display font-bold text-base text-[#102A43]">
-              Formulir Laporan Prestasi / Pelanggaran Karyawan
+              {mode === 'prestasi'
+                ? tr('Formulir Catatan Prestasi Karyawan', '员工表彰记录表单')
+                : mode === 'pelanggaran'
+                ? tr('Formulir Laporan Pelanggaran Karyawan', '员工违规报告表单')
+                : tr('Formulir Laporan Prestasi / Pelanggaran Karyawan', '员工表彰 / 违规报告表单')}
             </h3>
             <button
               type="button"
@@ -397,47 +528,53 @@ export function NcrManagementView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2563A6] text-xs font-medium text-[#2563A6] hover:bg-sky-50 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{aiDraftLoading ? 'Menyusun Draf...' : 'Bantu Susun Uraian (AI)'}</span>
+              <span>
+                {aiDraftLoading
+                  ? tr('Menyusun Draf...', '正在起草...')
+                  : tr('Bantu Susun Uraian (AI)', '智能起草描述 (AI)')}
+              </span>
             </button>
           </div>
 
-          {/* Jenis Laporan Toggle */}
-          <div>
-            <span className="block text-xs font-medium text-slate-600 mb-1.5">
-              Jenis Laporan *
-            </span>
-            <div className="grid grid-cols-2 gap-3 max-w-md">
-              <button
-                type="button"
-                onClick={() => setReportType('Pelanggaran')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-h-[44px] ${
-                  reportType === 'Pelanggaran'
-                    ? 'bg-red-700 border-red-700 text-white'
-                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <AlertTriangle className="w-4 h-4" />
-                <span>Temuan Pelanggaran</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setReportType('Prestasi')}
-                className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-h-[44px] ${
-                  reportType === 'Prestasi'
-                    ? 'bg-emerald-700 border-emerald-700 text-white'
-                    : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                }`}
-              >
-                <Award className="w-4 h-4" />
-                <span>Catatan Prestasi</span>
-              </button>
+          {/* Jenis Laporan Toggle (only shown in combined mode) */}
+          {!lockedType && (
+            <div>
+              <span className="block text-xs font-medium text-slate-600 mb-1.5">
+                {tr('Jenis Laporan *', '报告类型 *')}
+              </span>
+              <div className="grid grid-cols-2 gap-3 max-w-md">
+                <button
+                  type="button"
+                  onClick={() => setReportType('Pelanggaran')}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-h-[44px] ${
+                    reportType === 'Pelanggaran'
+                      ? 'bg-red-700 border-red-700 text-white'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <AlertTriangle className="w-4 h-4" />
+                  <span>{tr('Temuan Pelanggaran', '违规问题')}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportType('Prestasi')}
+                  className={`flex items-center justify-center gap-2 py-2.5 px-4 rounded-lg border text-xs sm:text-sm font-semibold transition-colors cursor-pointer min-h-[44px] ${
+                    reportType === 'Prestasi'
+                      ? 'bg-emerald-700 border-emerald-700 text-white'
+                      : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
+                  }`}
+                >
+                  <Award className="w-4 h-4" />
+                  <span>{tr('Catatan Prestasi', '表彰记录')}</span>
+                </button>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Nomor Laporan Otomatis *
+                {tr('Nomor Laporan Otomatis *', '自动生成报告编号 *')}
               </span>
               <input
                 type="text"
@@ -451,17 +588,19 @@ export function NcrManagementView({
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Pilih dari Struktur Organisasi QM-GP
+                {tr('Pilih dari Struktur Organisasi QM-GP', '从 QM-GP 组织架构中选择')}
               </span>
               <select
                 value={selectedMemberId}
                 onChange={(e) => handleSelectOrgMember(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
-                <option value="">-- Pilih Karyawan (atau isi manual) --</option>
+                <option value="">
+                  {tr('-- Pilih Karyawan (atau isi manual) --', '-- 选择员工（或手动填写）--')}
+                </option>
                 {orgMembers.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.fullName} · {m.idCardNumber} ({m.groupUnit} / {m.position})
+                    {m.fullName} · {m.idCardNumber} ({groupUnitLabel(m.groupUnit)} / {orgPositionLabel(m.position)})
                   </option>
                 ))}
               </select>
@@ -469,13 +608,13 @@ export function NcrManagementView({
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Nama Karyawan / Personel *
+                {tr('Nama Karyawan / Personel *', '员工姓名 *')}
               </span>
               <input
                 type="text"
                 value={employeeName}
                 onChange={(e) => setEmployeeName(e.target.value)}
-                placeholder="Nama lengkap karyawan"
+                placeholder={tr('Nama lengkap karyawan', '请输入员工全名')}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
                 required
               />
@@ -483,20 +622,20 @@ export function NcrManagementView({
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Nomor ID Card Karyawan
+                {tr('Nomor ID Card Karyawan', '员工工牌号')}
               </span>
               <input
                 type="text"
                 value={employeeIdCard}
                 onChange={(e) => setEmployeeIdCard(e.target.value)}
-                placeholder="Contoh: TTRI-QM-014"
+                placeholder={tr('Contoh: TTRI-QM-014', '示例：TTRI-QM-014')}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono min-h-[42px]"
               />
             </label>
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Unit / Grup Kerja
+                {tr('Unit / Grup Kerja', '所属班组/单位')}
               </span>
               <select
                 value={groupUnit}
@@ -505,7 +644,7 @@ export function NcrManagementView({
               >
                 {ORG_GROUP_UNITS.map((u) => (
                   <option key={u} value={u}>
-                    {u === 'PIMPINAN' ? 'Pimpinan & Admin Statistik' : u}
+                    {u === 'PIMPINAN' ? tr('Pimpinan & Admin Statistik', '管理层与统计行政') : groupUnitLabel(u)}
                   </option>
                 ))}
               </select>
@@ -513,13 +652,16 @@ export function NcrManagementView({
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Lokasi Kejadian *
+                {tr('Lokasi Kejadian *', '发生地点 *')}
               </span>
               <input
                 type="text"
                 value={incidentLocation}
                 onChange={(e) => setIncidentLocation(e.target.value)}
-                placeholder="Isi lokasi kejadian (mis. Area Slab G6 / K3 / 3F)"
+                placeholder={tr(
+                  'Isi lokasi kejadian (mis. Area Slab G6 / K3 / 3F)',
+                  '填写发生地点（如 G6 钢坯区 / K3 / 3F）'
+                )}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
                 required
               />
@@ -527,7 +669,9 @@ export function NcrManagementView({
 
             <label className="block sm:col-span-2">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Judul {reportType === 'Prestasi' ? 'Prestasi Kerja' : 'Temuan Pelanggaran'} *
+                {reportType === 'Prestasi'
+                  ? tr('Judul Prestasi Kerja *', '表彰事迹标题 *')
+                  : tr('Judul Temuan Pelanggaran *', '违规问题标题 *')}
               </span>
               <input
                 type="text"
@@ -535,8 +679,14 @@ export function NcrManagementView({
                 onChange={(e) => setReportTitle(e.target.value)}
                 placeholder={
                   reportType === 'Prestasi'
-                    ? 'Contoh: Deteksi dini cacat kritis & zero-defect shift pagi'
-                    : 'Contoh: Tidak menggunakan APD lengkap / melewati prosedur cek area G6'
+                    ? tr(
+                        'Contoh: Deteksi dini cacat kritis & zero-defect shift pagi',
+                        '示例：早班提前发现严重缺陷，实现零不良发货'
+                      )
+                    : tr(
+                        'Contoh: Tidak menggunakan APD lengkap / melewati prosedur cek area G6',
+                        '示例：未完整佩戴劳保用品 / 跳过 G6 区域检验流程'
+                      )
                 }
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
                 required
@@ -545,22 +695,24 @@ export function NcrManagementView({
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                {reportType === 'Prestasi' ? 'Tingkat Apresiasi' : 'Tingkat Pelanggaran'}
+                {reportType === 'Prestasi'
+                  ? tr('Tingkat Apresiasi', '表彰等级')
+                  : tr('Tingkat Pelanggaran', '违规等级')}
               </span>
               <select
                 value={severity}
                 onChange={(e) => setSeverity(e.target.value as NcrSeverity)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
-                <option value="Minor">{getSeverityLabel(reportType, 'Minor')}</option>
-                <option value="Major">{getSeverityLabel(reportType, 'Major')}</option>
-                <option value="Critical">{getSeverityLabel(reportType, 'Critical')}</option>
+                <option value="Minor">{severityLabel(reportType, 'Minor')}</option>
+                <option value="Major">{severityLabel(reportType, 'Major')}</option>
+                <option value="Critical">{severityLabel(reportType, 'Critical')}</option>
               </select>
             </label>
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Tanggal Kejadian / Pencatatan *
+                {tr('Tanggal Kejadian / Pencatatan *', '发生/记录日期 *')}
               </span>
               <input
                 type="date"
@@ -573,14 +725,14 @@ export function NcrManagementView({
 
             <label className="block sm:col-span-2">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Foto Bukti Lapangan
+                {tr('Foto Bukti Lapangan', '现场照片佐证')}
               </span>
               <label className="flex items-center gap-2 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 cursor-pointer min-h-[42px]">
                 <Camera className="w-4 h-4 text-slate-500" />
                 <span>
                   {evidenceFiles.length > 0
-                    ? `${evidenceFiles.length} file dipilih`
-                    : 'Unggah foto bukti'}
+                    ? tr(`${evidenceFiles.length} file dipilih`, `已选择 ${evidenceFiles.length} 张照片`)
+                    : tr('Unggah foto bukti', '上传佐证照片')}
                 </span>
                 <input
                   type="file"
@@ -595,14 +747,19 @@ export function NcrManagementView({
 
           <label className="block">
             <span className="block text-xs font-medium text-slate-600 mb-1">
-              Uraian / Kronologi {reportType === 'Prestasi' ? 'Prestasi' : 'Pelanggaran di Lapangan'} *
+              {reportType === 'Prestasi'
+                ? tr('Uraian / Kronologi Prestasi *', '表彰事迹经过描述 *')
+                : tr('Uraian / Kronologi Pelanggaran di Lapangan *', '现场违规经过描述 *')}
             </span>
             <textarea
               rows={3}
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               minLength={3}
-              placeholder="Jelaskan kejadian secara objektif beserta lokasi dan dampaknya..."
+              placeholder={tr(
+                'Jelaskan kejadian secara objektif beserta lokasi dan dampaknya...',
+                '请客观描述事件经过、具体地点及相关影响...'
+              )}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               required
             />
@@ -610,13 +767,16 @@ export function NcrManagementView({
 
           <label className="block">
             <span className="block text-xs font-medium text-slate-600 mb-1">
-              Catatan Awal / Faktor Pendukung di Lapangan
+              {tr('Catatan Awal / Faktor Pendukung di Lapangan', '初步说明 / 现场相关因素')}
             </span>
             <textarea
               rows={2}
               value={rootCause}
               onChange={(e) => setRootCause(e.target.value)}
-              placeholder="Catatan pengawas lapangan atau kondisi awal saat kejadian..."
+              placeholder={tr(
+                'Catatan pengawas lapangan atau kondisi awal saat kejadian...',
+                '现场主管说明或事发时的初始情况...'
+              )}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
             />
           </label>
@@ -630,14 +790,14 @@ export function NcrManagementView({
               }}
               className="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 cursor-pointer"
             >
-              Batal
+              {tr('Batal', '取消')}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="px-5 py-2 rounded-lg bg-[#2563A6] text-white text-sm font-semibold hover:bg-[#1e5088] disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? 'Menyimpan...' : 'Simpan Laporan'}
+              {submitting ? tr('Menyimpan...', '保存中...') : tr('Simpan Laporan', '保存报告')}
             </button>
           </div>
         </form>
@@ -651,30 +811,35 @@ export function NcrManagementView({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari no. laporan, nama karyawan, lokasi kejadian, ID Card, atau grup..."
+            placeholder={tr(
+              'Cari no. laporan, nama karyawan, lokasi kejadian, ID Card, atau grup...',
+              '搜索报告编号、员工姓名、发生地点、工牌号或班组...'
+            )}
             className="w-full pl-9 pr-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
           />
         </div>
-        <select
-          value={typeFilter}
-          onChange={(e) => setTypeFilter(e.target.value as 'ALL' | NcrReportType)}
-          className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
-        >
-          <option value="ALL">Semua Jenis (Prestasi &amp; Pelanggaran)</option>
-          <option value="Pelanggaran">Pelanggaran Saja</option>
-          <option value="Prestasi">Prestasi Saja</option>
-        </select>
+        {!lockedType && (
+          <select
+            value={typeFilter}
+            onChange={(e) => setTypeFilter(e.target.value as 'ALL' | NcrReportType)}
+            className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
+          >
+            <option value="ALL">{tr('Semua Jenis (Prestasi & Pelanggaran)', '全部类型（表彰与违规）')}</option>
+            <option value="Pelanggaran">{tr('Pelanggaran Saja', '仅违规记录')}</option>
+            <option value="Prestasi">{tr('Prestasi Saja', '仅表彰记录')}</option>
+          </select>
+        )}
         <select
           value={statusFilter}
           onChange={(e) => setStatusFilter(e.target.value)}
           className="px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
         >
-          <option value="ALL">Semua Status</option>
-          <option value="Open">Dilaporkan</option>
-          <option value="In Review">Dalam Tinjauan</option>
-          <option value="CAPA Required">Perlu Tindak Lanjut</option>
-          <option value="Verified">Terverifikasi</option>
-          <option value="Closed">Selesai</option>
+          <option value="ALL">{tr('Semua Status', '全部状态')}</option>
+          <option value="Open">{ncrStatusLabel('Open')}</option>
+          <option value="In Review">{ncrStatusLabel('In Review')}</option>
+          {mode !== 'prestasi' && <option value="CAPA Required">{ncrStatusLabel('CAPA Required')}</option>}
+          <option value="Verified">{ncrStatusLabel('Verified')}</option>
+          <option value="Closed">{ncrStatusLabel('Closed')}</option>
         </select>
       </div>
 
@@ -684,21 +849,31 @@ export function NcrManagementView({
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-4">No. Laporan</th>
-                <th className="py-3 px-4">Jenis</th>
-                <th className="py-3 px-4">Karyawan &amp; Grup</th>
-                <th className="py-3 px-4">Judul, Lokasi &amp; Uraian</th>
-                <th className="py-3 px-4">Klasifikasi</th>
-                <th className="py-3 px-4">Tanggal</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+                <th className="py-3 px-4">{tr('No. Laporan', '报告编号')}</th>
+                {!lockedType && <th className="py-3 px-4">{tr('Jenis', '类型')}</th>}
+                <th className="py-3 px-4">{tr('Karyawan & Grup', '员工与班组')}</th>
+                <th className="py-3 px-4">{tr('Judul, Lokasi & Uraian', '标题、地点与说明')}</th>
+                <th className="py-3 px-4">
+                  {mode === 'prestasi'
+                    ? tr('Tingkat Apresiasi', '表彰等级')
+                    : mode === 'pelanggaran'
+                    ? tr('Tingkat Pelanggaran', '违规等级')
+                    : tr('Klasifikasi', '分级类别')}
+                </th>
+                <th className="py-3 px-4">{tr('Tanggal', '日期')}</th>
+                <th className="py-3 px-4">{tr('Status', '状态')}</th>
+                <th className="py-3 px-4 text-right">{tr('Aksi', '操作')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {filtered.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-500">
-                    Belum ada laporan prestasi atau pelanggaran karyawan tercatat.
+                  <td colSpan={lockedType ? 7 : 8} className="py-12 text-center text-slate-500">
+                    {mode === 'prestasi'
+                      ? tr('Belum ada catatan prestasi karyawan tercatat.', '暂无员工表彰记录。')
+                      : mode === 'pelanggaran'
+                      ? tr('Belum ada laporan pelanggaran karyawan tercatat.', '暂无员工违规报告记录。')
+                      : tr('Belum ada laporan prestasi atau pelanggaran karyawan tercatat.', '暂无员工表彰或违规报告记录。')}
                   </td>
                 </tr>
               ) : (
@@ -710,16 +885,18 @@ export function NcrManagementView({
                       <td className="py-3 px-4 font-mono text-xs font-semibold text-[#102A43] whitespace-nowrap">
                         {n.ncrNumber}
                       </td>
-                      <td className="py-3 px-4 text-xs font-bold whitespace-nowrap">
-                        <span className={isPrestasi ? 'text-emerald-700' : 'text-red-700'}>
-                          {isPrestasi ? 'Prestasi' : 'Pelanggaran'}
-                        </span>
-                      </td>
+                      {!lockedType && (
+                        <td className="py-3 px-4 text-xs font-bold whitespace-nowrap">
+                          <span className={isPrestasi ? 'text-emerald-700' : 'text-red-700'}>
+                            {isPrestasi ? tr('Prestasi', '表彰') : tr('Pelanggaran', '违规')}
+                          </span>
+                        </td>
+                      )}
                       <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
                         <div className="font-semibold text-[#102A43]">{n.responsiblePerson}</div>
                         <div className="font-mono text-slate-500">
                           {idCard}
-                          {n.groupUnit ? ` · ${n.groupUnit}` : ''}
+                          {n.groupUnit ? ` · ${groupUnitLabel(n.groupUnit)}` : ''}
                         </div>
                       </td>
                       <td className="py-3 px-4">
@@ -727,7 +904,9 @@ export function NcrManagementView({
                         {n.inspectionNumber && (
                           <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563A6] mt-0.5">
                             <MapPin className="w-3 h-3" />
-                            <span>Lokasi: {n.inspectionNumber}</span>
+                            <span>
+                              {tr('Lokasi', '地点')}: {locationLabel(n.inspectionNumber)}
+                            </span>
                           </div>
                         )}
                         <div className="text-xs text-slate-500 truncate max-w-md">{n.description}</div>
@@ -744,14 +923,14 @@ export function NcrManagementView({
                               : 'text-[#2563A6]'
                           }
                         >
-                          {getSeverityLabel(n.reportType, n.severity)}
+                          {severityLabel(n.reportType, n.severity)}
                         </span>
                       </td>
                       <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
                         {n.targetDate}
                       </td>
                       <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
-                        {STATUS_LABELS[n.status] || n.status}
+                        {ncrStatusLabel(n.status)}
                       </td>
                       <td className="py-3 px-4 text-right whitespace-nowrap">
                         <div className="inline-flex items-center gap-1.5">
@@ -762,7 +941,7 @@ export function NcrManagementView({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-[#2563A6] hover:bg-sky-50 cursor-pointer"
                             >
                               <GitPullRequest className="w-3.5 h-3.5" />
-                              <span>Tindak Lanjut</span>
+                              <span>{tr('Tindak Lanjut', '跟进整改')}</span>
                             </button>
                           )}
                           {permissions.canCloseNcr && n.status !== 'Closed' && (
@@ -776,7 +955,7 @@ export function NcrManagementView({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#102A43] text-white text-xs font-medium hover:bg-[#1b3c5c] cursor-pointer"
                             >
                               <CheckCircle2 className="w-3.5 h-3.5" />
-                              <span>Verifikasi</span>
+                              <span>{tr('Verifikasi', '核验')}</span>
                             </button>
                           )}
                           {permissions.canDeleteRecords && n.id && (
@@ -786,7 +965,7 @@ export function NcrManagementView({
                               className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
                             >
                               <Trash2 className="w-3.5 h-3.5" />
-                              <span>Hapus</span>
+                              <span>{tr('Hapus', '删除')}</span>
                             </button>
                           )}
                         </div>
@@ -806,7 +985,7 @@ export function NcrManagementView({
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-[#102A43]">
-                Verifikasi Laporan {verifyModalNcr.ncrNumber}
+                {tr('Verifikasi Laporan', '核验报告')} {verifyModalNcr.ncrNumber}
               </h3>
               <button
                 type="button"
@@ -817,20 +996,24 @@ export function NcrManagementView({
               </button>
             </div>
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Status Baru</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Status Baru', '新状态')}
+              </span>
               <select
                 value={verifyStatus}
                 onChange={(e) => setVerifyStatus(e.target.value as NcrStatus)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
-                <option value="In Review">Dalam Tinjauan</option>
-                <option value="CAPA Required">Perlu Tindak Lanjut</option>
-                <option value="Verified">Terverifikasi</option>
-                <option value="Closed">Selesai</option>
+                <option value="In Review">{ncrStatusLabel('In Review')}</option>
+                <option value="CAPA Required">{ncrStatusLabel('CAPA Required')}</option>
+                <option value="Verified">{ncrStatusLabel('Verified')}</option>
+                <option value="Closed">{ncrStatusLabel('Closed')}</option>
               </select>
             </label>
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">Catatan Verifikasi Pimpinan</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Catatan Verifikasi Pimpinan', '主管核验意见')}
+              </span>
               <textarea
                 rows={3}
                 value={verifyNotes}
@@ -844,7 +1027,7 @@ export function NcrManagementView({
                 onClick={() => setVerifyModalNcr(null)}
                 className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
               >
-                Batal
+                {tr('Batal', '取消')}
               </button>
               <button
                 type="button"
@@ -852,7 +1035,7 @@ export function NcrManagementView({
                 disabled={submitting}
                 className="px-4 py-2 rounded-lg bg-[#102A43] text-white text-xs font-semibold cursor-pointer"
               >
-                {submitting ? 'Menyimpan...' : 'Simpan Status'}
+                {submitting ? tr('Menyimpan...', '保存中...') : tr('Simpan Status', '保存状态')}
               </button>
             </div>
           </div>
@@ -861,7 +1044,13 @@ export function NcrManagementView({
 
       <ConfirmDeleteModal
         open={Boolean(deleteTargetNcr)}
-        title="Hapus Laporan Prestasi / Pelanggaran"
+        title={
+          mode === 'prestasi'
+            ? tr('Hapus Catatan Prestasi', '删除表彰记录')
+            : mode === 'pelanggaran'
+            ? tr('Hapus Laporan Pelanggaran', '删除违规报告')
+            : tr('Hapus Laporan Prestasi / Pelanggaran', '删除表彰/违规报告')
+        }
         itemLabel={
           deleteTargetNcr
             ? `${deleteTargetNcr.ncrNumber} · ${deleteTargetNcr.responsiblePerson} (${deleteTargetNcr.productName})`
@@ -896,6 +1085,7 @@ export function CapaManagementView({
   onRefresh,
 }: CapaManagementViewProps) {
   const { profile, permissions, getIdToken } = useAuth();
+  const { tr, capaStatusLabel, violationTitle, violationDesc, groupUnitLabel } = useLanguage();
   const [showForm, setShowForm] = useState(Boolean(prefillNcr));
   const [submitting, setSubmitting] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
@@ -921,7 +1111,9 @@ export function CapaManagementView({
       setDeleteTargetCapa(null);
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghapus catatan evaluasi tindak lanjut.');
+      setErrorMsg(
+        err?.message || tr('Gagal menghapus catatan evaluasi tindak lanjut.', '删除整改跟进评估记录失败。')
+      );
     } finally {
       setDeletingCapa(false);
     }
@@ -935,7 +1127,7 @@ export function CapaManagementView({
       : 'GRUP A'
   );
   const [violationCategory, setViolationCategory] = useState<string>(
-    prefillNcr?.violationCategory || VIOLATION_CATEGORIES[0].title
+    prefillNcr?.violationCategory || ''
   );
   const [ncrId, setNcrId] = useState(prefillNcr?.id || '');
   const [ncrNumber, setNcrNumber] = useState(prefillNcr?.ncrNumber || '');
@@ -970,25 +1162,8 @@ export function CapaManagementView({
     }
   }, [prefillNcr]);
 
-  const violationReports = useMemo(() => {
-    const violations = ncrs.filter((n) => n.reportType !== 'Prestasi');
-    return violations.length > 0 ? violations : ncrs;
-  }, [ncrs]);
-
-  const handleSelectNcr = (id: string) => {
-    setNcrId(id);
-    const found = ncrs.find((n) => n.id === id);
-    if (found) {
-      setNcrNumber(found.ncrNumber);
-      if (found.groupUnit && GRUP_OPTIONS.includes(found.groupUnit)) {
-        setSelectedGroup(found.groupUnit);
-      }
-      if (found.violationCategory) {
-        setViolationCategory(found.violationCategory);
-      }
-    } else {
-      setNcrNumber('');
-    }
+  const handleSelectViolationPoint = (value: string) => {
+    setViolationCategory(value);
   };
 
   const handleAiAnalyze = async () => {
@@ -1015,10 +1190,10 @@ export function CapaManagementView({
         }),
       });
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || 'Gagal menjalankan analisis');
+      if (!res.ok) throw new Error(json.error || tr('Gagal menjalankan analisis', '分析执行失败'));
       setAiSuggestion(json.analysis);
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menghubungi asisten AI.');
+      setErrorMsg(err?.message || tr('Gagal menghubungi asisten AI.', '连接智能助手失败。'));
     } finally {
       setAiLoading(false);
     }
@@ -1028,7 +1203,12 @@ export function CapaManagementView({
     e.preventDefault();
     if (!profile) return;
     if (!violationCategory) {
-      setErrorMsg('Pilih kategori temuan pelanggaran terkait terlebih dahulu.');
+      setErrorMsg(
+        tr(
+          'Pilih kategori temuan pelanggaran terkait terlebih dahulu.',
+          '请先选择相关的违规问题类别。'
+        )
+      );
       return;
     }
     setSubmitting(true);
@@ -1059,13 +1239,14 @@ export function CapaManagementView({
       setCorrectiveAction('');
       setPreventiveAction('');
       setPicName('');
+      setViolationCategory('');
       setNcrId('');
       setNcrNumber('');
       setShowForm(false);
       onClearPrefill();
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal menyimpan evaluasi tindak lanjut.');
+      setErrorMsg(err?.message || tr('Gagal menyimpan evaluasi tindak lanjut.', '保存整改跟进评估失败。'));
     } finally {
       setSubmitting(false);
     }
@@ -1088,7 +1269,10 @@ export function CapaManagementView({
       setSelectedCapa(null);
       await onRefresh();
     } catch (err: any) {
-      setErrorMsg(err?.message || 'Gagal memperbarui status evaluasi tindak lanjut.');
+      setErrorMsg(
+        err?.message ||
+          tr('Gagal memperbarui status evaluasi tindak lanjut.', '更新整改评估状态失败。')
+      );
     } finally {
       setSubmitting(false);
     }
@@ -1099,10 +1283,16 @@ export function CapaManagementView({
       <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h2 className="font-display font-bold text-lg text-[#102A43]">
-            Evaluasi Tindak Lanjut Dari Temuan Pelanggaran di Lapangan
+            {tr(
+              'Evaluasi Tindak Lanjut Dari Temuan Pelanggaran di Lapangan',
+              '现场违规问题整改与后续评估'
+            )}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Klasifikasi 8 kategori temuan pelanggaran terkait, faktor penyebab lapangan, tindakan pembinaan langsung, pencegahan berulang, dan evaluasi efektivitas
+            {tr(
+              'Klasifikasi 8 kategori temuan pelanggaran terkait, faktor penyebab lapangan, tindakan pembinaan langsung, pencegahan berulang, dan evaluasi efektivitas',
+              '包含 8 类相关违规事项分类、现场原因分析、即时纠正措施、预防再发及有效性评估'
+            )}
           </p>
         </div>
         {permissions.canManageCapa && (
@@ -1119,7 +1309,11 @@ export function CapaManagementView({
             className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] text-white text-sm font-medium hover:bg-[#1a3a5c] min-h-[44px] whitespace-nowrap shrink-0 cursor-pointer"
           >
             {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>{showForm ? 'Tutup Formulir' : 'Buat Evaluasi Tindak Lanjut'}</span>
+            <span>
+              {showForm
+                ? tr('Tutup Formulir', '关闭表单')
+                : tr('Buat Evaluasi Tindak Lanjut', '新建整改评估')}
+            </span>
           </button>
         )}
       </div>
@@ -1134,7 +1328,10 @@ export function CapaManagementView({
         <form onSubmit={handleSubmit} className="bg-white border border-slate-200 rounded-xl p-6 space-y-6">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <h3 className="font-display font-bold text-base text-[#102A43]">
-              Formulir Evaluasi Tindak Lanjut Pelanggaran Lapangan
+              {tr(
+                'Formulir Evaluasi Tindak Lanjut Pelanggaran Lapangan',
+                '现场违规问题整改评估表单'
+              )}
             </h3>
             <button
               type="button"
@@ -1143,20 +1340,31 @@ export function CapaManagementView({
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-[#2563A6] text-xs font-medium text-[#2563A6] hover:bg-sky-50 cursor-pointer"
             >
               <Sparkles className="w-3.5 h-3.5" />
-              <span>{aiLoading ? 'Menyusun Rekomendasi...' : 'Asisten AI Rekomendasi Pembinaan'}</span>
+              <span>
+                {aiLoading
+                  ? tr('Menyusun Rekomendasi...', '正在生成建议...')
+                  : tr('Asisten AI Rekomendasi Pembinaan', 'AI 辅导整改建议')}
+              </span>
             </button>
           </div>
 
           {aiSuggestion && (
             <div className="p-4 rounded-lg bg-slate-50 border border-[#2563A6]/30 text-xs text-slate-700 whitespace-pre-wrap leading-relaxed">
-              <div className="font-bold text-[#102A43] mb-1">Rekomendasi Analisis AI (Harap Tinjau Lapangan):</div>
+              <div className="font-bold text-[#102A43] mb-1">
+                {tr(
+                  'Rekomendasi Analisis AI (Harap Tinjau Lapangan):',
+                  'AI 分析建议（请结合现场实际复核）：'
+                )}
+              </div>
               {aiSuggestion}
             </div>
           )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">GRUB *</span>
+              <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('GRUB *', '班组 *')}
+              </span>
               <select
                 value={selectedGroup}
                 onChange={(e) => setSelectedGroup(e.target.value)}
@@ -1165,7 +1373,7 @@ export function CapaManagementView({
               >
                 {GRUP_OPTIONS.map((g) => (
                   <option key={g} value={g}>
-                    {g}
+                    {g === 'PIMPINAN & STAT' ? tr('PIMPINAN & STAT', '管理层与统计行政') : groupUnitLabel(g)}
                   </option>
                 ))}
               </select>
@@ -1173,31 +1381,39 @@ export function CapaManagementView({
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Referensi Laporan Karyawan (Opsional)
+                {tr('Referensi Laporan Karyawan *', '员工报告参考（违规类别）*')}
               </span>
               <select
-                value={ncrId}
-                onChange={(e) => handleSelectNcr(e.target.value)}
+                value={violationCategory}
+                onChange={(e) => handleSelectViolationPoint(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
+                required
               >
-                <option value="">-- Pilih Laporan Pelanggaran (Opsional) --</option>
-                {violationReports.map((n) => (
-                  <option key={n.id} value={n.id}>
-                    {n.ncrNumber} · {n.responsiblePerson} · {n.productName}
+                <option value="">
+                  {tr('-- Pilih 1 dari 8 Poin Pelanggaran --', '-- 请从 8 项违规类别中选择 --')}
+                </option>
+                {VIOLATION_CATEGORIES.map((item, idx) => (
+                  <option key={item.id} value={item.title}>
+                    {idx + 1}. {violationTitle(item.title)}
                   </option>
                 ))}
               </select>
+              {ncrNumber && ncrId && ncrId !== 'MANUAL' && (
+                <span className="block text-[11px] font-mono text-[#2563A6] mt-1">
+                  {tr('Terkait laporan', '关联报告')}: {ncrNumber}
+                </span>
+              )}
             </label>
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Penanggung Jawab / Pembina (PIC) *
+                {tr('Penanggung Jawab / Pembina (PIC) *', '跟进负责人 (PIC) *')}
               </span>
               <input
                 type="text"
                 value={picName}
                 onChange={(e) => setPicName(e.target.value)}
-                placeholder="Nama Foreman / PJ Grup"
+                placeholder={tr('Nama Foreman / PJ Grup', '填写班组长 / 负责人姓名')}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
                 required
               />
@@ -1205,7 +1421,7 @@ export function CapaManagementView({
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Batas Waktu Evaluasi *
+                {tr('Batas Waktu Evaluasi *', '评估截止日期 *')}
               </span>
               <input
                 type="date"
@@ -1217,57 +1433,49 @@ export function CapaManagementView({
             </label>
           </div>
 
-          {/* TEMUAN PELANGGARAN TERKAIT (8 Kategori Resmi) */}
-          <div className="space-y-3">
+          {/* Catatan Referensi 8 Poin Pelanggaran (Bukan Pilihan) */}
+          <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div>
               <span className="block text-xs font-bold text-[#102A43]">
-                Temuan Pelanggaran Terkait * (Pilih Kategori Pelanggaran)
+                {tr('Catatan Referensi 8 Poin Pelanggaran', '8 项违规类别参考说明')}
               </span>
               <p className="text-[11px] text-slate-500 mt-0.5">
-                Klik salah satu dari 8 jenis pelanggaran standar operasional &amp; ketenagakerjaan berikut:
+                {tr(
+                  'Daftar penjelasan resmi berikut bersifat sebagai catatan panduan. Pemilihan poin dilakukan pada kolom Referensi Laporan Karyawan di atas.',
+                  '以下官方说明仅作参考指引；请在上方“员工报告参考（违规类别）”下拉栏中选择对应条款。'
+                )}
               </p>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {VIOLATION_CATEGORIES.map((item, idx) => {
-                const isSelected = violationCategory === item.title;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => setViolationCategory(item.title)}
-                    className={`p-3.5 rounded-xl border text-left transition-colors cursor-pointer ${
-                      isSelected
-                        ? 'border-[#2563A6] bg-sky-50/90 ring-1 ring-[#2563A6]'
-                        : 'border-slate-200 bg-slate-50/60 hover:bg-slate-100/80'
-                    }`}
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <span className="text-xs font-bold text-[#102A43]">
-                        {idx + 1}. {item.title}
-                      </span>
-                      {isSelected && (
-                        <CheckCircle2 className="w-4 h-4 text-[#2563A6] shrink-0" />
-                      )}
-                    </div>
-                    <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
-                      {item.description}
-                    </p>
-                  </button>
-                );
-              })}
+              {VIOLATION_CATEGORIES.map((item, idx) => (
+                <div
+                  key={item.id}
+                  className="p-3 rounded-lg border border-slate-200 bg-white text-left"
+                >
+                  <div className="text-xs font-bold text-[#102A43]">
+                    {idx + 1}. {violationTitle(item.title)}
+                  </div>
+                  <p className="text-[11px] text-slate-600 mt-1 leading-relaxed">
+                    {violationDesc(item.title, item.description)}
+                  </p>
+                </div>
+              ))}
             </div>
           </div>
 
           {/* Faktor Penyebab di Lapangan (Pengisian Manual Tanpa Opsi) */}
           <label className="block">
             <span className="block text-xs font-medium text-slate-600 mb-1">
-              Faktor Penyebab di Lapangan (Pengisian Manual) *
+              {tr('Faktor Penyebab di Lapangan (Pengisian Manual) *', '现场原因分析（手动填写）*')}
             </span>
             <textarea
               rows={3}
               value={fieldCauseManual}
               onChange={(e) => setFieldCauseManual(e.target.value)}
-              placeholder="Tuliskan faktor penyebab terjadinya pelanggaran di lapangan secara manual..."
+              placeholder={tr(
+                'Tuliskan faktor penyebab terjadinya pelanggaran di lapangan secara manual...',
+                '请手动填写导致现场违规发生的原因...'
+              )}
               className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               required
             />
@@ -1276,28 +1484,34 @@ export function CapaManagementView({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Tindakan Pembinaan &amp; Koreksi Langsung *
+                {tr('Tindakan Pembinaan & Koreksi Langsung *', '即时辅导与纠正措施 *')}
               </span>
               <textarea
                 rows={3}
                 value={correctiveAction}
                 onChange={(e) => setCorrectiveAction(e.target.value)}
                 minLength={3}
-                placeholder="Contoh: Teguran pembinaan, briefing ulang SOP area kerja, pendampingan PJ grup..."
+                placeholder={tr(
+                  'Contoh: Teguran pembinaan, briefing ulang SOP area kerja, pendampingan PJ grup...',
+                  '示例：口头辅导、重申区域 SOP、班组负责人现场帮带...'
+                )}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 required
               />
             </label>
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Tindakan Pencegahan Agar Tidak Terulang *
+                {tr('Tindakan Pencegahan Agar Tidak Terulang *', '防止再发预防措施 *')}
               </span>
               <textarea
                 rows={3}
                 value={preventiveAction}
                 onChange={(e) => setPreventiveAction(e.target.value)}
                 minLength={3}
-                placeholder="Contoh: Penjadwalan ulang pelatihan skill level, checklist harian sebelum shift..."
+                placeholder={tr(
+                  'Contoh: Penjadwalan ulang pelatihan skill level, checklist harian sebelum shift...',
+                  '示例：安排技能等级复训、落实班前每日点检表...'
+                )}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
                 required
               />
@@ -1313,14 +1527,16 @@ export function CapaManagementView({
               }}
               className="px-4 py-2 rounded-lg border border-slate-300 text-sm text-slate-700 cursor-pointer"
             >
-              Batal
+              {tr('Batal', '取消')}
             </button>
             <button
               type="submit"
               disabled={submitting}
               className="px-5 py-2 rounded-lg bg-[#2563A6] text-white text-sm font-semibold hover:bg-[#1e5088] disabled:opacity-50 cursor-pointer"
             >
-              {submitting ? 'Menyimpan...' : 'Simpan Evaluasi Tindak Lanjut'}
+              {submitting
+                ? tr('Menyimpan...', '保存中...')
+                : tr('Simpan Evaluasi Tindak Lanjut', '保存整改评估')}
             </button>
           </div>
         </form>
@@ -1332,48 +1548,57 @@ export function CapaManagementView({
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                <th className="py-3 px-4">GRUB</th>
-                <th className="py-3 px-4">Temuan Pelanggaran Terkait</th>
-                <th className="py-3 px-4">Faktor Penyebab &amp; Tindak Lanjut</th>
-                <th className="py-3 px-4">Pembina (PIC) &amp; Tenggat</th>
-                <th className="py-3 px-4">Status</th>
-                <th className="py-3 px-4 text-right">Aksi</th>
+                <th className="py-3 px-4">{tr('GRUB', '班组')}</th>
+                <th className="py-3 px-4">{tr('Temuan Pelanggaran Terkait', '相关违规问题')}</th>
+                <th className="py-3 px-4">{tr('Faktor Penyebab & Tindak Lanjut', '原因与整改措施')}</th>
+                <th className="py-3 px-4">{tr('Pembina (PIC) & Tenggat', '负责人与截止日期')}</th>
+                <th className="py-3 px-4">{tr('Status', '状态')}</th>
+                <th className="py-3 px-4 text-right">{tr('Aksi', '操作')}</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {capas.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="py-12 text-center text-slate-500">
-                    Belum ada catatan evaluasi tindak lanjut pelanggaran di lapangan.
+                    {tr(
+                      'Belum ada catatan evaluasi tindak lanjut pelanggaran di lapangan.',
+                      '暂无现场违规整改跟进评估记录。'
+                    )}
                   </td>
                 </tr>
               ) : (
                 capas.map((c) => (
                   <tr key={c.id} className="hover:bg-slate-50">
                     <td className="py-3 px-4 font-mono text-xs font-bold text-[#102A43] whitespace-nowrap">
-                      {c.capaNumber}
+                      {c.capaNumber === 'PIMPINAN & STAT'
+                        ? tr('PIMPINAN & STAT', '管理层与统计行政')
+                        : groupUnitLabel(c.capaNumber)}
                     </td>
                     <td className="py-3 px-4 text-xs">
                       <div className="font-semibold text-red-700">
-                        {c.violationCategory || c.ncrNumber}
+                        {violationTitle(c.violationCategory || c.ncrNumber)}
                       </div>
                       {c.violationCategory && c.ncrNumber && c.ncrNumber !== c.violationCategory && (
                         <div className="font-mono text-[11px] text-[#2563A6] mt-0.5">
-                          Ref: {c.ncrNumber}
+                          {tr('Ref', '参考')}: {c.ncrNumber}
                         </div>
                       )}
                     </td>
                     <td className="py-3 px-4 text-xs text-slate-700 max-w-md">
                       {c.rootCauseAnalysis && (
                         <div className="text-slate-600 truncate">
-                          Penyebab: {c.rootCauseAnalysis}
+                          {tr('Penyebab', '原因')}: {c.rootCauseAnalysis}
                         </div>
                       )}
-                      <div className="font-medium truncate">Pembinaan: {c.correctiveAction}</div>
-                      <div className="text-slate-500 truncate">Pencegahan: {c.preventiveAction}</div>
+                      <div className="font-medium truncate">
+                        {tr('Pembinaan', '纠正措施')}: {c.correctiveAction}
+                      </div>
+                      <div className="text-slate-500 truncate">
+                        {tr('Pencegahan', '预防措施')}: {c.preventiveAction}
+                      </div>
                       {c.effectivenessResult && (
                         <div className="text-emerald-700 truncate mt-0.5">
-                          Hasil Evaluasi: {c.effectivenessResult}
+                          {tr('Hasil Evaluasi', '评估结果')}: {c.effectivenessResult}
                         </div>
                       )}
                     </td>
@@ -1382,7 +1607,7 @@ export function CapaManagementView({
                       <div className="font-mono text-slate-500">{c.deadline}</div>
                     </td>
                     <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
-                      {CAPA_STATUS_LABELS[c.status] || c.status}
+                      {capaStatusLabel(c.status)}
                     </td>
                     <td className="py-3 px-4 text-right whitespace-nowrap">
                       <div className="inline-flex items-center gap-1.5">
@@ -1399,7 +1624,7 @@ export function CapaManagementView({
                               }}
                               className="px-2.5 py-1.5 rounded-md bg-[#102A43] text-white text-xs font-medium hover:bg-[#1b3c5c] cursor-pointer"
                             >
-                              Evaluasi / Verifikasi
+                              {tr('Evaluasi / Verifikasi', '评估 / 核验')}
                             </button>
                           )}
                         {permissions.canDeleteRecords && c.id && (
@@ -1409,7 +1634,7 @@ export function CapaManagementView({
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
-                            <span>Hapus</span>
+                            <span>{tr('Hapus', '删除')}</span>
                           </button>
                         )}
                       </div>
@@ -1427,7 +1652,11 @@ export function CapaManagementView({
           <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-[#102A43]">
-                Evaluasi Hasil Tindak Lanjut ({selectedCapa.capaNumber})
+                {tr('Evaluasi Hasil Tindak Lanjut', '评估整改跟进结果')} (
+                {selectedCapa.capaNumber === 'PIMPINAN & STAT'
+                  ? tr('PIMPINAN & STAT', '管理层与统计行政')
+                  : groupUnitLabel(selectedCapa.capaNumber)}
+                )
               </h3>
               <button
                 type="button"
@@ -1439,29 +1668,35 @@ export function CapaManagementView({
             </div>
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Status Tindak Lanjut
+                {tr('Status Tindak Lanjut', '跟进状态')}
               </span>
               <select
                 value={verifyStatus}
                 onChange={(e) => setVerifyStatus(e.target.value as CapaStatus)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
               >
-                <option value="In Progress">Proses Tindak Lanjut</option>
-                <option value="Verification">Menunggu Evaluasi Pimpinan</option>
+                <option value="In Progress">{capaStatusLabel('In Progress')}</option>
+                <option value="Verification">{capaStatusLabel('Verification')}</option>
                 {permissions.canApproveCapa && (
-                  <option value="Closed">Selesai / Efektif (Ditutup)</option>
+                  <option value="Closed">{capaStatusLabel('Closed')}</option>
                 )}
               </select>
             </label>
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                Hasil Evaluasi Efektivitas Pembinaan di Lapangan
+                {tr(
+                  'Hasil Evaluasi Efektivitas Pembinaan di Lapangan',
+                  '现场辅导与整改有效性评估结果'
+                )}
               </span>
               <textarea
                 rows={3}
                 value={verifyEffectiveness}
                 onChange={(e) => setVerifyEffectiveness(e.target.value)}
-                placeholder="Catat perubahan perilaku kerja karyawan dan kepatuhan SOP setelah tindak lanjut..."
+                placeholder={tr(
+                  'Catat perubahan perilaku kerja karyawan dan kepatuhan SOP setelah tindak lanjut...',
+                  '记录跟进后员工行为改善情况及 SOP 执行合规性...'
+                )}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </label>
@@ -1471,7 +1706,7 @@ export function CapaManagementView({
                 onClick={() => setSelectedCapa(null)}
                 className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
               >
-                Batal
+                {tr('Batal', '取消')}
               </button>
               <button
                 type="button"
@@ -1479,7 +1714,7 @@ export function CapaManagementView({
                 disabled={submitting}
                 className="px-4 py-2 rounded-lg bg-[#102A43] text-white text-xs font-semibold cursor-pointer"
               >
-                {submitting ? 'Menyimpan...' : 'Simpan Evaluasi'}
+                {submitting ? tr('Menyimpan...', '保存中...') : tr('Simpan Evaluasi', '保存评估')}
               </button>
             </div>
           </div>
@@ -1488,10 +1723,14 @@ export function CapaManagementView({
 
       <ConfirmDeleteModal
         open={Boolean(deleteTargetCapa)}
-        title="Hapus Catatan Evaluasi Tindak Lanjut"
+        title={tr('Hapus Catatan Evaluasi Tindak Lanjut', '删除整改跟进评估记录')}
         itemLabel={
           deleteTargetCapa
-            ? `${deleteTargetCapa.capaNumber} · ${deleteTargetCapa.violationCategory || deleteTargetCapa.ncrNumber}`
+            ? `${
+                deleteTargetCapa.capaNumber === 'PIMPINAN & STAT'
+                  ? tr('PIMPINAN & STAT', '管理层与统计行政')
+                  : groupUnitLabel(deleteTargetCapa.capaNumber)
+              } · ${violationTitle(deleteTargetCapa.violationCategory || deleteTargetCapa.ncrNumber)}`
             : ''
         }
         deleting={deletingCapa}

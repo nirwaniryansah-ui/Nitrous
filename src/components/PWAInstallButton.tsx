@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { Download, Smartphone, X } from 'lucide-react';
 import { usePWAInstall } from '../hooks/usePWAInstall';
+import { useLanguage } from '../contexts/LanguageContext';
 
 interface PWAInstallButtonProps {
   variant?: 'header' | 'card';
@@ -8,6 +9,7 @@ interface PWAInstallButtonProps {
 
 export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
+  const { tr } = useLanguage();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
 
   if (isInstalled) {
@@ -26,7 +28,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
         }
       >
         <Download className="w-3.5 h-3.5 text-[#2563A6]" />
-        <span>Pasang Aplikasi</span>
+        <span>{tr('Pasang Aplikasi', '安装应用')}</span>
       </button>
     );
   }
@@ -44,7 +46,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
           }
         >
           <Smartphone className="w-3.5 h-3.5 text-[#2563A6]" />
-          <span>Pasang di iOS</span>
+          <span>{tr('Pasang di iOS', '在 iOS 安装')}</span>
         </button>
 
         {showIOSGuide && (
@@ -52,29 +54,41 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
             <div className="w-full max-w-sm rounded-xl bg-white border border-slate-200 p-6 space-y-4">
               <div className="flex items-start justify-between gap-3">
                 <h3 className="font-display font-bold text-base text-[#102A43]">
-                  Pasang Aplikasi di iPhone / iPad
+                  {tr('Pasang Aplikasi di iPhone / iPad', '在 iPhone / iPad 上安装应用')}
                 </h3>
                 <button
                   type="button"
                   onClick={() => setShowIOSGuide(false)}
                   className="p-1 rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
-                  aria-label="Tutup panduan"
+                  aria-label={tr('Tutup panduan', '关闭指南')}
                 >
                   <X className="w-4 h-4" />
                 </button>
               </div>
               <ol className="text-sm text-slate-600 space-y-2 list-decimal list-inside">
                 <li>
-                  Buka aplikasi ini melalui browser <strong>Safari</strong>.
+                  {tr(
+                    'Buka aplikasi ini melalui browser Safari.',
+                    '请在 Safari 浏览器中打开本应用。'
+                  )}
                 </li>
                 <li>
-                  Ketuk tombol <strong>Bagikan (Share)</strong> pada bilah menu Safari.
+                  {tr(
+                    'Ketuk tombol Bagikan (Share) pada bilah menu Safari.',
+                    '点击 Safari 菜单栏中的“分享 (Share)”按钮。'
+                  )}
                 </li>
                 <li>
-                  Gulir ke bawah lalu pilih <strong>Tambahkan ke Layar Utama (Add to Home Screen)</strong>.
+                  {tr(
+                    'Gulir ke bawah lalu pilih Tambahkan ke Layar Utama (Add to Home Screen).',
+                    '向下滚动并选择“添加到主屏幕 (Add to Home Screen)”。'
+                  )}
                 </li>
                 <li>
-                  Ketuk <strong>Tambah</strong> untuk menampilkan ikon <strong>QM-GP TTRI</strong> di layar utama.
+                  {tr(
+                    'Ketuk Tambah untuk menampilkan ikon QM-GP TTRI di layar utama.',
+                    '点击“添加”，即可在主屏幕显示 QM-GP TTRI 图标。'
+                  )}
                 </li>
               </ol>
               <button
@@ -82,7 +96,7 @@ export function PWAInstallButton({ variant = 'header' }: PWAInstallButtonProps) 
                 onClick={() => setShowIOSGuide(false)}
                 className="w-full rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] py-2.5 text-xs font-semibold text-white cursor-pointer"
               >
-                Mengerti
+                {tr('Mengerti', '我知道了')}
               </button>
             </div>
           </div>

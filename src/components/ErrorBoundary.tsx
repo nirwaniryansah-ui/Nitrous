@@ -25,11 +25,23 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
 
   render() {
     if (this.state.hasError) {
-      let friendlyMsg = this.state.message;
+      let isZh = false;
+      try {
+        isZh = localStorage.getItem('qmgp_app_lang_v1') === 'zh';
+      } catch {
+        // ignore storage access issues
+      }
+      const tr = (idText: string, zhText: string) => (isZh ? zhText : idText);
+
+      let friendlyMsg =
+        this.state.message ||
+        tr('Terjadi kesalahan tidak terduga pada aplikasi.', '应用发生意外错误。');
       try {
         const parsed = JSON.parse(this.state.message);
         if (parsed?.error) {
-          friendlyMsg = `Akses basis data ditolak atau gagal (${parsed.operationType || 'operasi'} pada ${parsed.path || 'dokumen'}): ${parsed.error}`;
+          friendlyMsg = isZh
+            ? `数据库访问被拒绝或失败（${parsed.operationType || '操作'} / ${parsed.path || '文档'}）：${parsed.error}`
+            : `Akses basis data ditolak atau gagal (${parsed.operationType || 'operasi'} pada ${parsed.path || 'dokumen'}): ${parsed.error}`;
         }
       } catch {
         // plain string message
@@ -40,7 +52,9 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
           <div className="max-w-lg w-full bg-white border border-slate-200 rounded-xl p-8 shadow-sm">
             <div className="flex items-center gap-3 text-red-700 mb-4">
               <AlertTriangle className="w-6 h-6 shrink-0" />
-              <h2 className="text-lg font-bold">Gangguan Aplikasi Terdeteksi</h2>
+              <h2 className="text-lg font-bold">
+                {tr('Gangguan Aplikasi Terdeteksi', '检测到应用异常')}
+              </h2>
             </div>
             <p className="text-sm text-slate-600 leading-relaxed mb-6 break-words">
               {friendlyMsg}
@@ -48,10 +62,10 @@ export class ErrorBoundary extends React.Component<{ children: React.ReactNode }
             <button
               type="button"
               onClick={() => window.location.reload()}
-              className="inline-flex items-center gap-2 px-4 py-2 bg-[#102A43] text-white text-sm font-medium rounded-lg hover:bg-[#1a3a5c] transition-colors"
+              className="inline-flex items-center gap-2 px-4 py-2 bg-[#102A43] text-white text-sm font-medium rounded-lg hover:bg-[#1a3a5c] transition-colors cursor-pointer"
             >
               <RefreshCw className="w-4 h-4" />
-              Muat Ulang Halaman
+              {tr('Muat Ulang Halaman', '重新加载页面')}
             </button>
           </div>
         </div>

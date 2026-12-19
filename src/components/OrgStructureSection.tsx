@@ -13,6 +13,7 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { useLanguage } from '../contexts/LanguageContext';
 import {
   compressProfilePhotoToDataUrl,
   deleteCollectionRecord,
@@ -88,6 +89,7 @@ function getInitials(name: string): string {
 
 export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionProps) {
   const { profile, permissions } = useAuth();
+  const { tr, groupUnitLabel, orgPositionLabel, orgSkillLabel } = useLanguage();
   const canManageOrg = permissions.canManageSettings || permissions.canEvaluateInspection;
   const canDelete = permissions.canDeleteRecords;
 
@@ -291,13 +293,24 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
         <div>
           <div className="flex items-center gap-2 text-xs font-semibold text-[#2563A6]">
             <Users className="w-4 h-4" />
-            <span>STRUKTUR ORGANISASI DIVISI QM-GP · PT. TTRI</span>
+            <span>
+              {tr(
+                'STRUKTUR ORGANISASI DIVISI QM-GP · PT. TTRI',
+                'QM-GP 部门组织架构 · PT. TTRI'
+              )}
+            </span>
           </div>
           <h2 className="font-display text-lg sm:text-xl font-bold text-[#102A43] mt-1">
-            Struktur Personel, Grup Operasional & Matriks Skill (1–5)
+            {tr(
+              'Struktur Personel, Grup Operasional & Matriks Skill (1–5)',
+              '人员架构、作业班组与技能矩阵（1–5 级）'
+            )}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Supervisor, Admin Statistik (maks. 3 orang), Foreman, Wakil Foreman, serta Grup A, Grup B, dan Grup C (maks. 20 karyawan/grup).
+            {tr(
+              'Supervisor, Admin Statistik (maks. 3 orang), Foreman, Wakil Foreman, serta Grup A, Grup B, dan Grup C (maks. 20 karyawan/grup).',
+              '主管、统计文员（最多 3 人）、班组长、副班组长，以及 A 组、B 组与 C 组（每组最多 20 人）。'
+            )}
           </p>
         </div>
 
@@ -308,7 +321,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] text-white text-xs sm:text-sm font-semibold hover:bg-[#1a3a5c] transition-colors min-h-[42px] whitespace-nowrap shrink-0 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Tambah Personel QM-GP</span>
+            <span>{tr('Tambah Personel QM-GP', '添加 QM-GP 人员')}</span>
           </button>
         )}
       </div>
@@ -337,27 +350,27 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
       {/* Quota Summary Strip (Flat single-elevation cells) */}
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50/60">
         <SummaryCell
-          label="Total Personel"
+          label={tr('Total Personel', '总人数')}
           value={`${stats.total}`}
-          sub="Terdaftar di QM-GP"
+          sub={tr('Terdaftar di QM-GP', 'QM-GP 在册人数')}
         />
         <SummaryCell
-          label="Supervisor"
+          label={tr('Supervisor', '主管')}
           value={`${stats.supervisorCount}`}
-          sub="Pimpinan Divisi"
+          sub={tr('Pimpinan Divisi', '部门管理')}
         />
         <SummaryCell
-          label="Admin Statistik"
+          label={tr('Admin Statistik', '统计文员')}
           value={`${stats.adminStatCount} / ${MAX_ADMIN_STATISTIK}`}
-          sub="Kuota 3 orang"
+          sub={tr('Kuota 3 orang', '编制上限 3 人')}
           warn={stats.adminStatCount >= MAX_ADMIN_STATISTIK}
         />
         {ORG_OPERATIONAL_GROUPS.map((grp) => (
           <SummaryCell
             key={grp}
-            label={grp}
+            label={groupUnitLabel(grp)}
             value={`${stats.groupCounts[grp]} / ${MAX_EMPLOYEES_PER_GROUP}`}
-            sub="Maks. 20 karyawan"
+            sub={tr('Maks. 20 karyawan', '上限 20 人')}
             warn={stats.groupCounts[grp] >= MAX_EMPLOYEES_PER_GROUP}
           />
         ))}
@@ -368,11 +381,11 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {(
             [
-              { id: 'ALL', label: 'Semua Struktur' },
-              { id: 'PIMPINAN', label: 'Pimpinan & Statistik' },
-              { id: 'GRUP A', label: `GRUP A (${stats.groupCounts['GRUP A']}/20)` },
-              { id: 'GRUP B', label: `GRUP B (${stats.groupCounts['GRUP B']}/20)` },
-              { id: 'GRUP C', label: `GRUP C (${stats.groupCounts['GRUP C']}/20)` },
+              { id: 'ALL', label: tr('Semua Struktur', '全部架构') },
+              { id: 'PIMPINAN', label: tr('Pimpinan & Statistik', '管理层与统计') },
+              { id: 'GRUP A', label: `${groupUnitLabel('GRUP A')} (${stats.groupCounts['GRUP A']}/20)` },
+              { id: 'GRUP B', label: `${groupUnitLabel('GRUP B')} (${stats.groupCounts['GRUP B']}/20)` },
+              { id: 'GRUP C', label: `${groupUnitLabel('GRUP C')} (${stats.groupCounts['GRUP C']}/20)` },
             ] as Array<{ id: GroupTab; label: string }>
           ).map((tab) => (
             <button
@@ -397,7 +410,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder="Cari nama / ID Card..."
+              placeholder={tr('Cari nama / ID Card...', '搜索姓名 / 工号...')}
               className="w-full pl-8 pr-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-h-[38px]"
             />
           </div>
@@ -406,15 +419,15 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
             onChange={(e) =>
               setSkillFilter(e.target.value === 'ALL' ? 'ALL' : (Number(e.target.value) as OrgSkillLevel))
             }
-            aria-label="Filter tingkatan skill"
+            aria-label={tr('Filter tingkatan skill', '筛选技能等级')}
             className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-h-[38px]"
           >
-            <option value="ALL">Semua Skill (1–5)</option>
-            <option value="1">Skill Level 1</option>
-            <option value="2">Skill Level 2</option>
-            <option value="3">Skill Level 3</option>
-            <option value="4">Skill Level 4</option>
-            <option value="5">Skill Level 5</option>
+            <option value="ALL">{tr('Semua Skill (1–5)', '全部技能 (1–5级)')}</option>
+            <option value="1">{tr('Skill Level 1', '技能 1 级')}</option>
+            <option value="2">{tr('Skill Level 2', '技能 2 级')}</option>
+            <option value="3">{tr('Skill Level 3', '技能 3 级')}</option>
+            <option value="4">{tr('Skill Level 4', '技能 4 级')}</option>
+            <option value="5">{tr('Skill Level 5', '技能 5 级')}</option>
           </select>
         </div>
       </div>
@@ -425,10 +438,13 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
           <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
             <div>
               <h3 className="font-display font-bold text-sm text-[#102A43]">
-                1–4. Pimpinan & Dukungan Statistik Divisi QM-GP
+                {tr(
+                  '1–4. Pimpinan & Dukungan Statistik Divisi QM-GP',
+                  '1–4. QM-GP 部门管理层与统计支持'
+                )}
               </h3>
               <p className="text-[11px] text-slate-500">
-                Supervisor · Admin Statistik ({stats.adminStatCount}/3 orang) · Foreman · Wakil Foreman
+                {tr('Supervisor', '主管')} · {tr('Admin Statistik', '统计文员')} ({stats.adminStatCount}/3) · {tr('Foreman', '班组长')} · {tr('Wakil Foreman', '副班组长')}
               </p>
             </div>
             {canManageOrg && (
@@ -438,7 +454,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#102A43] hover:bg-slate-100 cursor-pointer"
               >
                 <Plus className="w-3.5 h-3.5" />
-                <span>Tambah Pimpinan / Admin</span>
+                <span>{tr('Tambah Pimpinan / Admin', '添加管理/统计人员')}</span>
               </button>
             )}
           </div>
@@ -453,24 +469,28 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     className="border border-slate-200 rounded-lg p-3 bg-slate-50/40 space-y-2.5"
                   >
                     <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
-                      <span className="text-xs font-bold text-[#102A43]">{pos}</span>
+                      <span className="text-xs font-bold text-[#102A43]">
+                        {orgPositionLabel(pos)}
+                      </span>
                       <span className="font-mono text-[11px] text-slate-500 tabular-nums">
                         {pos === 'Admin Statistik'
-                          ? `${slotMembers.length} / ${MAX_ADMIN_STATISTIK} org`
-                          : `${slotMembers.length} org`}
+                          ? `${slotMembers.length} / ${MAX_ADMIN_STATISTIK} ${tr('org', '人')}`
+                          : `${slotMembers.length} ${tr('org', '人')}`}
                       </span>
                     </div>
 
                     {slotMembers.length === 0 ? (
                       <div className="py-4 text-center space-y-2">
-                        <p className="text-[11px] text-slate-400">Belum diisi</p>
+                        <p className="text-[11px] text-slate-400">
+                          {tr('Belum diisi', '暂未配置')}
+                        </p>
                         {canManageOrg && (
                           <button
                             type="button"
                             onClick={() => openCreateModal('PIMPINAN', pos)}
                             className="text-[11px] font-semibold text-[#2563A6] hover:underline cursor-pointer"
                           >
-                            + Isi {pos}
+                            + {tr(`Isi ${pos}`, `添加${orgPositionLabel(pos)}`)}
                           </button>
                         )}
                       </div>
@@ -517,17 +537,20 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
               <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
                   <h3 className="font-display font-bold text-sm sm:text-base text-[#102A43]">
-                    {grp}
+                    {groupUnitLabel(grp)}
                   </h3>
                   <span
                     className={`font-mono text-xs font-semibold tabular-nums ${
                       isGroupFull ? 'text-amber-700' : 'text-slate-600'
                     }`}
                   >
-                    Kapasitas: {groupTotalCount} / {MAX_EMPLOYEES_PER_GROUP} Karyawan
+                    {tr('Kapasitas', '编制')}: {groupTotalCount} / {MAX_EMPLOYEES_PER_GROUP}{' '}
+                    {tr('Karyawan', '人')}
                   </span>
                   <span className="text-[11px] text-slate-500">
-                    PJ: {allGroupMembers.filter((m) => m.position === 'Penanggung Jawab').length} · Wakil PJ:{' '}
+                    {tr('PJ', '负责人')}:{' '}
+                    {allGroupMembers.filter((m) => m.position === 'Penanggung Jawab').length} ·{' '}
+                    {tr('Wakil PJ', '副负责人')}:{' '}
                     {allGroupMembers.filter((m) => m.position === 'Wakil Penanggung Jawab').length}
                   </span>
                 </div>
@@ -540,7 +563,11 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md border border-slate-300 bg-white text-xs font-medium text-[#102A43] hover:bg-slate-100 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <Plus className="w-3.5 h-3.5" />
-                    <span>{isGroupFull ? `${grp} Penuh (20/20)` : `Tambah ke ${grp}`}</span>
+                    <span>
+                      {isGroupFull
+                        ? tr(`${grp} Penuh (20/20)`, `${groupUnitLabel(grp)} 已满 (20/20)`)
+                        : tr(`Tambah ke ${grp}`, `添加至 ${groupUnitLabel(grp)}`)}
+                    </span>
                   </button>
                 )}
               </div>
@@ -552,7 +579,9 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#102A43]">
                         <ShieldCheck className="w-3.5 h-3.5 text-[#2563A6]" />
-                        <span>Penanggung Jawab {grp}</span>
+                        <span>
+                          {tr(`Penanggung Jawab ${grp}`, `${groupUnitLabel(grp)} 负责人`)}
+                        </span>
                       </span>
                       {canManageOrg && !isGroupFull && (
                         <button
@@ -560,13 +589,16 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                           onClick={() => openCreateModal(grp, 'Penanggung Jawab')}
                           className="text-[11px] font-semibold text-[#2563A6] hover:underline cursor-pointer"
                         >
-                          + Tetapkan
+                          + {tr('Tetapkan', '指定')}
                         </button>
                       )}
                     </div>
                     {pjMembers.length === 0 ? (
                       <p className="text-[11px] text-slate-400 py-2">
-                        Belum ada Penanggung Jawab untuk {grp}.
+                        {tr(
+                          `Belum ada Penanggung Jawab untuk ${grp}.`,
+                          `${groupUnitLabel(grp)} 暂未指定负责人。`
+                        )}
                       </p>
                     ) : (
                       <div className="space-y-2">
@@ -588,7 +620,9 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     <div className="flex items-center justify-between border-b border-slate-200 pb-1.5">
                       <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#102A43]">
                         <UserCheck className="w-3.5 h-3.5 text-[#2563A6]" />
-                        <span>Wakil Penanggung Jawab {grp}</span>
+                        <span>
+                          {tr(`Wakil Penanggung Jawab ${grp}`, `${groupUnitLabel(grp)} 副负责人`)}
+                        </span>
                       </span>
                       {canManageOrg && !isGroupFull && (
                         <button
@@ -596,13 +630,16 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                           onClick={() => openCreateModal(grp, 'Wakil Penanggung Jawab')}
                           className="text-[11px] font-semibold text-[#2563A6] hover:underline cursor-pointer"
                         >
-                          + Tetapkan
+                          + {tr('Tetapkan', '指定')}
                         </button>
                       )}
                     </div>
                     {wpjMembers.length === 0 ? (
                       <p className="text-[11px] text-slate-400 py-2">
-                        Belum ada Wakil Penanggung Jawab untuk {grp}.
+                        {tr(
+                          `Belum ada Wakil Penanggung Jawab untuk ${grp}.`,
+                          `${groupUnitLabel(grp)} 暂未指定副负责人。`
+                        )}
                       </p>
                     ) : (
                       <div className="space-y-2">
@@ -625,10 +662,13 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                 <div>
                   <div className="flex items-center justify-between mb-2">
                     <span className="text-xs font-semibold text-slate-600">
-                      Daftar Anggota Karyawan ({regularMembers.length})
+                      {tr('Daftar Anggota Karyawan', '班组成员名单')} ({regularMembers.length})
                     </span>
                     <span className="text-[11px] text-slate-400">
-                      ID Card · Foto · Tingkatan Skill 1–5
+                      {tr(
+                        'ID Card · Foto · Tingkatan Skill 1–5',
+                        '工号 · 照片 · 技能等级 1–5'
+                      )}
                     </span>
                   </div>
 
@@ -636,8 +676,14 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     <div className="border border-dashed border-slate-200 rounded-lg p-5 text-center bg-slate-50/50">
                       <p className="text-xs text-slate-500">
                         {allGroupMembers.length === 0
-                          ? `Belum ada anggota karyawan terdaftar di ${grp}.`
-                          : 'Tidak ada anggota yang sesuai dengan pencarian / filter skill.'}
+                          ? tr(
+                              `Belum ada anggota karyawan terdaftar di ${grp}.`,
+                              `${groupUnitLabel(grp)} 暂无已登记员工。`
+                            )
+                          : tr(
+                              'Tidak ada anggota yang sesuai dengan pencarian / filter skill.',
+                              '未找到符合搜索或技能筛选条件的成员。'
+                            )}
                       </p>
                     </div>
                   ) : (
@@ -668,10 +714,15 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
             <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-3">
               <div>
                 <h3 className="font-display font-bold text-base text-[#102A43]">
-                  {form.id ? 'Edit Personel & Tingkatan Skill' : 'Tambah Personel Struktur QM-GP'}
+                  {form.id
+                    ? tr('Edit Personel & Tingkatan Skill', '编辑人员信息与技能等级')
+                    : tr('Tambah Personel Struktur QM-GP', '添加 QM-GP 组织成员')}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Lengkapi nomor ID Card, foto profil, dan tingkatan skill 1–5 oleh Administrator / Administrator Grup.
+                  {tr(
+                    'Lengkapi nomor ID Card, foto profil, dan tingkatan skill 1–5 oleh Administrator / Administrator Grup.',
+                    '请由管理员完善工号、头像及 1–5 级技能评定。'
+                  )}
                 </p>
               </div>
               <button
@@ -679,7 +730,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                 onClick={() => setModalOpen(false)}
                 disabled={saving}
                 className="p-1.5 rounded-md text-slate-400 hover:text-slate-600 cursor-pointer"
-                aria-label="Tutup modal"
+                aria-label={tr('Tutup modal', '关闭弹窗')}
               >
                 <X className="w-4 h-4" />
               </button>
@@ -698,7 +749,11 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                 <div className="space-y-1.5">
                   <label className="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg border border-slate-300 bg-white text-xs font-semibold text-[#102A43] hover:bg-slate-50 cursor-pointer min-h-[40px]">
                     <ImagePlus className="w-4 h-4 text-[#2563A6]" />
-                    <span>{compressingPhoto ? 'Memproses Foto...' : 'Upload Foto Karyawan'}</span>
+                    <span>
+                      {compressingPhoto
+                        ? tr('Memproses Foto...', '处理照片中...')
+                        : tr('Upload Foto Karyawan', '上传员工照片')}
+                    </span>
                     <input
                       type="file"
                       accept="image/*"
@@ -709,7 +764,10 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                   </label>
                   <div className="flex items-center gap-3">
                     <span className="text-[11px] text-slate-400">
-                      Otomatis dikompresi agar ringan di server.
+                      {tr(
+                        'Otomatis dikompresi agar ringan di server.',
+                        '自动压缩以减轻服务器存储负担。'
+                      )}
                     </span>
                     {form.photoUrl && (
                       <button
@@ -717,7 +775,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                         onClick={() => setForm((p) => ({ ...p, photoUrl: '' }))}
                         className="text-[11px] font-medium text-red-600 hover:underline cursor-pointer"
                       >
-                        Hapus Foto
+                        {tr('Hapus Foto', '移除照片')}
                       </button>
                     )}
                   </div>
@@ -727,7 +785,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <label className="block">
                   <span className="block text-xs font-medium text-slate-600 mb-1">
-                    Nama Lengkap *
+                    {tr('Nama Lengkap *', '姓名 *')}
                   </span>
                   <input
                     type="text"
@@ -736,14 +794,14 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     maxLength={120}
                     value={form.fullName}
                     onChange={(e) => setForm((p) => ({ ...p, fullName: e.target.value }))}
-                    placeholder="Contoh: Ahmad Hidayat"
+                    placeholder={tr('Contoh: Ahmad Hidayat', '例如：张三')}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
                   />
                 </label>
 
                 <label className="block">
                   <span className="block text-xs font-medium text-slate-600 mb-1">
-                    Nomor ID Card *
+                    {tr('Nomor ID Card *', '工号 / ID 卡号 *')}
                   </span>
                   <input
                     type="text"
@@ -752,36 +810,36 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     maxLength={60}
                     value={form.idCardNumber}
                     onChange={(e) => setForm((p) => ({ ...p, idCardNumber: e.target.value }))}
-                    placeholder="Contoh: TTRI-QM-014"
+                    placeholder={tr('Contoh: TTRI-QM-014', '例如：TTRI-QM-014')}
                     className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg min-h-[42px]"
                   />
                 </label>
 
                 <label className="block">
                   <span className="block text-xs font-medium text-slate-600 mb-1">
-                    Unit / Grup *
+                    {tr('Unit / Grup *', '所属部门/班组 *')}
                   </span>
                   <select
                     value={form.groupUnit}
                     onChange={(e) => handleGroupUnitChange(e.target.value as OrgGroupUnit)}
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
                   >
-                    <option value="PIMPINAN">Pimpinan & Admin Statistik</option>
+                    <option value="PIMPINAN">{groupUnitLabel('PIMPINAN')}</option>
                     <option value="GRUP A">
-                      GRUP A ({stats.groupCounts['GRUP A']}/{MAX_EMPLOYEES_PER_GROUP})
+                      {groupUnitLabel('GRUP A')} ({stats.groupCounts['GRUP A']}/{MAX_EMPLOYEES_PER_GROUP})
                     </option>
                     <option value="GRUP B">
-                      GRUP B ({stats.groupCounts['GRUP B']}/{MAX_EMPLOYEES_PER_GROUP})
+                      {groupUnitLabel('GRUP B')} ({stats.groupCounts['GRUP B']}/{MAX_EMPLOYEES_PER_GROUP})
                     </option>
                     <option value="GRUP C">
-                      GRUP C ({stats.groupCounts['GRUP C']}/{MAX_EMPLOYEES_PER_GROUP})
+                      {groupUnitLabel('GRUP C')} ({stats.groupCounts['GRUP C']}/{MAX_EMPLOYEES_PER_GROUP})
                     </option>
                   </select>
                 </label>
 
                 <label className="block">
                   <span className="block text-xs font-medium text-slate-600 mb-1">
-                    Jabatan / Peran *
+                    {tr('Jabatan / Peran *', '职位 / 岗位 *')}
                   </span>
                   <select
                     value={form.position}
@@ -792,7 +850,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                   >
                     {availablePositions.map((pos) => (
                       <option key={pos} value={pos}>
-                        {pos}
+                        {orgPositionLabel(pos)}
                       </option>
                     ))}
                   </select>
@@ -803,10 +861,10 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
               <div>
                 <div className="flex items-center justify-between mb-1.5">
                   <span className="text-xs font-medium text-slate-600">
-                    Tingkatan Skill (1–5) *
+                    {tr('Tingkatan Skill (1–5) *', '技能等级 (1–5 级) *')}
                   </span>
                   <span className="text-xs font-semibold text-[#2563A6]">
-                    {ORG_SKILL_LABELS[form.skillLevel]}
+                    {orgSkillLabel(form.skillLevel, ORG_SKILL_LABELS[form.skillLevel])}
                   </span>
                 </div>
                 <div className="grid grid-cols-5 gap-2">
@@ -825,7 +883,18 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                       >
                         <div className="font-mono text-sm font-bold tabular-nums">{lvl}</div>
                         <div className="text-[10px] opacity-85 truncate">
-                          {SKILL_SHORT_LABELS[lvl]}
+                          {tr(
+                            SKILL_SHORT_LABELS[lvl],
+                            lvl === 1
+                              ? '初级'
+                              : lvl === 2
+                              ? '辅导'
+                              : lvl === 3
+                              ? '独立'
+                              : lvl === 4
+                              ? '熟练'
+                              : '专家'
+                          )}
                         </div>
                       </button>
                     );
@@ -835,14 +904,20 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
 
               <label className="block">
                 <span className="block text-xs font-medium text-slate-600 mb-1">
-                  Catatan Kompetensi / Area Tugas (Opsional)
+                  {tr(
+                    'Catatan Kompetensi / Area Tugas (Opsional)',
+                    '能力备注 / 负责区域（选填）'
+                  )}
                 </span>
                 <input
                   type="text"
                   maxLength={300}
                   value={form.notes}
                   onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-                  placeholder="Contoh: Sertifikasi inspeksi Baja Balok & G6/G7"
+                  placeholder={tr(
+                    'Contoh: Sertifikasi inspeksi Baja Balok & G6/G7',
+                    '例如：型钢检验资质及 G6/G7 区域负责人'
+                  )}
                   className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
                 />
               </label>
@@ -854,14 +929,18 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                   disabled={saving}
                   className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium text-slate-700 hover:bg-slate-50 min-h-[42px] cursor-pointer"
                 >
-                  Batal
+                  {tr('Batal', '取消')}
                 </button>
                 <button
                   type="submit"
                   disabled={saving || compressingPhoto}
                   className="px-4 py-2 rounded-lg bg-[#102A43] text-white text-xs font-semibold hover:bg-[#1a3a5c] disabled:opacity-50 min-h-[42px] cursor-pointer"
                 >
-                  {saving ? 'Menyimpan...' : form.id ? 'Simpan Perubahan' : 'Simpan Personel'}
+                  {saving
+                    ? tr('Menyimpan...', '保存中...')
+                    : form.id
+                    ? tr('Simpan Perubahan', '保存修改')
+                    : tr('Simpan Personel', '保存人员')}
                 </button>
               </div>
             </form>
@@ -872,10 +951,10 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
       {/* Confirm Delete Modal (Administrator Only) */}
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}
-        title="Hapus Data Personel QM-GP"
+        title={tr('Hapus Data Personel QM-GP', '删除 QM-GP 人员档案')}
         itemLabel={
           deleteTarget
-            ? `${deleteTarget.fullName} (${deleteTarget.idCardNumber} · ${deleteTarget.groupUnit})`
+            ? `${deleteTarget.fullName} (${deleteTarget.idCardNumber} · ${groupUnitLabel(deleteTarget.groupUnit)})`
             : ''
         }
         deleting={deleting}
@@ -958,7 +1037,20 @@ function MemberCompactRow({
   onEdit: () => void;
   onDelete: () => void;
 }) {
+  const { tr, orgPositionLabel } = useLanguage();
   const skill = Math.min(5, Math.max(1, Number(member.skillLevel) || 1)) as OrgSkillLevel;
+  const skillShort = tr(
+    SKILL_SHORT_LABELS[skill],
+    skill === 1
+      ? '初级'
+      : skill === 2
+      ? '辅导'
+      : skill === 3
+      ? '独立'
+      : skill === 4
+      ? '熟练'
+      : '专家'
+  );
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-3 flex items-start justify-between gap-2.5">
@@ -969,7 +1061,7 @@ function MemberCompactRow({
             {member.fullName}
           </div>
           <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-600">
-            <span className="font-medium">{member.position}</span>
+            <span className="font-medium">{orgPositionLabel(member.position)}</span>
             <span className="text-slate-300">·</span>
             <span className="inline-flex items-center gap-1 font-mono tabular-nums text-slate-700">
               <CreditCard className="w-3 h-3 text-slate-400" />
@@ -979,7 +1071,10 @@ function MemberCompactRow({
 
           {/* Skill Level 1 - 5 Bar */}
           <div className="flex items-center gap-2 pt-0.5">
-            <div className="flex items-center gap-0.5" aria-label={`Skill level ${skill} dari 5`}>
+            <div
+              className="flex items-center gap-0.5"
+              aria-label={tr(`Skill level ${skill} dari 5`, `技能等级 ${skill}/5`)}
+            >
               {[1, 2, 3, 4, 5].map((step) => (
                 <span
                   key={step}
@@ -991,7 +1086,7 @@ function MemberCompactRow({
             </div>
             <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#102A43] tabular-nums">
               <Award className="w-3 h-3 text-[#2563A6]" />
-              Skill {skill}/5 ({SKILL_SHORT_LABELS[skill]})
+              {tr('Skill', '技能')} {skill}/5 ({skillShort})
             </span>
           </div>
 
@@ -1007,8 +1102,8 @@ function MemberCompactRow({
             <button
               type="button"
               onClick={onEdit}
-              title="Edit data / ubah level skill"
-              aria-label={`Edit ${member.fullName}`}
+              title={tr('Edit data / ubah level skill', '编辑资料 / 修改技能等级')}
+              aria-label={`${tr('Edit', '编辑')} ${member.fullName}`}
               className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#102A43] cursor-pointer"
             >
               <Edit3 className="w-3.5 h-3.5" />
@@ -1018,8 +1113,8 @@ function MemberCompactRow({
             <button
               type="button"
               onClick={onDelete}
-              title="Hapus anggota"
-              aria-label={`Hapus ${member.fullName}`}
+              title={tr('Hapus anggota', '删除成员')}
+              aria-label={`${tr('Hapus', '删除')} ${member.fullName}`}
               className="p-1.5 rounded-md border border-red-200 text-red-600 hover:bg-red-50 cursor-pointer"
             >
               <Trash2 className="w-3.5 h-3.5" />

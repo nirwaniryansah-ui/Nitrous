@@ -5,8 +5,7 @@ import {
   Activity,
   Award,
   GitPullRequest,
-  ShieldAlert,
-  FileText,
+  FolderOpen,
   Bot,
   BarChart3,
   Users,
@@ -22,6 +21,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
+import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
 import type { OfflineQueueItem } from '../lib/offlineSync';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
@@ -35,10 +35,10 @@ export type NavModuleId =
   | 'dashboard'
   | 'inspection'
   | 'operational'
-  | 'ncr'
+  | 'prestasi'
+  | 'pelanggaran'
   | 'capa'
-  | 'audit'
-  | 'documents'
+  | 'gmgp_docs'
   | 'ai'
   | 'reports'
   | 'users'
@@ -52,12 +52,12 @@ export interface NavItem {
 
 export const SIDEBAR_MENU: NavItem[] = [
   { id: 'dashboard', label: 'Profil Divisi QM-GP', icon: LayoutDashboard },
-  { id: 'ncr', label: 'Prestasi & Pelanggaran', icon: Award },
+  { id: 'prestasi', label: 'Laporan Prestasi', icon: Award },
+  { id: 'pelanggaran', label: 'Laporan Pelanggaran', icon: AlertTriangle },
   { id: 'capa', label: 'Evaluasi Tindak Lanjut', icon: GitPullRequest },
-  { id: 'inspection', label: 'Quality Inspection', icon: ClipboardCheck },
-  { id: 'operational', label: 'Operational Monitoring', icon: Activity },
-  { id: 'audit', label: 'Audit Management', icon: ShieldAlert },
-  { id: 'documents', label: 'Document Management', icon: FileText },
+  { id: 'inspection', label: 'Inspeksi Kualitas Harian', icon: ClipboardCheck },
+  { id: 'operational', label: 'Laporan Operasi Harian', icon: Activity },
+  { id: 'gmgp_docs', label: 'Pusat Dokumen Divisi', icon: FolderOpen },
   { id: 'ai', label: 'AI Assistant', icon: Bot },
   { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
   { id: 'users', label: 'User Management', icon: Users },
@@ -102,13 +102,15 @@ export function Layout({
   children,
 }: LayoutProps) {
   const { profile, privateInfo, signOut } = useAuth();
+  const { tr, navLabel, userRoleLabel, dateLocale, brandTitleLabel, productCategoryLabel, groupUnitLabel, locationLabel, operationalImpactLabel } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [queueModalOpen, setQueueModalOpen] = useState(false);
 
   const offlineQueueCount = offlineQueueItems.length;
   const conflictCount = offlineQueueItems.filter((item) => item.status !== 'pending').length;
 
-  const brandTitle = settings?.brandTitle || DEFAULT_BRAND_TITLE;
+  const rawBrandTitle = settings?.brandTitle || DEFAULT_BRAND_TITLE;
+  const brandTitle = brandTitleLabel(rawBrandTitle);
   const logoSrc = settings?.logoUrl || DEFAULT_LOGO_URL;
   const bgImageUrl = settings?.dashboardBgUrl || DEFAULT_DASHBOARD_BG_URL;
 
@@ -148,7 +150,7 @@ export function Layout({
                 {brandTitle}
               </div>
               <div className="text-[11px] text-sky-200/80 truncate">
-                PT. TTRI · Divisi QM-GP
+                {tr('PT. TTRI · Divisi QM-GP', 'PT. TTRI · QM-GP 部门')}
               </div>
             </div>
           </div>
@@ -156,7 +158,7 @@ export function Layout({
             type="button"
             onClick={() => setMobileMenuOpen(false)}
             className="lg:hidden p-1.5 rounded-md text-slate-300 hover:bg-white/10"
-            aria-label="Tutup menu"
+            aria-label={tr('Tutup menu', '关闭菜单')}
           >
             <X className="w-5 h-5" />
           </button>
@@ -167,6 +169,7 @@ export function Layout({
           {SIDEBAR_MENU.map((item) => {
             const Icon = item.icon;
             const isActive = activeModule === item.id;
+            const label = navLabel(item.id, item.label);
             return (
               <button
                 key={item.id}
@@ -179,7 +182,7 @@ export function Layout({
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{item.label}</span>
+                <span className="truncate">{label}</span>
               </button>
             );
           })}
@@ -197,12 +200,12 @@ export function Layout({
               className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-[#2563A6] hover:bg-[#1e538e] text-xs font-semibold text-white transition-colors cursor-pointer min-h-[38px]"
             >
               <Monitor className="w-4 h-4 shrink-0" />
-              <span>Buka Mading / Layar</span>
+              <span>{tr('Buka Mading / Layar', '打开电子看板/屏保')}</span>
             </button>
             {onChangeIdleMinutes && (
               <div className="flex items-center justify-between gap-2 px-1 text-[11px] text-slate-300">
                 <label htmlFor="idle-saver-select" className="truncate">
-                  Auto Screen Saver
+                  {tr('Auto Screen Saver', '自动屏保')}
                 </label>
                 <select
                   id="idle-saver-select"
@@ -210,10 +213,10 @@ export function Layout({
                   onChange={(e) => onChangeIdleMinutes(Number(e.target.value))}
                   className="px-2 py-1 rounded bg-[#102A43] border border-white/15 text-[11px] font-medium text-white focus:outline-none cursor-pointer"
                 >
-                  <option value={0}>Manual</option>
-                  <option value={2}>2 Menit</option>
-                  <option value={5}>5 Menit</option>
-                  <option value={10}>10 Menit</option>
+                  <option value={0}>{tr('Manual', '手动')}</option>
+                  <option value={2}>{tr('2 Menit', '2 分钟')}</option>
+                  <option value={5}>{tr('5 Menit', '5 分钟')}</option>
+                  <option value={10}>{tr('10 Menit', '10 分钟')}</option>
                 </select>
               </div>
             )}
@@ -224,10 +227,10 @@ export function Layout({
         <div className="p-4 border-t border-white/10 bg-[#0c2136]">
           <div className="mb-3">
             <div className="text-sm font-semibold text-white truncate">
-              {profile?.displayName || 'Personel QM-GP'}
+              {profile?.displayName || tr('Personel QM-GP', 'QM-GP 人员')}
             </div>
             <div className="text-xs text-sky-300 truncate">
-              {profile?.role || 'Quality Inspector'}
+              {userRoleLabel(profile?.role || 'Quality Inspector')}
             </div>
             {privateInfo?.email && (
               <div className="text-[11px] text-slate-400 truncate mt-0.5">
@@ -241,7 +244,7 @@ export function Layout({
             className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/15 text-xs font-medium text-slate-100 transition-colors cursor-pointer min-h-[38px]"
           >
             <LogOut className="w-3.5 h-3.5" />
-            <span>Keluar Sesi</span>
+            <span>{tr('Keluar Sesi', '退出登录')}</span>
           </button>
         </div>
       </aside>
@@ -255,7 +258,7 @@ export function Layout({
               type="button"
               onClick={() => setMobileMenuOpen(true)}
               className="lg:hidden p-2 -ml-2 rounded-lg text-[#102A43] hover:bg-slate-100 min-h-[44px] min-w-[44px] flex items-center justify-center"
-              aria-label="Buka menu navigasi"
+              aria-label={tr('Buka menu navigasi', '打开导航菜单')}
             >
               <Menu className="w-5 h-5" />
             </button>
@@ -269,23 +272,23 @@ export function Layout({
                 {brandTitle} | PT. TTRI
               </div>
               <h1 className="font-display font-bold text-base sm:text-lg text-[#102A43] truncate">
-                {activeNav.label}
+                {navLabel(activeNav.id, activeNav.label)}
               </h1>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {/* Real Connection & Offline Sync Indicator */}
             <div className="flex items-center gap-2 text-xs text-slate-600">
               {isOnline ? (
                 <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium whitespace-nowrap">
                   <Wifi className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Terhubung</span>
+                  <span className="hidden md:inline">{tr('Terhubung', '已连接')}</span>
                 </span>
               ) : (
                 <span className="inline-flex items-center gap-1.5 text-amber-700 font-medium whitespace-nowrap">
                   <WifiOff className="w-3.5 h-3.5" />
-                  <span>Mode Offline</span>
+                  <span>{tr('Mode Offline', '离线模式')}</span>
                 </span>
               )}
 
@@ -298,7 +301,9 @@ export function Layout({
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#2563A6] text-white text-xs font-medium hover:bg-[#1d4f88] disabled:opacity-50 whitespace-nowrap cursor-pointer"
                   >
                     <RefreshCw className={`w-3.5 h-3.5 ${isSyncing ? 'animate-spin' : ''}`} />
-                    <span>Sinkronkan ({offlineQueueCount})</span>
+                    <span>
+                      {tr('Sinkronkan', '同步')} ({offlineQueueCount})
+                    </span>
                   </button>
                   <button
                     type="button"
@@ -308,24 +313,36 @@ export function Layout({
                         ? 'bg-red-50 border-red-300 text-red-700 hover:bg-red-100'
                         : 'bg-slate-50 border-slate-300 text-[#102A43] hover:bg-slate-100'
                     }`}
-                    title="Lihat detail antrean offline & konflik sinkronisasi"
+                    title={tr(
+                      'Lihat detail antrean offline & konflik sinkronisasi',
+                      '查看离线队列与同步冲突详情'
+                    )}
                   >
                     {conflictCount > 0 && <AlertTriangle className="w-3.5 h-3.5" />}
-                    <span>{conflictCount > 0 ? `${conflictCount} Konflik` : 'Detail'}</span>
+                    <span>
+                      {conflictCount > 0
+                        ? `${conflictCount} ${tr('Konflik', '冲突')}`
+                        : tr('Detail', '详情')}
+                    </span>
                   </button>
                 </div>
               )}
             </div>
+
+            <LanguageSwitcher variant="header" />
 
             {onOpenScreenSaver && (
               <button
                 type="button"
                 onClick={onOpenScreenSaver}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1a3d5e] text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer min-h-[36px]"
-                title="Tampilkan Mading Digital & Screen Saver Refleksi Karyawan"
+                title={tr(
+                  'Tampilkan Mading Digital & Screen Saver Refleksi Karyawan',
+                  '打开电子看板与员工屏保展示'
+                )}
               >
                 <Monitor className="w-3.5 h-3.5 shrink-0" />
-                <span className="hidden sm:inline">Mode Layar</span>
+                <span className="hidden sm:inline">{tr('Mode Layar', '屏保模式')}</span>
               </button>
             )}
 
@@ -359,7 +376,7 @@ export function Layout({
                       onClick={onReloadData}
                       className="px-3 py-1.5 rounded-lg bg-red-700 text-white text-xs font-semibold hover:bg-red-800 cursor-pointer"
                     >
-                      Muat Ulang Data
+                      {tr('Muat Ulang Data', '重新加载数据')}
                     </button>
                   )}
                   {onDismissDataError && (
@@ -367,7 +384,7 @@ export function Layout({
                       type="button"
                       onClick={onDismissDataError}
                       className="p-1 rounded-lg text-red-700 hover:bg-red-100 cursor-pointer"
-                      aria-label="Tutup peringatan"
+                      aria-label={tr('Tutup peringatan', '关闭提示')}
                     >
                       <X className="w-4 h-4" />
                     </button>
@@ -387,17 +404,20 @@ export function Layout({
             <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
               <div>
                 <h3 className="font-display font-bold text-base text-[#102A43]">
-                  Antrean Sinkronisasi Offline ({offlineQueueCount})
+                  {tr('Antrean Sinkronisasi Offline', '离线同步队列')} ({offlineQueueCount})
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
-                  Item berstatus konflik tidak disinkronkan otomatis agar tidak gagal berulang. Coba lagi atau hapus item jika sudah tidak diperlukan.
+                  {tr(
+                    'Item berstatus konflik tidak disinkronkan otomatis agar tidak gagal berulang. Coba lagi atau hapus item jika sudah tidak diperlukan.',
+                    '存在冲突的记录不会自动重试，以免反复失败。请手动重试或删除不再需要的记录。'
+                  )}
                 </p>
               </div>
               <button
                 type="button"
                 onClick={() => setQueueModalOpen(false)}
                 className="p-1.5 rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
-                aria-label="Tutup modal antrean"
+                aria-label={tr('Tutup modal antrean', '关闭队列弹窗')}
               >
                 <X className="w-5 h-5" />
               </button>
@@ -405,7 +425,7 @@ export function Layout({
             <div className="flex-1 overflow-y-auto p-5 space-y-3">
               {offlineQueueItems.length === 0 ? (
                 <p className="text-sm text-slate-500 text-center py-8">
-                  Tidak ada data di antrean offline.
+                  {tr('Tidak ada data di antrean offline.', '离线队列中暂无数据。')}
                 </p>
               ) : (
                 offlineQueueItems.map((item) => {
@@ -415,8 +435,12 @@ export function Layout({
                       : item.payload.conditionNumber;
                   const summary =
                     item.type === 'INSPECTION'
-                      ? `${item.payload.category} · ${item.payload.groupUnit || ''}`
-                      : `${item.payload.location} · ${item.payload.operationalImpact}`;
+                      ? `${productCategoryLabel(item.payload.category)} · ${
+                          item.payload.groupUnit ? groupUnitLabel(item.payload.groupUnit) : ''
+                        }`
+                      : `${locationLabel(item.payload.location)} · ${operationalImpactLabel(
+                          item.payload.operationalImpact
+                        )}`;
                   return (
                     <div
                       key={item.localId}
@@ -438,11 +462,13 @@ export function Layout({
                               : 'bg-red-100 text-red-800'
                           }`}
                         >
-                          {item.status === 'pending' ? 'Menunggu Koneksi' : 'Konflik / Gagal'}
+                          {item.status === 'pending'
+                            ? tr('Menunggu Koneksi', '等待网络连接')
+                            : tr('Konflik / Gagal', '冲突 / 失败')}
                         </span>
                       </div>
                       <div className="text-[11px] text-slate-500 font-mono">
-                        Dicatat: {new Date(item.queuedAt).toLocaleString('id-ID')}
+                        {tr('Dicatat', '记录时间')}: {new Date(item.queuedAt).toLocaleString(dateLocale)}
                       </div>
                       {item.errorMessage && (
                         <div className="text-red-700 font-medium">{item.errorMessage}</div>
@@ -456,7 +482,7 @@ export function Layout({
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md bg-[#2563A6] text-white text-xs font-medium hover:bg-[#1e5088] disabled:opacity-50 cursor-pointer"
                           >
                             <RefreshCw className="w-3 h-3" />
-                            <span>Coba Lagi</span>
+                            <span>{tr('Coba Lagi', '重试')}</span>
                           </button>
                         )}
                         {onDiscardOfflineItem && (
@@ -466,7 +492,7 @@ export function Layout({
                             className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-red-700 text-xs font-medium hover:bg-red-100 cursor-pointer"
                           >
                             <Trash2 className="w-3 h-3" />
-                            <span>Buang</span>
+                            <span>{tr('Buang', '丢弃')}</span>
                           </button>
                         )}
                       </div>

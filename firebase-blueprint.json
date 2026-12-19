@@ -387,6 +387,207 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "GmgpDocument": {
+      "title": "GmgpDocument",
+      "description": "Internal GM-GP Division document stored in GM-GP Document Center with cloud storage reference, versioning, and approval workflow",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "division": { "type": "string", "enum": ["GM-GP"] },
+        "documentCode": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "title": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "category": {
+          "type": "string",
+          "enum": [
+            "ADMINISTRASI",
+            "KEBIJAKAN & PERATURAN",
+            "SOP & INSTRUKSI KERJA",
+            "PROGRAM KERJA",
+            "LAPORAN KEGIATAN",
+            "EVALUASI & MONITORING",
+            "MEETING & KOORDINASI",
+            "DATA & ANALISIS",
+            "PROJECT & IMPROVEMENT",
+            "ARSIP & DOKUMENTASI"
+          ]
+        },
+        "subCategory": { "type": "string", "maxLength": 120 },
+        "issueDate": { "type": "string", "maxLength": 40 },
+        "version": { "type": "string", "maxLength": 20 },
+        "revisionCount": { "type": "integer" },
+        "isUnderRevision": { "type": "boolean" },
+        "uploaderId": { "type": "string", "maxLength": 128 },
+        "uploaderName": { "type": "string", "maxLength": 120 },
+        "responsiblePerson": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 2000 },
+        "status": {
+          "type": "string",
+          "enum": ["Draft", "Pending Review", "Approved", "Rejected", "Published", "Archived"]
+        },
+        "fileName": { "type": "string", "maxLength": 220 },
+        "fileUrl": { "type": "string", "maxLength": 500000 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "fileSize": { "type": "number" },
+        "mimeType": { "type": "string", "maxLength": 150 },
+        "storageProvider": { "type": "string", "enum": ["firebase-storage", "inline-cloud", "none"] },
+        "rejectionReason": { "type": "string", "maxLength": 1000 },
+        "approvedBy": { "type": "string", "maxLength": 128 },
+        "approvedByName": { "type": "string", "maxLength": 120 },
+        "approvedAt": { "type": "string", "maxLength": 40 },
+        "publishedBy": { "type": "string", "maxLength": 128 },
+        "publishedByName": { "type": "string", "maxLength": 120 },
+        "publishedAt": { "type": "string", "maxLength": 40 },
+        "archivedBy": { "type": "string", "maxLength": 128 },
+        "archivedAt": { "type": "string", "maxLength": 40 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "division",
+        "documentCode",
+        "title",
+        "category",
+        "issueDate",
+        "version",
+        "revisionCount",
+        "isUnderRevision",
+        "uploaderId",
+        "uploaderName",
+        "responsiblePerson",
+        "description",
+        "status",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GmgpDocAccessEntry": {
+      "title": "GmgpDocAccessEntry",
+      "description": "Access control override per user specifically for GM-GP Document Center",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "division": { "type": "string", "enum": ["GM-GP"] },
+        "uid": { "type": "string", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 120 },
+        "docRole": {
+          "type": "string",
+          "enum": ["Administrator", "Pengelola Dokumen", "Approver", "Viewer"]
+        },
+        "canDownload": { "type": "boolean" },
+        "updatedBy": { "type": "string", "maxLength": 128 },
+        "updatedByName": { "type": "string", "maxLength": 120 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "division",
+        "uid",
+        "displayName",
+        "docRole",
+        "canDownload",
+        "updatedBy",
+        "updatedByName",
+        "updatedAt"
+      ]
+    },
+    "GmgpDocNotification": {
+      "title": "GmgpDocNotification",
+      "description": "Real-time notification record for GM-GP Document Center events",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "division": { "type": "string", "enum": ["GM-GP"] },
+        "eventType": {
+          "type": "string",
+          "enum": ["NEW_DOC", "PENDING_REVIEW", "REVISION", "APPROVED", "REJECTED", "PUBLISHED", "ARCHIVED", "UPDATED"]
+        },
+        "title": { "type": "string", "maxLength": 160 },
+        "message": { "type": "string", "maxLength": 500 },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "documentCode": { "type": "string", "maxLength": 60 },
+        "actorId": { "type": "string", "maxLength": 128 },
+        "actorName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "division",
+        "eventType",
+        "title",
+        "message",
+        "documentId",
+        "documentCode",
+        "targetRoles",
+        "actorId",
+        "actorName",
+        "readBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "GmgpDocLog": {
+      "title": "GmgpDocLog",
+      "description": "Immutable activity log specifically for GM-GP Document Center",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "division": { "type": "string", "enum": ["GM-GP"] },
+        "actionType": {
+          "type": "string",
+          "enum": ["UPLOAD", "DOWNLOAD", "EDIT", "REVISION", "SUBMIT_REVIEW", "APPROVE", "REJECT", "PUBLISH", "ARCHIVE", "RESTORE", "DELETE", "ACCESS_CHANGE"]
+        },
+        "documentId": { "type": "string", "maxLength": 128 },
+        "documentCode": { "type": "string", "maxLength": 60 },
+        "documentTitle": { "type": "string", "maxLength": 200 },
+        "category": { "type": "string", "maxLength": 60 },
+        "details": { "type": "string", "maxLength": 1000 },
+        "userId": { "type": "string", "maxLength": 128 },
+        "userName": { "type": "string", "maxLength": 120 },
+        "userDocRole": { "type": "string", "maxLength": 60 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "division",
+        "actionType",
+        "details",
+        "userId",
+        "userName",
+        "userDocRole",
+        "createdAt"
+      ]
+    },
+    "CollagePhoto": {
+      "title": "CollagePhoto",
+      "description": "Curated photos for the division Screen Saver and Dashboard photo collage (Admin-only write)",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "caption": { "type": "string", "maxLength": 300 },
+        "imageUrl": { "type": "string", "minLength": 1, "maxLength": 350000 },
+        "storagePath": { "type": "string", "maxLength": 300 },
+        "sortOrder": { "type": "number", "minimum": 0, "maximum": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "title",
+        "imageUrl",
+        "sortOrder",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -428,7 +629,7 @@
     },
     "/audit_records/{auditId}": {
       "schema": { "$ref": "#/entities/AuditRecord" },
-      "description": "Quality audits, checklists, and findings"
+      "description": "Legacy quality audits archive"
     },
     "/documents/{docId}": {
       "schema": { "$ref": "#/entities/QualityDocument" },
@@ -453,6 +654,26 @@
     "/stockpile_targets/{targetId}": {
       "schema": { "$ref": "#/entities/StockpileTarget" },
       "description": "Daily incoming stockpile steel bar totals entered by Administrator for 45% Penerimaan target tracking"
+    },
+    "/gmgp_documents/{docId}": {
+      "schema": { "$ref": "#/entities/GmgpDocument" },
+      "description": "Internal GM-GP Division Document Center repository with cloud files, versions, and approvals"
+    },
+    "/gmgp_doc_access/{userId}": {
+      "schema": { "$ref": "#/entities/GmgpDocAccessEntry" },
+      "description": "Role-based access control overrides for GM-GP Document Center"
+    },
+    "/gmgp_doc_notifications/{notifId}": {
+      "schema": { "$ref": "#/entities/GmgpDocNotification" },
+      "description": "Notifications for GM-GP Document Center uploads, reviews, approvals, and revisions"
+    },
+    "/gmgp_doc_logs/{logId}": {
+      "schema": { "$ref": "#/entities/GmgpDocLog" },
+      "description": "Immutable activity audit log for GM-GP Document Center"
+    },
+    "/collage_photos/{photoId}": {
+      "schema": { "$ref": "#/entities/CollagePhoto" },
+      "description": "Admin-managed screen saver and dashboard photo collage gallery"
     }
   }
 }
