@@ -323,12 +323,26 @@
         "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
         "fullName": { "type": "string", "maxLength": 120 },
         "idCardNumber": { "type": "string", "maxLength": 60 },
-        "groupUnit": { "type": "string", "enum": ["PIMPINAN", "GRUP A", "GRUP B", "GRUP C"] },
+        "groupUnit": {
+          "type": "string",
+          "enum": [
+            "PIMPINAN",
+            "CADANGAN KEAHLIAN",
+            "KARYAWAN MULTITALENTA",
+            "GRUP A",
+            "GRUP B",
+            "GRUP C"
+          ]
+        },
         "position": {
           "type": "string",
           "enum": [
             "Supervisor",
+            "Sekretaris",
+            "Admin",
             "Admin Statistik",
+            "Cadangan Keahlian",
+            "Karyawan Multitalenta",
             "Foreman",
             "Wakil Foreman",
             "Penanggung Jawab",

@@ -1,15 +1,5 @@
 import React, { useMemo, useState } from 'react';
 import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Cell,
-} from 'recharts';
-import {
   AlertTriangle,
   Award,
   Building2,
@@ -17,6 +7,7 @@ import {
   GitPullRequest,
   Image as ImageIcon,
   Layers,
+  Presentation,
   RotateCcw,
   ShieldCheck,
   TrendingUp,
@@ -27,6 +18,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { compressBrandingImageToDataUrl, saveBrandingSettings } from '../lib/dbService';
+import { downloadInnovationPptx } from '../lib/exportInnovationPptx';
 import {
   DASHBOARD_BG_PRESETS,
   DEFAULT_BRAND_TITLE,
@@ -56,7 +48,6 @@ interface DashboardViewProps {
   onRefresh: () => Promise<void>;
 }
 
-const SKILL_BAR_COLORS = ['#94A3B8', '#64748B', '#2563A6', '#1D4ED8', '#102A43'];
 
 export function DashboardView({
   ncrs,
@@ -72,7 +63,8 @@ export function DashboardView({
   onRefresh,
 }: DashboardViewProps) {
   const { profile } = useAuth();
-  const { tr, brandTitleLabel, collageText } = useLanguage();
+  const { lang, tr, brandTitleLabel, collageText } = useLanguage();
+  const [exportingPptx, setExportingPptx] = useState(false);
   const [showAppearanceModal, setShowAppearanceModal] = useState(false);
   const [brandTitleDraft, setBrandTitleDraft] = useState('');
   const [logoDraft, setLogoDraft] = useState('');
@@ -174,42 +166,6 @@ export function DashboardView({
     };
   }, [orgMembers, ncrs, capas]);
 
-  const skillDistributionData = useMemo(() => {
-    const counts: Record<number, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
-    orgMembers.forEach((m) => {
-      const lvl = Math.min(5, Math.max(1, Math.round(Number(m.skillLevel) || 1)));
-      counts[lvl] += 1;
-    });
-    return [
-      { level: tr('Level 1', '1 级'), jumlah: counts[1] },
-      { level: tr('Level 2', '2 级'), jumlah: counts[2] },
-      { level: tr('Level 3', '3 级'), jumlah: counts[3] },
-      { level: tr('Level 4', '4 级'), jumlah: counts[4] },
-      { level: tr('Level 5', '5 级'), jumlah: counts[5] },
-    ];
-  }, [orgMembers, tr]);
-
-  const unitDistributionData = useMemo(() => {
-    return [
-      {
-        unit: tr('Pimpinan & Stat', '管理与统计'),
-        jumlah: orgMembers.filter((m) => m.groupUnit === 'PIMPINAN').length,
-      },
-      {
-        unit: tr('GRUP A', 'A 组'),
-        jumlah: orgMembers.filter((m) => m.groupUnit === 'GRUP A').length,
-      },
-      {
-        unit: tr('GRUP B', 'B 组'),
-        jumlah: orgMembers.filter((m) => m.groupUnit === 'GRUP B').length,
-      },
-      {
-        unit: tr('GRUP C', 'C 组'),
-        jumlah: orgMembers.filter((m) => m.groupUnit === 'GRUP C').length,
-      },
-    ];
-  }, [orgMembers, tr]);
-
   if (loading) {
     return (
       <div className="space-y-6">
@@ -218,10 +174,6 @@ export function DashboardView({
           {Array.from({ length: 6 }).map((_, idx) => (
             <div key={idx} className="bg-white border border-slate-200 rounded-xl p-5 h-28 animate-pulse" />
           ))}
-        </div>
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-          <div className="bg-white border border-slate-200 rounded-xl h-72 animate-pulse" />
-          <div className="bg-white border border-slate-200 rounded-xl h-72 animate-pulse" />
         </div>
       </div>
     );
@@ -307,6 +259,38 @@ export function DashboardView({
               <GitPullRequest className="w-4 h-4 text-sky-300" />
               <span>{tr('Tindak Lanjut', '整改跟进')}</span>
             </button>
+            <button
+              type="button"
+              disabled={exportingPptx}
+              onClick={async () => {
+                setExportingPptx(true);
+                try {
+                  await downloadInnovationPptx({
+                    lang,
+                    stats: {
+                      totalPersonel: kpis.totalPersonel,
+                      prestasiCount: kpis.prestasiCount,
+                      pelanggaranCount: kpis.pelanggaranCount,
+                      activeFollowUps: kpis.activeFollowUps,
+                    },
+                  });
+                } finally {
+                  setExportingPptx(false);
+                }
+              }}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg border border-amber-300/60 bg-amber-500/20 text-amber-100 text-xs sm:text-sm font-semibold hover:bg-amber-500/30 transition-colors min-h-[42px] whitespace-nowrap cursor-pointer disabled:opacity-60"
+              title={tr(
+                'Unduh Presentasi PowerPoint Dual Bahasa (Indonesia & 简体中文) Inovasi Manajemen Divisi QM-GP (.pptx)',
+                '下载 QM-GP 部门管理创新项目双语汇报演示文稿（印尼语 / 简体中文 .pptx）'
+              )}
+            >
+              <Presentation className="w-4 h-4 text-amber-300" />
+              <span>
+                {exportingPptx
+                  ? tr('Menyiapkan PPTX...', '正在生成双语 PPTX...')
+                  : tr('Unduh PPTX (ID/中文)', '下载双语 PPTX (ID/中文)')}
+              </span>
+            </button>
             {isAdmin && (
               <button
                 type="button"
@@ -367,55 +351,6 @@ export function DashboardView({
         />
       </section>
 
-      {/* 2 Division Profile Charts */}
-      <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <ChartCard
-          title={tr('Distribusi Tingkatan Skill Personel (Level 1–5)', '人员技能等级分布（1–5 级）')}
-          subtitle={tr('Profil kompetensi karyawan Divisi QM-GP', 'QM-GP 部门员工能力概况')}
-          isEmpty={orgMembers.length === 0}
-          emptyText={tr(
-            'Tambahkan personel pada Struktur Organisasi di bawah untuk melihat distribusi skill.',
-            '请在下方组织架构中添加人员以查看技能分布。'
-          )}
-        >
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={skillDistributionData} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="level" tick={{ fontSize: 12, fill: '#475569' }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#475569' }} />
-              <Tooltip />
-              <Bar dataKey="jumlah" name={tr('Jumlah Personel', '人数')} radius={[6, 6, 0, 0]}>
-                {skillDistributionData.map((entry, idx) => (
-                  <Cell key={entry.level} fill={SKILL_BAR_COLORS[idx] || '#2563A6'} />
-                ))}
-              </Bar>
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-
-        <ChartCard
-          title={tr('Komposisi Personel per Unit Divisi QM-GP', 'QM-GP 各班组人员构成')}
-          subtitle={tr(
-            'Sebaran Pimpinan/Statistik serta Grup A, Grup B, dan Grup C',
-            '管理/统计人员及 A、B、C 班组分布'
-          )}
-          isEmpty={orgMembers.length === 0}
-          emptyText={tr(
-            'Tambahkan personel pada Struktur Organisasi di bawah untuk melihat komposisi unit.',
-            '请在下方组织架构中添加人员以查看班组构成。'
-          )}
-        >
-          <ResponsiveContainer width="100%" height={240}>
-            <BarChart data={unitDistributionData} margin={{ top: 10, right: 16, left: -12, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-              <XAxis dataKey="unit" tick={{ fontSize: 12, fill: '#475569' }} />
-              <YAxis allowDecimals={false} tick={{ fontSize: 12, fill: '#475569' }} />
-              <Tooltip />
-              <Bar dataKey="jumlah" name={tr('Jumlah Personel', '人数')} fill="#102A43" radius={[6, 6, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </ChartCard>
-      </section>
 
       {/* Galeri / Kolase Foto Divisi (Perubahan khusus Administrator) */}
       <CollageGallerySection
@@ -634,40 +569,6 @@ function KpiCard({
         </div>
         <div className="text-[11px] text-slate-500 mt-1 truncate">{subtitle}</div>
       </div>
-    </div>
-  );
-}
-
-function ChartCard({
-  title,
-  subtitle,
-  isEmpty,
-  emptyText,
-  children,
-}: {
-  title: string;
-  subtitle: string;
-  isEmpty: boolean;
-  emptyText: string;
-  children: React.ReactNode;
-}) {
-  const { tr } = useLanguage();
-  return (
-    <div className="bg-white/95 border border-slate-200 rounded-xl p-5 flex flex-col">
-      <div className="mb-4">
-        <h3 className="font-display font-bold text-sm sm:text-base text-[#102A43]">{title}</h3>
-        <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>
-      </div>
-      {isEmpty ? (
-        <div className="h-[240px] flex flex-col items-center justify-center text-center bg-slate-50/70 border border-dashed border-slate-200 rounded-lg p-6">
-          <p className="text-sm font-medium text-slate-600">
-            {tr('Belum ada data personel', '暂无人员数据')}
-          </p>
-          <p className="text-xs text-slate-400 mt-1 max-w-sm">{emptyText}</p>
-        </div>
-      ) : (
-        <div className="w-full h-[240px]">{children}</div>
-      )}
     </div>
   );
 }

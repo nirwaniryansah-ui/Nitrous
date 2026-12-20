@@ -418,9 +418,10 @@ function MainWorkspace() {
   const approvedDocs = documents.filter((d) => d.approvalStatus === 'Approved');
 
   return (
-    <Layout
-      activeModule={activeModule}
-      onSelectModule={setActiveModule}
+    <>
+      <Layout
+        activeModule={activeModule}
+        onSelectModule={setActiveModule}
       isOnline={isOnline}
       offlineQueueItems={offlineQueueItems}
       isSyncing={isSyncing}
@@ -566,38 +567,42 @@ function MainWorkspace() {
           />
         )}
 
-        {screenSaverOpen && (
-          <ScreenSaverMode
-            open={screenSaverOpen}
-            onClose={() => setScreenSaverOpen(false)}
-            settings={settings}
-            orgMembers={orgMembers}
-            inspections={inspections}
-            stockpileTargets={stockpileTargets}
-            ncrs={ncrs}
-            capas={capas}
-            documents={documents}
-            collagePhotos={collagePhotos}
-            isAdmin={permissions.canManageSettings}
-            canEditMading={permissions.canManageSettings || permissions.canEvaluateInspection}
-            onOpenCollageManager={() => setCollageManagerOpen(true)}
-            onRefresh={loadAllData}
-          />
-        )}
       </Suspense>
+    </Layout>
 
-      {permissions.canManageSettings && (
-        <CollageManagerModal
-          open={collageManagerOpen}
-          photos={collagePhotos}
-          onClose={() => setCollageManagerOpen(false)}
-          onRefresh={async () => {
-            const refreshed = await listCollagePhotos();
-            setCollagePhotos(refreshed);
-          }}
+    <Suspense fallback={null}>
+      {screenSaverOpen && (
+        <ScreenSaverMode
+          open={screenSaverOpen}
+          onClose={() => setScreenSaverOpen(false)}
+          settings={settings}
+          orgMembers={orgMembers}
+          inspections={inspections}
+          stockpileTargets={stockpileTargets}
+          ncrs={ncrs}
+          capas={capas}
+          documents={documents}
+          collagePhotos={collagePhotos}
+          isAdmin={permissions.canManageSettings}
+          canEditMading={permissions.canManageSettings || permissions.canEvaluateInspection}
+          onOpenCollageManager={() => setCollageManagerOpen(true)}
+          onRefresh={loadAllData}
         />
       )}
-    </Layout>
+    </Suspense>
+
+    {permissions.canManageSettings && (
+      <CollageManagerModal
+        open={collageManagerOpen}
+        photos={collagePhotos}
+        onClose={() => setCollageManagerOpen(false)}
+        onRefresh={async () => {
+          const refreshed = await listCollagePhotos();
+          setCollagePhotos(refreshed);
+        }}
+      />
+    )}
+    </>
   );
 }
 

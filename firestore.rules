@@ -877,9 +877,14 @@ service cloud.firestore {
           && isValidOrg(data)
           && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
           && data.idCardNumber is string && data.idCardNumber.size() >= 2 && data.idCardNumber.size() <= 60
-          && data.groupUnit in ['PIMPINAN', 'GRUP A', 'GRUP B', 'GRUP C']
+          && data.groupUnit in [
+            'PIMPINAN', 'CADANGAN KEAHLIAN', 'KARYAWAN MULTITALENTA',
+            'GRUP A', 'GRUP B', 'GRUP C'
+          ]
           && data.position in [
-            'Supervisor', 'Admin Statistik', 'Foreman', 'Wakil Foreman',
+            'Supervisor', 'Sekretaris', 'Admin', 'Admin Statistik',
+            'Cadangan Keahlian', 'Karyawan Multitalenta',
+            'Foreman', 'Wakil Foreman',
             'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Anggota'
           ]
           && data.skillLevel is int && data.skillLevel >= 1 && data.skillLevel <= 5

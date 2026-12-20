@@ -4,9 +4,13 @@ import {
   CreditCard,
   Edit3,
   ImagePlus,
+  Layers,
+  List,
+  Network,
   Plus,
   Search,
   ShieldCheck,
+  Sparkles,
   Trash2,
   UserCheck,
   Users,
@@ -20,11 +24,14 @@ import {
   saveOrgMember,
 } from '../lib/dbService';
 import {
+  getValidPositionsForUnit,
   MAX_ADMIN_STATISTIK,
+  MAX_CADANGAN_KEAHLIAN,
   MAX_EMPLOYEES_PER_GROUP,
+  MAX_SEKRETARIS,
+  MAX_SUPERVISOR,
   ORG_LEADERSHIP_POSITIONS,
   ORG_OPERATIONAL_GROUPS,
-  ORG_OPERATIONAL_POSITIONS,
   ORG_SKILL_LABELS,
   ORG_ID,
   type OrgGroupUnit,
@@ -33,13 +40,21 @@ import {
   type OrgSkillLevel,
 } from '../types/qmgp';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { OrgChartDiagram } from './OrgChartDiagram';
 
 interface OrgStructureSectionProps {
   members: OrgMember[];
   onRefresh: () => Promise<void>;
 }
 
-type GroupTab = 'ALL' | 'PIMPINAN' | 'GRUP A' | 'GRUP B' | 'GRUP C';
+type GroupTab =
+  | 'ALL'
+  | 'PIMPINAN'
+  | 'CADANGAN KEAHLIAN'
+  | 'KARYAWAN MULTITALENTA'
+  | 'GRUP A'
+  | 'GRUP B'
+  | 'GRUP C';
 
 interface MemberFormState {
   id?: string;
@@ -72,12 +87,16 @@ const SKILL_SHORT_LABELS: Record<OrgSkillLevel, string> = {
 
 const POSITION_ORDER: Record<OrgPosition, number> = {
   Supervisor: 1,
-  'Admin Statistik': 2,
-  Foreman: 3,
-  'Wakil Foreman': 4,
-  'Penanggung Jawab': 5,
-  'Wakil Penanggung Jawab': 6,
-  Anggota: 7,
+  Sekretaris: 2,
+  Admin: 3,
+  'Admin Statistik': 4,
+  'Cadangan Keahlian': 5,
+  'Karyawan Multitalenta': 6,
+  Foreman: 7,
+  'Wakil Foreman': 8,
+  'Penanggung Jawab': 9,
+  'Wakil Penanggung Jawab': 10,
+  Anggota: 11,
 };
 
 function getInitials(name: string): string {
@@ -93,6 +112,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
   const canManageOrg = permissions.canManageSettings || permissions.canEvaluateInspection;
   const canDelete = permissions.canDeleteRecords;
 
+  const [viewMode, setViewMode] = useState<'chart' | 'list'>('chart');
   const [activeTab, setActiveTab] = useState<GroupTab>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
   const [skillFilter, setSkillFilter] = useState<'ALL' | OrgSkillLevel>('ALL');
@@ -108,22 +128,36 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
   const [deleting, setDeleting] = useState(false);
 
   const stats = useMemo(() => {
-    const adminStatCount = members.filter((m) => m.position === 'Admin Statistik').length;
     const supervisorCount = members.filter((m) => m.position === 'Supervisor').length;
-    const foremanCount = members.filter(
-      (m) => m.position === 'Foreman' || m.position === 'Wakil Foreman'
+    const sekretarisCount = members.filter((m) => m.position === 'Sekretaris').length;
+    const adminStatCount = members.filter(
+      (m) => m.position === 'Admin' || m.position === 'Admin Statistik'
+    ).length;
+    const cadanganCount = members.filter(
+      (m) => m.groupUnit === 'CADANGAN KEAHLIAN' || m.position === 'Cadangan Keahlian'
+    ).length;
+    const multitalentaCount = members.filter(
+      (m) => m.groupUnit === 'KARYAWAN MULTITALENTA' || m.position === 'Karyawan Multitalenta'
     ).length;
     const groupCounts: Record<'GRUP A' | 'GRUP B' | 'GRUP C', number> = {
       'GRUP A': members.filter((m) => m.groupUnit === 'GRUP A').length,
       'GRUP B': members.filter((m) => m.groupUnit === 'GRUP B').length,
       'GRUP C': members.filter((m) => m.groupUnit === 'GRUP C').length,
     };
+    const groupAnggotaCounts: Record<'GRUP A' | 'GRUP B' | 'GRUP C', number> = {
+      'GRUP A': members.filter((m) => m.groupUnit === 'GRUP A' && m.position === 'Anggota').length,
+      'GRUP B': members.filter((m) => m.groupUnit === 'GRUP B' && m.position === 'Anggota').length,
+      'GRUP C': members.filter((m) => m.groupUnit === 'GRUP C' && m.position === 'Anggota').length,
+    };
     return {
       total: members.length,
-      adminStatCount,
       supervisorCount,
-      foremanCount,
+      sekretarisCount,
+      adminStatCount,
+      cadanganCount,
+      multitalentaCount,
       groupCounts,
+      groupAnggotaCounts,
     };
   }, [members]);
 
@@ -154,10 +188,26 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
     [filteredMembers]
   );
 
+  const cadanganMembers = useMemo(
+    () =>
+      filteredMembers.filter(
+        (m) => m.groupUnit === 'CADANGAN KEAHLIAN' || m.position === 'Cadangan Keahlian'
+      ),
+    [filteredMembers]
+  );
+
+  const multitalentaMembers = useMemo(
+    () =>
+      filteredMembers.filter(
+        (m) => m.groupUnit === 'KARYAWAN MULTITALENTA' || m.position === 'Karyawan Multitalenta'
+      ),
+    [filteredMembers]
+  );
+
   const openCreateModal = (presetGroup?: OrgGroupUnit, presetPosition?: OrgPosition) => {
     const groupUnit: OrgGroupUnit = presetGroup || 'GRUP A';
-    const defaultPos: OrgPosition =
-      presetPosition || (groupUnit === 'PIMPINAN' ? 'Supervisor' : 'Anggota');
+    const valid = getValidPositionsForUnit(groupUnit);
+    const defaultPos: OrgPosition = presetPosition || valid[0];
     setForm({
       ...INITIAL_FORM,
       groupUnit,
@@ -183,8 +233,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
   };
 
   const handleGroupUnitChange = (nextUnit: OrgGroupUnit) => {
-    const validPositions =
-      nextUnit === 'PIMPINAN' ? ORG_LEADERSHIP_POSITIONS : ORG_OPERATIONAL_POSITIONS;
+    const validPositions = getValidPositionsForUnit(nextUnit);
     const nextPosition = validPositions.includes(form.position)
       ? form.position
       : validPositions[0];
@@ -283,8 +332,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
     }
   };
 
-  const availablePositions =
-    form.groupUnit === 'PIMPINAN' ? ORG_LEADERSHIP_POSITIONS : ORG_OPERATIONAL_POSITIONS;
+  const availablePositions = getValidPositionsForUnit(form.groupUnit);
 
   return (
     <section className="bg-white border border-slate-200 rounded-xl p-5 sm:p-6 space-y-5">
@@ -308,22 +356,51 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {tr(
-              'Supervisor, Admin Statistik (maks. 3 orang), Foreman, Wakil Foreman, serta Grup A, Grup B, dan Grup C (maks. 20 karyawan/grup).',
-              '主管、统计文员（最多 3 人）、班组长、副班组长，以及 A 组、B 组与 C 组（每组最多 20 人）。'
+              'Supervisor (1), Sekretaris (1), Admin (3), Cadangan Keahlian (1), Karyawan Multitalenta, serta Grup A, B, C (PJ, Wakil PJ & 20 Anggota/grup).',
+              '主管 (1)、秘书 (1)、行政/统计 (3)、技能储备 (1)、多能工，以及 A/B/C 组（每组负责人、副负责人及 20 名成员）。'
             )}
           </p>
         </div>
 
-        {canManageOrg && (
-          <button
-            type="button"
-            onClick={() => openCreateModal('GRUP A', 'Anggota')}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] text-white text-xs sm:text-sm font-semibold hover:bg-[#1a3a5c] transition-colors min-h-[42px] whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>{tr('Tambah Personel QM-GP', '添加 QM-GP 人员')}</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg border border-slate-200">
+            <button
+              type="button"
+              onClick={() => setViewMode('chart')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'chart'
+                  ? 'bg-white text-[#102A43] border border-slate-200'
+                  : 'text-slate-600 hover:text-[#102A43]'
+              }`}
+            >
+              <Network className="w-3.5 h-3.5" />
+              <span>{tr('Bagan Struktur', '架构图')}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('list')}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                viewMode === 'list'
+                  ? 'bg-white text-[#102A43] border border-slate-200'
+                  : 'text-slate-600 hover:text-[#102A43]'
+              }`}
+            >
+              <List className="w-3.5 h-3.5" />
+              <span>{tr('Daftar & Filter', '列表与筛选')}</span>
+            </button>
+          </div>
+
+          {canManageOrg && (
+            <button
+              type="button"
+              onClick={() => openCreateModal('GRUP A', 'Anggota')}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] text-white text-xs sm:text-sm font-semibold hover:bg-[#1a3a5c] transition-colors min-h-[42px] whitespace-nowrap shrink-0 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{tr('Tambah Personel QM-GP', '添加 QM-GP 人员')}</span>
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Feedback Notice */}
@@ -348,44 +425,71 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
       )}
 
       {/* Quota Summary Strip (Flat single-elevation cells) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50/60">
+      <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-8 border border-slate-200 rounded-lg divide-y sm:divide-y-0 sm:divide-x divide-slate-200 bg-slate-50/60">
         <SummaryCell
-          label={tr('Total Personel', '总人数')}
+          label={tr('Total', '总人数')}
           value={`${stats.total}`}
-          sub={tr('Terdaftar di QM-GP', 'QM-GP 在册人数')}
+          sub={tr('Personel QM-GP', 'QM-GP 在册')}
         />
         <SummaryCell
           label={tr('Supervisor', '主管')}
-          value={`${stats.supervisorCount}`}
-          sub={tr('Pimpinan Divisi', '部门管理')}
+          value={`${stats.supervisorCount} / ${MAX_SUPERVISOR}`}
+          sub={tr('Kuota 1', '上限 1 人')}
+          warn={stats.supervisorCount >= MAX_SUPERVISOR}
         />
         <SummaryCell
-          label={tr('Admin Statistik', '统计文员')}
+          label={tr('Sekretaris', '秘书')}
+          value={`${stats.sekretarisCount} / ${MAX_SEKRETARIS}`}
+          sub={tr('Kuota 1', '上限 1 人')}
+          warn={stats.sekretarisCount >= MAX_SEKRETARIS}
+        />
+        <SummaryCell
+          label={tr('Admin', '行政/统计')}
           value={`${stats.adminStatCount} / ${MAX_ADMIN_STATISTIK}`}
-          sub={tr('Kuota 3 orang', '编制上限 3 人')}
+          sub={tr('Kuota 3', '上限 3 人')}
           warn={stats.adminStatCount >= MAX_ADMIN_STATISTIK}
+        />
+        <SummaryCell
+          label={tr('Cadangan', '技能储备')}
+          value={`${stats.cadanganCount} / ${MAX_CADANGAN_KEAHLIAN}`}
+          sub={tr('Keahlian', '上限 1 人')}
+          warn={stats.cadanganCount >= MAX_CADANGAN_KEAHLIAN}
         />
         {ORG_OPERATIONAL_GROUPS.map((grp) => (
           <SummaryCell
             key={grp}
             label={groupUnitLabel(grp)}
-            value={`${stats.groupCounts[grp]} / ${MAX_EMPLOYEES_PER_GROUP}`}
-            sub={tr('Maks. 20 karyawan', '上限 20 人')}
-            warn={stats.groupCounts[grp] >= MAX_EMPLOYEES_PER_GROUP}
+            value={`${stats.groupAnggotaCounts[grp]} / ${MAX_EMPLOYEES_PER_GROUP}`}
+            sub={tr('Anggota (+PJ/WPJ)', '成员 (+正副组长)')}
+            warn={stats.groupAnggotaCounts[grp] >= MAX_EMPLOYEES_PER_GROUP}
           />
         ))}
       </div>
 
-      {/* Filter & Navigation Tabs */}
+      {/* Visual Organizational Chart View */}
+      {viewMode === 'chart' && (
+        <OrgChartDiagram
+          members={members}
+          canManage={canManageOrg}
+          onAddPreset={(unit, pos) => openCreateModal(unit, pos)}
+          onEditMember={(member) => openEditModal(member)}
+        />
+      )}
+
+      {/* Filter & Navigation Tabs (List View) */}
+      {viewMode === 'list' && (
+      <div className="space-y-5">
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-1 p-1 bg-slate-100 rounded-lg">
           {(
             [
               { id: 'ALL', label: tr('Semua Struktur', '全部架构') },
-              { id: 'PIMPINAN', label: tr('Pimpinan & Statistik', '管理层与统计') },
-              { id: 'GRUP A', label: `${groupUnitLabel('GRUP A')} (${stats.groupCounts['GRUP A']}/20)` },
-              { id: 'GRUP B', label: `${groupUnitLabel('GRUP B')} (${stats.groupCounts['GRUP B']}/20)` },
-              { id: 'GRUP C', label: `${groupUnitLabel('GRUP C')} (${stats.groupCounts['GRUP C']}/20)` },
+              { id: 'PIMPINAN', label: tr('Pimpinan & Admin', '管理与行政') },
+              { id: 'CADANGAN KEAHLIAN', label: `${tr('Cadangan Keahlian', '技能储备')} (${stats.cadanganCount}/1)` },
+              { id: 'KARYAWAN MULTITALENTA', label: `${tr('Multitalenta', '多能工')} (${stats.multitalentaCount})` },
+              { id: 'GRUP A', label: `${groupUnitLabel('GRUP A')} (${stats.groupAnggotaCounts['GRUP A']}/20)` },
+              { id: 'GRUP B', label: `${groupUnitLabel('GRUP B')} (${stats.groupAnggotaCounts['GRUP B']}/20)` },
+              { id: 'GRUP C', label: `${groupUnitLabel('GRUP C')} (${stats.groupAnggotaCounts['GRUP C']}/20)` },
             ] as Array<{ id: GroupTab; label: string }>
           ).map((tab) => (
             <button
@@ -516,20 +620,119 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
         </div>
       )}
 
+      {/* Section 1b: Cadangan Keahlian & Karyawan Multitalenta */}
+      {(activeTab === 'ALL' ||
+        activeTab === 'CADANGAN KEAHLIAN' ||
+        activeTab === 'KARYAWAN MULTITALENTA') && (
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+          {(activeTab === 'ALL' || activeTab === 'CADANGAN KEAHLIAN') && (
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="bg-amber-50 border-b border-amber-200 px-4 py-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                  <div>
+                    <h3 className="font-display font-bold text-sm text-[#102A43]">
+                      {groupUnitLabel('CADANGAN KEAHLIAN')}
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      {tr(`Kuota: ${stats.cadanganCount} / 1 orang`, `编制：${stats.cadanganCount} / 1 人`)}
+                    </p>
+                  </div>
+                </div>
+                {canManageOrg && stats.cadanganCount < MAX_CADANGAN_KEAHLIAN && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateModal('CADANGAN KEAHLIAN', 'Cadangan Keahlian')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-amber-300 bg-white text-xs font-medium text-[#102A43] hover:bg-amber-100 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{tr('Tambah', '添加')}</span>
+                  </button>
+                )}
+              </div>
+              <div className="p-3 space-y-2">
+                {cadanganMembers.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-4">
+                    {tr('Belum ada personel Cadangan Keahlian.', '暂无技能储备人员。')}
+                  </p>
+                ) : (
+                  cadanganMembers.map((m) => (
+                    <MemberCompactRow
+                      key={m.id || m.idCardNumber}
+                      member={m}
+                      canEdit={canManageOrg}
+                      canDelete={canDelete}
+                      onEdit={() => openEditModal(m)}
+                      onDelete={() => setDeleteTarget(m)}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+
+          {(activeTab === 'ALL' || activeTab === 'KARYAWAN MULTITALENTA') && (
+            <div className="border border-slate-200 rounded-lg overflow-hidden">
+              <div className="bg-teal-50 border-b border-teal-200 px-4 py-3 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Layers className="w-4 h-4 text-teal-700" />
+                  <div>
+                    <h3 className="font-display font-bold text-sm text-[#102A43]">
+                      {groupUnitLabel('KARYAWAN MULTITALENTA')}
+                    </h3>
+                    <p className="text-[11px] text-slate-600">
+                      {tr(`Terdaftar: ${stats.multitalentaCount} orang`, `已登记：${stats.multitalentaCount} 人`)}
+                    </p>
+                  </div>
+                </div>
+                {canManageOrg && (
+                  <button
+                    type="button"
+                    onClick={() => openCreateModal('KARYAWAN MULTITALENTA', 'Karyawan Multitalenta')}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-teal-300 bg-white text-xs font-medium text-[#102A43] hover:bg-teal-100 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>{tr('Tambah', '添加')}</span>
+                  </button>
+                )}
+              </div>
+              <div className="p-3 space-y-2">
+                {multitalentaMembers.length === 0 ? (
+                  <p className="text-xs text-slate-400 text-center py-4">
+                    {tr('Belum ada Karyawan Multitalenta.', '暂无多能工人员。')}
+                  </p>
+                ) : (
+                  multitalentaMembers.map((m) => (
+                    <MemberCompactRow
+                      key={m.id || m.idCardNumber}
+                      member={m}
+                      canEdit={canManageOrg}
+                      canDelete={canDelete}
+                      onEdit={() => openEditModal(m)}
+                      onDelete={() => setDeleteTarget(m)}
+                    />
+                  ))
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Section 2: Grup Operasional (GRUP A, GRUP B, GRUP C) */}
       <div className="space-y-4">
         {ORG_OPERATIONAL_GROUPS.filter(
           (grp) => activeTab === 'ALL' || activeTab === grp
         ).map((grp) => {
           const allGroupMembers = members.filter((m) => m.groupUnit === grp);
-          const groupTotalCount = allGroupMembers.length;
+          const anggotaTotalCount = allGroupMembers.filter((m) => m.position === 'Anggota').length;
           const visibleGroupMembers = filteredMembers.filter((m) => m.groupUnit === grp);
           const pjMembers = visibleGroupMembers.filter((m) => m.position === 'Penanggung Jawab');
           const wpjMembers = visibleGroupMembers.filter(
             (m) => m.position === 'Wakil Penanggung Jawab'
           );
           const regularMembers = visibleGroupMembers.filter((m) => m.position === 'Anggota');
-          const isGroupFull = groupTotalCount >= MAX_EMPLOYEES_PER_GROUP;
+          const isGroupFull = anggotaTotalCount >= MAX_EMPLOYEES_PER_GROUP;
 
           return (
             <div key={grp} className="border border-slate-200 rounded-lg overflow-hidden">
@@ -544,14 +747,14 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                       isGroupFull ? 'text-amber-700' : 'text-slate-600'
                     }`}
                   >
-                    {tr('Kapasitas', '编制')}: {groupTotalCount} / {MAX_EMPLOYEES_PER_GROUP}{' '}
-                    {tr('Karyawan', '人')}
+                    {tr('Anggota', '成员')}: {anggotaTotalCount} / {MAX_EMPLOYEES_PER_GROUP}{' '}
+                    {tr('orang', '人')}
                   </span>
                   <span className="text-[11px] text-slate-500">
                     {tr('PJ', '负责人')}:{' '}
-                    {allGroupMembers.filter((m) => m.position === 'Penanggung Jawab').length} ·{' '}
+                    {allGroupMembers.filter((m) => m.position === 'Penanggung Jawab').length}/1 ·{' '}
                     {tr('Wakil PJ', '副负责人')}:{' '}
-                    {allGroupMembers.filter((m) => m.position === 'Wakil Penanggung Jawab').length}
+                    {allGroupMembers.filter((m) => m.position === 'Wakil Penanggung Jawab').length}/1
                   </span>
                 </div>
 
@@ -583,7 +786,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                           {tr(`Penanggung Jawab ${grp}`, `${groupUnitLabel(grp)} 负责人`)}
                         </span>
                       </span>
-                      {canManageOrg && !isGroupFull && (
+                      {canManageOrg && pjMembers.length === 0 && (
                         <button
                           type="button"
                           onClick={() => openCreateModal(grp, 'Penanggung Jawab')}
@@ -624,7 +827,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                           {tr(`Wakil Penanggung Jawab ${grp}`, `${groupUnitLabel(grp)} 副负责人`)}
                         </span>
                       </span>
-                      {canManageOrg && !isGroupFull && (
+                      {canManageOrg && wpjMembers.length === 0 && (
                         <button
                           type="button"
                           onClick={() => openCreateModal(grp, 'Wakil Penanggung Jawab')}
@@ -706,6 +909,8 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
           );
         })}
       </div>
+      </div>
+      )}
 
       {/* Add / Edit Member Modal */}
       {modalOpen && (
@@ -825,14 +1030,20 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
                   >
                     <option value="PIMPINAN">{groupUnitLabel('PIMPINAN')}</option>
+                    <option value="CADANGAN KEAHLIAN">
+                      {tr('Cadangan Keahlian', '技能储备')} ({stats.cadanganCount}/1)
+                    </option>
+                    <option value="KARYAWAN MULTITALENTA">
+                      {tr('Karyawan Multitalenta', '多能工 / 复合人才')} ({stats.multitalentaCount})
+                    </option>
                     <option value="GRUP A">
-                      {groupUnitLabel('GRUP A')} ({stats.groupCounts['GRUP A']}/{MAX_EMPLOYEES_PER_GROUP})
+                      {groupUnitLabel('GRUP A')} ({stats.groupAnggotaCounts['GRUP A']}/{MAX_EMPLOYEES_PER_GROUP})
                     </option>
                     <option value="GRUP B">
-                      {groupUnitLabel('GRUP B')} ({stats.groupCounts['GRUP B']}/{MAX_EMPLOYEES_PER_GROUP})
+                      {groupUnitLabel('GRUP B')} ({stats.groupAnggotaCounts['GRUP B']}/{MAX_EMPLOYEES_PER_GROUP})
                     </option>
                     <option value="GRUP C">
-                      {groupUnitLabel('GRUP C')} ({stats.groupCounts['GRUP C']}/{MAX_EMPLOYEES_PER_GROUP})
+                      {groupUnitLabel('GRUP C')} ({stats.groupAnggotaCounts['GRUP C']}/{MAX_EMPLOYEES_PER_GROUP})
                     </option>
                   </select>
                 </label>

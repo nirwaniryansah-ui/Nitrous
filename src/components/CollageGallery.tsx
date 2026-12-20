@@ -96,33 +96,49 @@ export function CollageGallerySection({
       </div>
 
       {/* Editorial Asymmetric Collage Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 auto-rows-[150px] sm:auto-rows-[175px]">
+      <div
+        className={
+          displayPhotos.length === 6
+            ? 'grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4'
+            : 'grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 auto-rows-[150px] sm:auto-rows-[175px]'
+        }
+      >
         {displayPhotos.map((photo, idx) => {
-          const isLead = idx === 0;
+          const isSixLayout = displayPhotos.length === 6;
+          const isHeroPair = isSixLayout && idx < 2;
+          const isLead = !isSixLayout && idx === 0;
           const isWide = displayPhotos.length === 3 && idx === 2;
+          const spanClass = isHeroPair
+            ? 'col-span-2 h-[200px] sm:h-[235px] lg:h-[245px]'
+            : isSixLayout
+            ? 'col-span-1 h-[150px] sm:h-[175px]'
+            : isLead
+            ? 'col-span-2 row-span-2'
+            : isWide
+            ? 'col-span-2'
+            : 'col-span-1 row-span-1';
+
           return (
             <button
               key={photo.id || `${photo.imageUrl}-${idx}`}
               type="button"
               onClick={() => setLightboxIndex(idx)}
-              className={`group relative rounded-xl overflow-hidden border border-slate-200 bg-[#102A43] text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#2563A6] ${
-                isLead ? 'col-span-2 row-span-2' : isWide ? 'col-span-2' : 'col-span-1 row-span-1'
-              }`}
+              className={`group relative rounded-xl overflow-hidden border border-slate-200 bg-[#102A43] text-left cursor-pointer focus:outline-none focus:ring-2 focus:ring-[#2563A6] ${spanClass}`}
             >
               <img
                 src={photo.imageUrl}
                 alt={collageText(photo.title)}
                 loading="lazy"
-                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                className="w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
               />
               <div
                 aria-hidden="true"
-                className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/15 to-transparent"
+                className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent"
               />
               <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4 text-white">
                 <div
                   className={`font-display font-bold leading-snug ${
-                    isLead ? 'text-sm sm:text-lg' : 'text-xs sm:text-sm'
+                    isLead || isHeroPair ? 'text-sm sm:text-lg' : 'text-xs sm:text-sm'
                   }`}
                 >
                   {collageText(photo.title)}
@@ -130,7 +146,9 @@ export function CollageGallerySection({
                 {photo.caption && (
                   <p
                     className={`text-slate-200 mt-0.5 leading-snug ${
-                      isLead ? 'text-xs line-clamp-2' : 'text-[11px] line-clamp-1 hidden sm:block'
+                      isLead || isHeroPair
+                        ? 'text-xs line-clamp-2'
+                        : 'text-[11px] line-clamp-1 hidden sm:block'
                     }`}
                   >
                     {collageText(photo.caption)}
@@ -341,7 +359,7 @@ export function CollageManagerModal({
     setSuccessMsg(null);
     try {
       await seedDefaultCollagePresets(actor);
-      setSuccessMsg('4 foto kolase standar berhasil dimuat.');
+      setSuccessMsg(`${DEFAULT_COLLAGE_PRESETS.length} foto kolase standar berhasil dimuat.`);
       await onRefresh();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gagal memuat foto standar.');
@@ -487,7 +505,12 @@ export function CollageManagerModal({
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#2563A6] hover:underline cursor-pointer disabled:opacity-50"
                 >
                   <RotateCcw className="w-3.5 h-3.5" />
-                  <span>{tr('Simpan 4 Foto Default', '载入 4 张默认照片')}</span>
+                  <span>
+                    {tr(
+                      `Simpan ${DEFAULT_COLLAGE_PRESETS.length} Foto Default`,
+                      `载入 ${DEFAULT_COLLAGE_PRESETS.length} 张默认照片`
+                    )}
+                  </span>
                 </button>
               )}
             </div>
@@ -559,7 +582,7 @@ export function CollageManagerModal({
                   <span className="block text-[11px] font-medium text-slate-500">
                     {tr('Atau pilih cepat dari foto preset resmi:', '或快速选择官方预设照片：')}
                   </span>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
                     {DEFAULT_COLLAGE_PRESETS.map((preset) => (
                       <button
                         key={preset.imageUrl}
@@ -569,7 +592,7 @@ export function CollageManagerModal({
                           setTitle(preset.title);
                           setCaption(preset.caption);
                         }}
-                        className={`rounded-lg overflow-hidden border p-0.5 transition-colors cursor-pointer ${
+                        className={`rounded-lg overflow-hidden border bg-white text-left p-0.5 transition-colors cursor-pointer ${
                           previewDataUrl === preset.imageUrl
                             ? 'border-[#2563A6] ring-1 ring-[#2563A6]'
                             : 'border-slate-200 hover:border-slate-400'
@@ -579,8 +602,11 @@ export function CollageManagerModal({
                         <img
                           src={preset.imageUrl}
                           alt={collageText(preset.title)}
-                          className="w-full h-11 object-cover rounded"
+                          className="w-full h-12 object-cover object-[center_20%] rounded"
                         />
+                        <div className="px-1 py-1 text-[10px] font-medium text-slate-700 truncate">
+                          {collageText(preset.title)}
+                        </div>
                       </button>
                     ))}
                   </div>
@@ -613,8 +639,8 @@ export function CollageManagerModal({
               {photos.length === 0 && (
                 <span className="text-[11px] text-slate-500">
                   {tr(
-                    'Saat ini menampilkan 4 foto default bawaan aplikasi.',
-                    '当前显示系统内置的 4 张默认照片。'
+                    `Saat ini menampilkan ${DEFAULT_COLLAGE_PRESETS.length} foto default bawaan aplikasi.`,
+                    `当前显示系统内置的 ${DEFAULT_COLLAGE_PRESETS.length} 张默认照片。`
                   )}
                 </span>
               )}
@@ -623,8 +649,8 @@ export function CollageManagerModal({
             {photos.length === 0 ? (
               <div className="p-6 text-center rounded-xl border border-dashed border-slate-200 bg-slate-50/60 text-xs text-slate-500">
                 {tr(
-                  'Belum ada foto kustom tersimpan. Unggah foto baru di atas atau klik "Simpan 4 Foto Default" untuk mulai mengatur urutan dan keterangan.',
-                  '尚未保存自定义照片。请在上方上传新照片，或点击“载入 4 张默认照片”以开始调整顺序和说明。'
+                  `Belum ada foto kustom tersimpan. Unggah foto baru di atas atau klik "Simpan ${DEFAULT_COLLAGE_PRESETS.length} Foto Default" untuk mulai mengatur urutan dan keterangan.`,
+                  `尚未保存自定义照片。请在上方上传新照片，或点击“载入 ${DEFAULT_COLLAGE_PRESETS.length} 张默认照片”以开始调整顺序和说明。`
                 )}
               </div>
             ) : (

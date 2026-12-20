@@ -1472,25 +1472,70 @@ export async function saveOrgMember(
   }
 
   // Enforce operational capacity limits with user-friendly validation errors
+  if (member.position === 'Supervisor') {
+    const count = others.filter((m) => m.position === 'Supervisor').length;
+    if (count >= 1) {
+      throw new Error('Kuota Supervisor maksimal 1 orang sudah terpenuhi.');
+    }
+  }
+
+  if (member.position === 'Sekretaris') {
+    const count = others.filter((m) => m.position === 'Sekretaris').length;
+    if (count >= 1) {
+      throw new Error('Kuota Sekretaris maksimal 1 orang sudah terpenuhi.');
+    }
+  }
+
+  if (member.position === 'Admin' || member.position === 'Admin Statistik') {
+    const adminCount = others.filter(
+      (m) => m.position === 'Admin' || m.position === 'Admin Statistik'
+    ).length;
+    if (adminCount >= MAX_ADMIN_STATISTIK) {
+      throw new Error(
+        `Kuota Admin / Admin Statistik maksimal ${MAX_ADMIN_STATISTIK} orang sudah terpenuhi.`
+      );
+    }
+  }
+
+  if (member.position === 'Cadangan Keahlian' || member.groupUnit === 'CADANGAN KEAHLIAN') {
+    const count = others.filter(
+      (m) => m.position === 'Cadangan Keahlian' || m.groupUnit === 'CADANGAN KEAHLIAN'
+    ).length;
+    if (count >= 1) {
+      throw new Error('Kuota Cadangan Keahlian maksimal 1 orang sudah terpenuhi.');
+    }
+  }
+
   if (
     member.groupUnit === 'GRUP A' ||
     member.groupUnit === 'GRUP B' ||
     member.groupUnit === 'GRUP C'
   ) {
-    const groupCount = others.filter((m) => m.groupUnit === member.groupUnit).length;
-    if (groupCount >= MAX_EMPLOYEES_PER_GROUP) {
-      throw new Error(
-        `${member.groupUnit} sudah mencapai batas maksimal ${MAX_EMPLOYEES_PER_GROUP} karyawan.`
-      );
-    }
-  }
-
-  if (member.position === 'Admin Statistik') {
-    const adminStatCount = others.filter((m) => m.position === 'Admin Statistik').length;
-    if (adminStatCount >= MAX_ADMIN_STATISTIK) {
-      throw new Error(
-        `Kuota Admin Statistik maksimal ${MAX_ADMIN_STATISTIK} orang sudah terpenuhi.`
-      );
+    if (member.position === 'Penanggung Jawab') {
+      const pjCount = others.filter(
+        (m) => m.groupUnit === member.groupUnit && m.position === 'Penanggung Jawab'
+      ).length;
+      if (pjCount >= 1) {
+        throw new Error(`${member.groupUnit} sudah memiliki Penanggung Jawab (maks. 1 orang).`);
+      }
+    } else if (member.position === 'Wakil Penanggung Jawab') {
+      const wpjCount = others.filter(
+        (m) => m.groupUnit === member.groupUnit && m.position === 'Wakil Penanggung Jawab'
+      ).length;
+      if (wpjCount >= 1) {
+        throw new Error(
+          `${member.groupUnit} sudah memiliki Wakil Penanggung Jawab (maks. 1 orang).`
+        );
+      }
+    } else {
+      const anggotaCount = others.filter(
+        (m) => m.groupUnit === member.groupUnit && m.position === 'Anggota'
+      ).length;
+      if (anggotaCount >= MAX_EMPLOYEES_PER_GROUP) {
+        throw new Error(
+          `${member.groupUnit} sudah mencapai batas maksimal ${MAX_EMPLOYEES_PER_GROUP} anggota.`
+        );
+      }
     }
   }
 

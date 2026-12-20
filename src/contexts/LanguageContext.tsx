@@ -344,7 +344,9 @@ const PRODUCT_CATEGORY_SHORT_ZH: Record<string, string> = {
 };
 
 const GROUP_UNIT_ZH: Record<string, string> = {
-  PIMPINAN: '管理层与统计行政',
+  PIMPINAN: '管理层与行政支持',
+  'CADANGAN KEAHLIAN': '技能储备',
+  'KARYAWAN MULTITALENTA': '多能工 / 复合人才',
   'GRUP A': 'A 组',
   'GRUP B': 'B 组',
   'GRUP C': 'C 组',
@@ -352,7 +354,11 @@ const GROUP_UNIT_ZH: Record<string, string> = {
 
 const ORG_POSITION_ZH: Record<string, string> = {
   Supervisor: '主管',
+  Sekretaris: '秘书',
+  Admin: '行政管理员',
   'Admin Statistik': '统计文员',
+  'Cadangan Keahlian': '技能储备人员',
+  'Karyawan Multitalenta': '多能工',
   Foreman: '班组长',
   'Wakil Foreman': '副班组长',
   'Penanggung Jawab': '负责人',
@@ -401,6 +407,10 @@ const EVAL_STATUS_ZH: Record<string, string> = {
 };
 
 const COLLAGE_PRESET_ZH: Record<string, string> = {
+  'Kebersamaan Tim Divisi QM-GP': 'QM-GP 部门团队凝聚力合影',
+  'Solidaritas dan semangat kerja sama seluruh karyawan Divisi QM-GP dalam menjaga mutu.': 'QM-GP 部门全体员工团结协作、共同守护产品质量的风采。',
+  'Apresiasi Karyawan Berprestasi QM-GP': 'QM-GP 优秀员工表彰',
+  'Penghargaan atas dedikasi, disiplin, dan pencapaian kinerja unggul karyawan terbaik.': '表彰在工作敬业、纪律严明与卓越绩效方面表现突出的优秀员工。',
   'Area Pemeriksaan Slab Baja': '钢坯检验作业区',
   'Pengawasan mutu visual dan dimensi slab baja di kawasan PT IMIP.': 'PT IMIP 园区钢坯外观与尺寸质量监督现场。',
   'Jalur Inspeksi & Pengujian Material': '检验与材料测试产线',

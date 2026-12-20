@@ -289,6 +289,16 @@ export function ScreenSaverMode({
     return () => window.clearInterval(timer);
   }, [open]);
 
+  // Prevent background page scroll while Screen Saver overlay is open
+  useEffect(() => {
+    if (!open) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [open]);
+
   // Auto-advance slides
   useEffect(() => {
     if (!open || !isPlaying || editingBulletin) return;

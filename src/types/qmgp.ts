@@ -1031,6 +1031,16 @@ export const DEFAULT_COLLAGE_PRESETS: Array<{
   imageUrl: string;
 }> = [
   {
+    title: 'Kebersamaan Tim Divisi QM-GP',
+    caption: 'Solidaritas dan semangat kerja sama seluruh karyawan Divisi QM-GP dalam menjaga mutu.',
+    imageUrl: '/collage-preset-5.jpg',
+  },
+  {
+    title: 'Apresiasi Karyawan Berprestasi QM-GP',
+    caption: 'Penghargaan atas dedikasi, disiplin, dan pencapaian kinerja unggul karyawan terbaik.',
+    imageUrl: '/collage-preset-6.jpg',
+  },
+  {
     title: 'Area Pemeriksaan Slab Baja',
     caption: 'Pengawasan mutu visual dan dimensi slab baja di kawasan PT IMIP.',
     imageUrl: '/bg-imip-slab-1.jpg',
@@ -1130,13 +1140,30 @@ export const DEFAULT_LOCATIONS: string[] = [
   'PEMERIKSAAN 3F',
 ];
 
-export type OrgGroupUnit = 'PIMPINAN' | 'GRUP A' | 'GRUP B' | 'GRUP C';
-export const ORG_GROUP_UNITS: OrgGroupUnit[] = ['PIMPINAN', 'GRUP A', 'GRUP B', 'GRUP C'];
+export type OrgGroupUnit =
+  | 'PIMPINAN'
+  | 'CADANGAN KEAHLIAN'
+  | 'KARYAWAN MULTITALENTA'
+  | 'GRUP A'
+  | 'GRUP B'
+  | 'GRUP C';
+export const ORG_GROUP_UNITS: OrgGroupUnit[] = [
+  'PIMPINAN',
+  'CADANGAN KEAHLIAN',
+  'KARYAWAN MULTITALENTA',
+  'GRUP A',
+  'GRUP B',
+  'GRUP C',
+];
 export const ORG_OPERATIONAL_GROUPS: Array<'GRUP A' | 'GRUP B' | 'GRUP C'> = ['GRUP A', 'GRUP B', 'GRUP C'];
 
 export type OrgPosition =
   | 'Supervisor'
+  | 'Sekretaris'
+  | 'Admin'
   | 'Admin Statistik'
+  | 'Cadangan Keahlian'
+  | 'Karyawan Multitalenta'
   | 'Foreman'
   | 'Wakil Foreman'
   | 'Penanggung Jawab'
@@ -1145,16 +1172,28 @@ export type OrgPosition =
 
 export const ORG_LEADERSHIP_POSITIONS: OrgPosition[] = [
   'Supervisor',
+  'Sekretaris',
+  'Admin',
   'Admin Statistik',
   'Foreman',
   'Wakil Foreman',
 ];
+
+export const ORG_SPECIALIST_POSITIONS: OrgPosition[] = ['Cadangan Keahlian'];
+export const ORG_MULTITALENT_POSITIONS: OrgPosition[] = ['Karyawan Multitalenta', 'Anggota'];
 
 export const ORG_OPERATIONAL_POSITIONS: OrgPosition[] = [
   'Penanggung Jawab',
   'Wakil Penanggung Jawab',
   'Anggota',
 ];
+
+export function getValidPositionsForUnit(unit: OrgGroupUnit): OrgPosition[] {
+  if (unit === 'PIMPINAN') return ORG_LEADERSHIP_POSITIONS;
+  if (unit === 'CADANGAN KEAHLIAN') return ORG_SPECIALIST_POSITIONS;
+  if (unit === 'KARYAWAN MULTITALENTA') return ORG_MULTITALENT_POSITIONS;
+  return ORG_OPERATIONAL_POSITIONS;
+}
 
 export type OrgSkillLevel = 1 | 2 | 3 | 4 | 5;
 
@@ -1166,8 +1205,11 @@ export const ORG_SKILL_LABELS: Record<OrgSkillLevel, string> = {
   5: 'Level 5 — Ahli / Master',
 };
 
-export const MAX_EMPLOYEES_PER_GROUP = 20;
+export const MAX_SUPERVISOR = 1;
+export const MAX_SEKRETARIS = 1;
 export const MAX_ADMIN_STATISTIK = 3;
+export const MAX_CADANGAN_KEAHLIAN = 1;
+export const MAX_EMPLOYEES_PER_GROUP = 20;
 
 export interface OrgMember {
   id?: string;
