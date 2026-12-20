@@ -817,7 +817,7 @@ service cloud.firestore {
           && data.keys().hasOnly([
             'organizationId', 'companyName', 'department', 'division',
             'brandTitle', 'logoUrl', 'dashboardBgUrl',
-            'authorityMatrix', 'locations', 'madingBulletin', 'updatedBy', 'updatedAt'
+            'authorityMatrix', 'locations', 'madingBulletin', 'safetyVideo', 'updatedBy', 'updatedAt'
           ])
           && isValidOrg(data)
           && data.companyName is string && data.companyName.size() >= 2 && data.companyName.size() <= 120
@@ -836,6 +836,18 @@ service cloud.firestore {
             && data.madingBulletin.body is string && data.madingBulletin.body.size() <= 1500
             && data.madingBulletin.author is string && data.madingBulletin.author.size() <= 120
             && data.madingBulletin.updatedAt is string && data.madingBulletin.updatedAt.size() <= 40
+          ))
+          && (!('safetyVideo' in data) || (
+            data.safetyVideo is map
+            && data.safetyVideo.keys().hasAll(['title', 'description', 'videoUrl', 'updatedByName', 'updatedAt'])
+            && data.safetyVideo.keys().hasOnly(['title', 'description', 'videoUrl', 'storagePath', 'updatedByName', 'updatedAt'])
+            && data.safetyVideo.title is string && data.safetyVideo.title.size() >= 1 && data.safetyVideo.title.size() <= 150
+            && data.safetyVideo.description is string && data.safetyVideo.description.size() <= 400
+            && data.safetyVideo.videoUrl is string && data.safetyVideo.videoUrl.size() >= 1 && data.safetyVideo.videoUrl.size() <= 1000
+            && data.safetyVideo.videoUrl.matches('^(/assets/|https://|http://).+$')
+            && (!('storagePath' in data.safetyVideo) || (data.safetyVideo.storagePath is string && data.safetyVideo.storagePath.size() <= 300))
+            && data.safetyVideo.updatedByName is string && data.safetyVideo.updatedByName.size() >= 1 && data.safetyVideo.updatedByName.size() <= 120
+            && data.safetyVideo.updatedAt is string && data.safetyVideo.updatedAt.size() <= 40
           ))
           && isValidId(data.updatedBy)
           && data.updatedAt is timestamp;

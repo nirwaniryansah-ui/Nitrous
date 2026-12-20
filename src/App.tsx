@@ -22,6 +22,7 @@ import {
 } from './lib/dbService';
 import { listCollagePhotos, subscribeCollagePhotos } from './lib/collageService';
 import { CollageManagerModal } from './components/CollageGallery';
+import { SafetyVideoManagerModal } from './components/SafetyVideoManagerModal';
 import {
   getOfflineQueue,
   markOfflineItemStatus,
@@ -118,6 +119,7 @@ function MainWorkspace() {
   const [prefillCapaNcr, setPrefillCapaNcr] = useState<NcrRecord | null>(null);
   const [screenSaverOpen, setScreenSaverOpen] = useState(false);
   const [collageManagerOpen, setCollageManagerOpen] = useState(false);
+  const [safetyVideoManagerOpen, setSafetyVideoManagerOpen] = useState(false);
   const [idleScreenSaverMinutes, setIdleScreenSaverMinutes] = useState<number>(() => {
     try {
       const raw = localStorage.getItem('qmgp_idle_screensaver_min_v1');
@@ -449,6 +451,7 @@ function MainWorkspace() {
             onNavigate={setActiveModule}
             onOpenScreenSaver={() => setScreenSaverOpen(true)}
             onOpenCollageManager={() => setCollageManagerOpen(true)}
+            onOpenSafetyVideoManager={() => setSafetyVideoManagerOpen(true)}
             onRefresh={loadAllData}
           />
         )}
@@ -586,6 +589,7 @@ function MainWorkspace() {
           isAdmin={permissions.canManageSettings}
           canEditMading={permissions.canManageSettings || permissions.canEvaluateInspection}
           onOpenCollageManager={() => setCollageManagerOpen(true)}
+          onOpenSafetyVideoManager={() => setSafetyVideoManagerOpen(true)}
           onRefresh={loadAllData}
         />
       )}
@@ -599,6 +603,18 @@ function MainWorkspace() {
         onRefresh={async () => {
           const refreshed = await listCollagePhotos();
           setCollagePhotos(refreshed);
+        }}
+      />
+    )}
+
+    {permissions.canManageSettings && (
+      <SafetyVideoManagerModal
+        open={safetyVideoManagerOpen}
+        settings={settings}
+        onClose={() => setSafetyVideoManagerOpen(false)}
+        onRefresh={async () => {
+          const refreshed = await getSystemSettings();
+          setSettings(refreshed);
         }}
       />
     )}

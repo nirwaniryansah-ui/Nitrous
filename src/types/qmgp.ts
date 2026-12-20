@@ -992,13 +992,34 @@ export interface SystemSettings {
   authorityMatrix?: AuthorityMatrixConfig;
   locations?: string[];
   madingBulletin?: CustomMadingBulletin;
+  safetyVideo?: SafetyVideoConfig;
   updatedBy: string;
   updatedAt?: unknown;
+}
+
+export interface SafetyVideoConfig {
+  title: string;
+  description: string;
+  videoUrl: string;
+  storagePath?: string;
+  updatedByName: string;
+  updatedAt: string;
 }
 
 export const DEFAULT_BRAND_TITLE = 'PROFIL DIVISI QM-GP';
 export const DEFAULT_LOGO_URL = '/assets/aistudio/25_9d63ce08.png';
 export const DEFAULT_DASHBOARD_BG_URL = '/bg-imip-slab-1.jpg';
+export const DEFAULT_SAFETY_VIDEO_URL =
+  '/assets/aistudio/PT_TTRI_Shisa_Kanko_QM_GP__1__5f8e1cac.mp4';
+
+export const DEFAULT_SAFETY_VIDEO_CONFIG: SafetyVideoConfig = {
+  title: 'Panduan Shisa Kanko — Keselamatan K3 Divisi QM-GP',
+  description:
+    'Metode Lihat, Tunjuk, dan Ucapkan di area stockpile & gudang baja PT. TTRI (9 poin konfirmasi aman).',
+  videoUrl: DEFAULT_SAFETY_VIDEO_URL,
+  updatedByName: 'Divisi QM-GP PT. TTRI',
+  updatedAt: 'Bawaan Sistem',
+};
 
 export const DASHBOARD_BG_PRESETS: Array<{ label: string; url: string }> = [
   {

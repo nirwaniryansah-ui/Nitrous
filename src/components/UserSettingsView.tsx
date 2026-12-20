@@ -721,6 +721,7 @@ export function SettingsView({
           ...(settings?.logoUrl ? { logoUrl: settings.logoUrl } : {}),
           ...(settings?.dashboardBgUrl ? { dashboardBgUrl: settings.dashboardBgUrl } : {}),
           ...(settings?.madingBulletin ? { madingBulletin: settings.madingBulletin } : {}),
+          ...(settings?.safetyVideo ? { safetyVideo: settings.safetyVideo } : {}),
           authorityMatrix: matrix,
           locations: settings?.locations || DEFAULT_LOCATIONS,
         },

@@ -6,17 +6,21 @@ import {
   ChevronRight,
   Clock,
   Edit3,
+  Film,
   Image as ImageIcon,
   Maximize2,
   Minimize2,
   Monitor,
   Pause,
   Play,
+  Repeat,
   Settings2,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import {
@@ -33,6 +37,10 @@ import { useAuth } from '../contexts/AuthContext';
 import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
 import { saveMadingBulletin } from '../lib/dbService';
 import { resolveEffectiveCollagePhotos } from '../lib/collageService';
+import {
+  resolveEffectiveSafetyVideo,
+  resolveSafeVideoSource,
+} from '../lib/safetyVideoService';
 import {
   DEFAULT_BRAND_TITLE,
   DEFAULT_DASHBOARD_BG_URL,
@@ -65,6 +73,7 @@ interface ScreenSaverModeProps {
   isAdmin?: boolean;
   canEditMading?: boolean;
   onOpenCollageManager?: () => void;
+  onOpenSafetyVideoManager?: () => void;
   onRefresh?: () => Promise<void>;
 }
 
@@ -159,6 +168,7 @@ const SLIDE_LABELS = [
   'Prestasi & Pembelajaran',
   'Struktur & PJ Grup',
   'Kolase Foto Divisi',
+  'Video Keselamatan K3',
 ];
 
 const SLIDE_LABELS_ZH = [
@@ -167,6 +177,7 @@ const SLIDE_LABELS_ZH = [
   '表彰与经验学习',
   '组织架构与班组长',
   '部门照片拼图',
+  'K3 安全教育视频',
 ];
 
 function getTodayDateString(): string {
@@ -203,12 +214,26 @@ export function ScreenSaverMode({
   isAdmin = false,
   canEditMading = false,
   onOpenCollageManager,
+  onOpenSafetyVideoManager,
   onRefresh,
 }: ScreenSaverModeProps) {
   const effectiveCollage = useMemo(
     () => resolveEffectiveCollagePhotos(collagePhotos),
     [collagePhotos]
   );
+  const safetyVideo = useMemo(
+    () => resolveEffectiveSafetyVideo(settings),
+    [settings]
+  );
+  const resolvedVideoSrc = useMemo(
+    () => resolveSafeVideoSource(safetyVideo.videoUrl),
+    [safetyVideo.videoUrl]
+  );
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const [videoMuted, setVideoMuted] = useState(false);
+  const [videoLoop, setVideoLoop] = useState(false);
+  const [videoPaused, setVideoPaused] = useState(false);
+  const [autoplayMutedNotice, setAutoplayMutedNotice] = useState(false);
   const { profile } = useAuth();
   const {
     tr,
@@ -299,9 +324,9 @@ export function ScreenSaverMode({
     };
   }, [open]);
 
-  // Auto-advance slides
+  // Auto-advance slides (let K3 video play fully until onEnded when on Slide 5)
   useEffect(() => {
-    if (!open || !isPlaying || editingBulletin) return;
+    if (!open || !isPlaying || editingBulletin || activeSlide === 5) return;
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => {
         const next = (prev + 1) % SLIDE_LABELS.length;
@@ -312,7 +337,29 @@ export function ScreenSaverMode({
       });
     }, intervalSec * 1000);
     return () => window.clearInterval(timer);
-  }, [open, isPlaying, intervalSec, editingBulletin]);
+  }, [open, isPlaying, intervalSec, editingBulletin, activeSlide]);
+
+  // Attempt smooth autoplay when entering the K3 Safety Video slide
+  useEffect(() => {
+    if (!open || activeSlide !== 5 || resolvedVideoSrc.kind !== 'video') return;
+    const el = videoRef.current;
+    if (!el) return;
+    setAutoplayMutedNotice(false);
+    setVideoPaused(false);
+    el.currentTime = 0;
+    el.muted = videoMuted;
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.catch === 'function') {
+      playPromise.catch(() => {
+        el.muted = true;
+        setVideoMuted(true);
+        setAutoplayMutedNotice(true);
+        el.play().catch(() => {
+          setVideoPaused(true);
+        });
+      });
+    }
+  }, [open, activeSlide, resolvedVideoSrc.kind, resolvedVideoSrc.src]);
 
   // Keyboard shortcuts (Esc, Left, Right, Space)
   useEffect(() => {
@@ -630,7 +677,7 @@ export function ScreenSaverMode({
               key={label}
               type="button"
               onClick={() => setActiveSlide(idx)}
-              className={`px-3.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+              className={`px-2.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
                 activeSlide === idx
                   ? 'bg-[#2563A6] text-white'
                   : 'text-slate-300 hover:text-white hover:bg-white/8'
@@ -1377,6 +1424,186 @@ export function ScreenSaverMode({
                     </div>
                   );
                 })}
+              </div>
+            </div>
+          )}
+
+          {/* SLIDE 5: Video Keselamatan K3 (Shisa Kanko — Updatable by Admin) */}
+          {activeSlide === 5 && (
+            <div className="space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-emerald-300 flex items-center gap-1.5">
+                    <Film className="w-3.5 h-3.5 shrink-0" />
+                    <span>
+                      {tr(
+                        'Edukasi Keselamatan Kerja (K3) · Divisi QM-GP PT. TTRI',
+                        '职业健康与安全教育 (K3) · PT. TTRI QM-GP 部门'
+                      )}
+                    </span>
+                  </div>
+                  <h2 className="font-display font-bold text-xl sm:text-2xl lg:text-3xl text-white mt-0.5 truncate">
+                    {isZh &&
+                    safetyVideo.title === 'Panduan Shisa Kanko — Keselamatan K3 Divisi QM-GP'
+                      ? '指差呼称安全指南 — QM-GP 部门 K3 安全生产'
+                      : safetyVideo.title}
+                  </h2>
+                  {safetyVideo.description && (
+                    <p className="text-xs sm:text-sm text-slate-300 mt-0.5 line-clamp-1">
+                      {isZh &&
+                      safetyVideo.description.includes('Metode Lihat, Tunjuk, dan Ucapkan')
+                        ? 'PT. TTRI 堆场与钢材仓库“一看二指三口呼”9 项安全确认要点。'
+                        : safetyVideo.description}
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 shrink-0">
+                  {resolvedVideoSrc.kind === 'video' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const el = videoRef.current;
+                          if (!el) return;
+                          if (el.paused) {
+                            el.play().catch(() => {});
+                            setVideoPaused(false);
+                          } else {
+                            el.pause();
+                            setVideoPaused(true);
+                          }
+                        }}
+                        className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                      >
+                        {videoPaused ? (
+                          <Play className="w-3.5 h-3.5" />
+                        ) : (
+                          <Pause className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {videoPaused ? tr('Putar', '播放') : tr('Jeda', '暂停')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const nextMuted = !videoMuted;
+                          setVideoMuted(nextMuted);
+                          setAutoplayMutedNotice(false);
+                          if (videoRef.current) {
+                            videoRef.current.muted = nextMuted;
+                          }
+                        }}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                          autoplayMutedNotice
+                            ? 'bg-amber-500 hover:bg-amber-400 text-slate-950'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                      >
+                        {videoMuted ? (
+                          <VolumeX className="w-3.5 h-3.5" />
+                        ) : (
+                          <Volume2 className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {videoMuted
+                            ? tr('Aktifkan Suara', '开启声音')
+                            : tr('Suara Aktif', '声音已开')}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => setVideoLoop((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-semibold cursor-pointer ${
+                          videoLoop
+                            ? 'bg-emerald-600 text-white'
+                            : 'bg-white/10 hover:bg-white/20 text-white'
+                        }`}
+                        title={tr(
+                          'Ulangi video terus-menerus',
+                          '循环播放视频'
+                        )}
+                      >
+                        <Repeat className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">
+                          {videoLoop ? tr('Loop Aktif', '循环中') : tr('Loop', '循环')}
+                        </span>
+                      </button>
+                    </>
+                  )}
+
+                  {isAdmin && onOpenSafetyVideoManager && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        videoRef.current?.pause();
+                        setVideoPaused(true);
+                        onOpenSafetyVideoManager();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-xs font-semibold text-white cursor-pointer"
+                    >
+                      <Settings2 className="w-3.5 h-3.5" />
+                      <span>{tr('Ganti Video K3', '更换 K3 视频')}</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="relative mx-auto w-full max-w-5xl rounded-2xl overflow-hidden border border-white/15 bg-black shadow-2xl aspect-video max-h-[66vh]">
+                {resolvedVideoSrc.kind === 'iframe' ? (
+                  <iframe
+                    src={resolvedVideoSrc.src}
+                    title={safetyVideo.title}
+                    className="w-full h-full border-0"
+                    allow="autoplay; encrypted-media; fullscreen"
+                    allowFullScreen
+                  />
+                ) : (
+                  <video
+                    ref={videoRef}
+                    key={resolvedVideoSrc.src}
+                    src={resolvedVideoSrc.src}
+                    controls
+                    playsInline
+                    loop={videoLoop}
+                    muted={videoMuted}
+                    onPlay={() => setVideoPaused(false)}
+                    onPause={() => setVideoPaused(true)}
+                    onVolumeChange={(e) => {
+                      const el = e.currentTarget;
+                      setVideoMuted(el.muted || el.volume === 0);
+                      if (!el.muted && el.volume > 0) setAutoplayMutedNotice(false);
+                    }}
+                    onEnded={() => {
+                      if (!videoLoop && isPlaying) {
+                        setActiveSlide(0);
+                        setReflectionIdx((r) => (r + 1) % REFLECTION_PILLARS.length);
+                      }
+                    }}
+                    className="w-full h-full object-contain bg-black"
+                  />
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-300 max-w-5xl mx-auto">
+                <span>
+                  {resolvedVideoSrc.kind === 'video'
+                    ? tr(
+                        'Setelah video selesai, Screen Saver akan lanjut otomatis ke slide berikutnya.',
+                        '视频播放结束后，屏保将自动切换至下一页面。'
+                      )
+                    : tr(
+                        'Gunakan tombol panah untuk berpindah slide setelah selesai menonton video.',
+                        '观看结束后，请使用方向键切换幻灯片。'
+                      )}
+                </span>
+                <span className="text-slate-400">
+                  {tr('Diperbarui oleh', '更新者')}: {safetyVideo.updatedByName} ·{' '}
+                  {safetyVideo.updatedAt}
+                </span>
               </div>
             </div>
           )}

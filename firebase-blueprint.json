@@ -310,6 +310,7 @@
         "authorityMatrix": { "type": "object" },
         "locations": { "type": "object" },
         "madingBulletin": { "type": "object" },
+        "safetyVideo": { "type": "object" },
         "updatedBy": { "type": "string", "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

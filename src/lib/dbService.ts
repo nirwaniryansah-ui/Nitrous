@@ -977,6 +977,17 @@ export async function saveSystemSettings(
         updatedAt: sanitizeText(settings.madingBulletin.updatedAt, 40) || new Date().toISOString(),
       };
     }
+    if (settings.safetyVideo) {
+      const sv = settings.safetyVideo;
+      cleanPayload.safetyVideo = {
+        title: sanitizeText(sv.title, 150) || 'Panduan Shisa Kanko — Keselamatan K3 Divisi QM-GP',
+        description: sanitizeText(sv.description, 400),
+        videoUrl: sv.videoUrl.trim().slice(0, 1000),
+        ...(sv.storagePath ? { storagePath: sanitizeText(sv.storagePath, 300) } : {}),
+        updatedByName: sanitizeText(sv.updatedByName, 120) || actor.name,
+        updatedAt: sanitizeText(sv.updatedAt, 40) || new Date().toISOString().slice(0, 10),
+      };
+    }
 
     await setDoc(doc(db, 'settings', 'qmgp_main'), cleanPayload);
     await recordActivityLog({
@@ -1027,6 +1038,7 @@ export async function saveBrandingSettings(
       authorityMatrix: currentSettings?.authorityMatrix || DEFAULT_AUTHORITY_MATRIX,
       locations: currentSettings?.locations || DEFAULT_LOCATIONS,
       ...(currentSettings?.madingBulletin ? { madingBulletin: currentSettings.madingBulletin } : {}),
+      ...(currentSettings?.safetyVideo ? { safetyVideo: currentSettings.safetyVideo } : {}),
       ...(nextBrandTitle ? { brandTitle: nextBrandTitle } : {}),
       ...(nextLogoUrl ? { logoUrl: nextLogoUrl } : {}),
       ...(nextBgUrl ? { dashboardBgUrl: nextBgUrl } : {}),

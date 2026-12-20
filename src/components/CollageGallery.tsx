@@ -4,6 +4,7 @@ import {
   ArrowUp,
   ChevronLeft,
   ChevronRight,
+  Film,
   Image as ImageIcon,
   Lock,
   Monitor,
@@ -31,6 +32,7 @@ interface CollageGallerySectionProps {
   photos: CollagePhoto[];
   isAdmin: boolean;
   onOpenManager: () => void;
+  onOpenSafetyVideoManager?: () => void;
   onOpenScreenSaver?: () => void;
 }
 
@@ -38,6 +40,7 @@ export function CollageGallerySection({
   photos,
   isAdmin,
   onOpenManager,
+  onOpenSafetyVideoManager,
   onOpenScreenSaver,
 }: CollageGallerySectionProps) {
   const { tr, collageText } = useLanguage();
@@ -80,6 +83,16 @@ export function CollageGallerySection({
             >
               <Monitor className="w-3.5 h-3.5 text-[#2563A6]" />
               <span>{tr('Tampilkan Screen Saver', '打开屏保展示')}</span>
+            </button>
+          )}
+          {isAdmin && onOpenSafetyVideoManager && (
+            <button
+              type="button"
+              onClick={onOpenSafetyVideoManager}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-emerald-600/40 bg-emerald-50 hover:bg-emerald-100 text-xs font-semibold text-emerald-900 transition-colors cursor-pointer min-h-[38px]"
+            >
+              <Film className="w-3.5 h-3.5 text-emerald-700" />
+              <span>{tr('Video K3', 'K3 视频')}</span>
             </button>
           )}
           {isAdmin && (

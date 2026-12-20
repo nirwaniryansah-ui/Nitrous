@@ -45,6 +45,7 @@ interface DashboardViewProps {
   onNavigate: (module: NavModuleId) => void;
   onOpenScreenSaver?: () => void;
   onOpenCollageManager?: () => void;
+  onOpenSafetyVideoManager?: () => void;
   onRefresh: () => Promise<void>;
 }
 
@@ -60,6 +61,7 @@ export function DashboardView({
   onNavigate,
   onOpenScreenSaver,
   onOpenCollageManager,
+  onOpenSafetyVideoManager,
   onRefresh,
 }: DashboardViewProps) {
   const { profile } = useAuth();
@@ -357,6 +359,7 @@ export function DashboardView({
         photos={collagePhotos}
         isAdmin={isAdmin}
         onOpenManager={() => onOpenCollageManager?.()}
+        onOpenSafetyVideoManager={onOpenSafetyVideoManager}
         onOpenScreenSaver={onOpenScreenSaver}
       />
 
