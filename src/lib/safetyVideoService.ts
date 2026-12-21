@@ -1,6 +1,5 @@
 import { deleteField, doc, getDoc, serverTimestamp, updateDoc } from 'firebase/firestore';
-import { deleteObject, getDownloadURL, ref, uploadBytesResumable } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { recordActivityLog, saveSystemSettings } from './dbService';
 import {
   DEFAULT_AUTHORITY_MATRIX,
@@ -14,7 +13,7 @@ import {
   type UserRole,
 } from '../types/qmgp';
 
-export const MAX_SAFETY_VIDEO_BYTES = 25 * 1024 * 1024; // 25 MB (matches storage.rules)
+export const MAX_SAFETY_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB via server upload endpoint
 
 export interface ResolvedVideoSource {
   kind: 'video' | 'iframe';
@@ -24,7 +23,7 @@ export interface ResolvedVideoSource {
 export function isValidSafetyVideoUrl(rawUrl: string): boolean {
   const url = rawUrl.trim();
   if (!url || url.length > 1000) return false;
-  return /^(\/assets\/|https:\/\/|http:\/\/).+$/i.test(url);
+  return /^(\/assets\/|\/api\/safety-video\/file\/|https:\/\/|http:\/\/).+$/i.test(url);
 }
 
 /**
@@ -37,8 +36,8 @@ export function resolveSafeVideoSource(rawUrl: string): ResolvedVideoSource {
     return { kind: 'video', src: DEFAULT_SAFETY_VIDEO_CONFIG.videoUrl };
   }
 
-  // Local bundled asset
-  if (trimmed.startsWith('/assets/')) {
+  // Local bundled asset or server-streamed uploaded video
+  if (trimmed.startsWith('/assets/') || trimmed.startsWith('/api/safety-video/file/')) {
     return { kind: 'video', src: trimmed };
   }
 
@@ -99,6 +98,10 @@ export function resolveEffectiveSafetyVideo(
   return DEFAULT_SAFETY_VIDEO_CONFIG;
 }
 
+/**
+ * Uploads a video file directly to the authenticated Express server endpoint
+ * with live upload progress (avoids Firebase Storage bucket requirement).
+ */
 export async function uploadSafetyVideoFile(
   file: File,
   onProgress?: (pct: number) => void
@@ -110,53 +113,80 @@ export async function uploadSafetyVideoFile(
   }
   if (file.size > MAX_SAFETY_VIDEO_BYTES) {
     throw new Error(
-      `Ukuran video ${(file.size / (1024 * 1024)).toFixed(1)} MB melebihi batas maksimal 25 MB. Kompres video terlebih dahulu atau gunakan tautan YouTube / Google Drive.`
+      `Ukuran video ${(file.size / (1024 * 1024)).toFixed(1)} MB melebihi batas maksimal 50 MB. Kompres video terlebih dahulu atau gunakan tautan YouTube / Google Drive.`
     );
   }
 
-  const safeName = (sanitizeText(file.name, 120) || 'safety_video.mp4')
-    .replace(/[^\w.\-]+/g, '_')
-    .replace(/_+/g, '_');
-  const storagePath = `qmgp_documents/safety_videos/${Date.now()}_${safeName}`;
-  const storageRef = ref(storage, storagePath);
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Sesi login tidak ditemukan. Silakan masuk ulang terlebih dahulu.');
+  }
+  const idToken = await currentUser.getIdToken();
 
   return new Promise<{ videoUrl: string; storagePath: string }>((resolve, reject) => {
-    const task = uploadBytesResumable(storageRef, file, {
-      contentType: file.type || 'video/mp4',
-    });
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', '/api/safety-video/upload', true);
+    xhr.setRequestHeader('Authorization', `Bearer ${idToken}`);
+    xhr.setRequestHeader('Content-Type', file.type || 'video/mp4');
+    xhr.setRequestHeader('X-File-Name', encodeURIComponent(file.name || 'video_k3.mp4'));
 
-    task.on(
-      'state_changed',
-      (snap) => {
-        if (onProgress && snap.totalBytes > 0) {
-          onProgress(Math.round((snap.bytesTransferred / snap.totalBytes) * 100));
-        }
-      },
-      (err) => {
+    xhr.upload.onprogress = (ev) => {
+      if (onProgress && ev.lengthComputable && ev.total > 0) {
+        onProgress(Math.min(99, Math.round((ev.loaded / ev.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      let data: any = null;
+      try {
+        data = JSON.parse(xhr.responseText || '{}');
+      } catch {
+        data = null;
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300 && data?.videoUrl) {
+        onProgress?.(100);
+        resolve({
+          videoUrl: String(data.videoUrl),
+          storagePath: String(data.storagePath || ''),
+        });
+      } else {
         reject(
           new Error(
-            err?.message ||
-              'Gagal mengunggah video ke cloud storage. Anda juga dapat menggunakan tautan URL video (MP4 / YouTube / Google Drive).'
+            data?.error ||
+              `Gagal mengunggah video (status ${xhr.status}). Pastikan format MP4/WebM/MOV dan ukuran maks. 50 MB.`
           )
         );
-      },
-      async () => {
-        try {
-          const videoUrl = await getDownloadURL(task.snapshot.ref);
-          onProgress?.(100);
-          resolve({ videoUrl, storagePath });
-        } catch (urlErr: any) {
-          reject(new Error(urlErr?.message || 'Gagal memperoleh URL video dari cloud storage.'));
-        }
       }
-    );
+    };
+
+    xhr.onerror = () => {
+      reject(
+        new Error(
+          'Koneksi ke server terputus saat mengunggah video. Silakan coba lagi atau gunakan tautan URL video.'
+        )
+      );
+    };
+
+    xhr.onabort = () => {
+      reject(new Error('Unggahan video dibatalkan.'));
+    };
+
+    xhr.send(file);
   });
 }
 
 export async function deleteSafetyVideoStorageObject(storagePath?: string): Promise<void> {
-  if (!storagePath || !storagePath.startsWith('qmgp_documents/safety_videos/')) return;
+  if (!storagePath || !storagePath.startsWith('server:')) return;
+  const filename = storagePath.slice('server:'.length);
+  if (!filename || !/^[a-zA-Z0-9._-]+$/.test(filename)) return;
   try {
-    await deleteObject(ref(storage, storagePath));
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return;
+    await fetch(`/api/safety-video/file/${encodeURIComponent(filename)}`, {
+      method: 'DELETE',
+      headers: { Authorization: `Bearer ${token}` },
+    });
   } catch {
     // Ignore cleanup errors if object was already removed
   }

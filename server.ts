@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import path from 'path';
 import fs from 'fs';
+import crypto from 'crypto';
 import { createServer as createViteServer } from 'vite';
 import { GoogleGenAI } from '@google/genai';
 import { getApp, getApps, initializeApp } from 'firebase-admin/app';
@@ -152,6 +153,242 @@ async function startServer() {
       timestamp: new Date().toISOString(),
     });
   });
+
+  // --- K3 Safety Video Upload & Range Streaming (avoids unavailable Firebase Storage bucket) ---
+  const SAFETY_VIDEO_DIR = path.resolve(process.cwd(), 'uploads', 'safety_videos');
+  const MAX_SAFETY_VIDEO_BYTES = 50 * 1024 * 1024; // 50 MB
+  const SAFE_VIDEO_NAME_RE = /^[a-zA-Z0-9._-]+$/;
+  const VIDEO_MIME_BY_EXT: Record<string, string> = {
+    '.mp4': 'video/mp4',
+    '.m4v': 'video/mp4',
+    '.webm': 'video/webm',
+    '.mov': 'video/quicktime',
+  };
+
+  function ensureSafetyVideoDir(): void {
+    if (!fs.existsSync(SAFETY_VIDEO_DIR)) {
+      fs.mkdirSync(SAFETY_VIDEO_DIR, { recursive: true });
+    }
+  }
+
+  function resolveSafeVideoFilePath(filename: string): string | null {
+    if (!filename || filename.includes('..') || !SAFE_VIDEO_NAME_RE.test(filename)) {
+      return null;
+    }
+    const ext = path.extname(filename).toLowerCase();
+    if (!VIDEO_MIME_BY_EXT[ext]) return null;
+    const baseDir = path.resolve(SAFETY_VIDEO_DIR);
+    const resolved = path.resolve(baseDir, filename);
+    if (!resolved.startsWith(baseDir + path.sep)) return null;
+    return resolved;
+  }
+
+  const videoUploadBuckets = new Map<string, number[]>();
+  function videoUploadRateLimiter(
+    req: AuthenticatedRequest,
+    res: Response,
+    next: NextFunction
+  ): void {
+    const key = req.user?.uid || req.ip || 'anonymous';
+    const now = Date.now();
+    const fresh = (videoUploadBuckets.get(key) || []).filter((ts) => ts > now - 60_000);
+    if (fresh.length >= 10) {
+      res.status(429).json({
+        error: 'Terlalu banyak percobaan unggah video. Silakan tunggu 1 menit.',
+      });
+      return;
+    }
+    fresh.push(now);
+    videoUploadBuckets.set(key, fresh);
+    next();
+  }
+
+  app.post(
+    '/api/safety-video/upload',
+    requireFirebaseAuth,
+    videoUploadRateLimiter,
+    (req: AuthenticatedRequest, res: Response) => {
+      ensureSafetyVideoDir();
+
+      const rawHeaderName = String(req.headers['x-file-name'] || 'video_k3.mp4');
+      let decodedName = rawHeaderName;
+      try {
+        decodedName = decodeURIComponent(rawHeaderName);
+      } catch {
+        decodedName = rawHeaderName;
+      }
+      const ext = path.extname(decodedName).toLowerCase();
+      if (!VIDEO_MIME_BY_EXT[ext]) {
+        res.status(400).json({
+          error: 'Format file tidak didukung. Gunakan video MP4, WebM, atau MOV.',
+        });
+        return;
+      }
+
+      const contentTypeHeader = String(req.headers['content-type'] || '').toLowerCase();
+      if (
+        contentTypeHeader &&
+        !contentTypeHeader.startsWith('video/') &&
+        !contentTypeHeader.startsWith('application/octet-stream')
+      ) {
+        res.status(400).json({
+          error: 'Tipe konten file harus berupa video (MP4, WebM, atau MOV).',
+        });
+        return;
+      }
+
+      const declaredLen = Number(req.headers['content-length'] || 0);
+      if (declaredLen > MAX_SAFETY_VIDEO_BYTES) {
+        res.status(413).json({
+          error: 'Ukuran video melebihi batas maksimal 50 MB.',
+        });
+        return;
+      }
+
+      const baseStem = path
+        .basename(decodedName, ext)
+        .replace(/[^a-zA-Z0-9_-]+/g, '_')
+        .replace(/_+/g, '_')
+        .slice(0, 60) || 'video_k3';
+      const rand = crypto.randomBytes(4).toString('hex');
+      const storedFilename = `${Date.now()}_${rand}_${baseStem}${ext}`;
+      const targetPath = resolveSafeVideoFilePath(storedFilename);
+      if (!targetPath) {
+        res.status(400).json({ error: 'Nama file video tidak valid.' });
+        return;
+      }
+
+      let totalBytes = 0;
+      let aborted = false;
+      const writeStream = fs.createWriteStream(targetPath);
+
+      const cleanupPartial = () => {
+        writeStream.destroy();
+        fs.unlink(targetPath, () => {});
+      };
+
+      req.on('data', (chunk: Buffer) => {
+        if (aborted) return;
+        totalBytes += chunk.length;
+        if (totalBytes > MAX_SAFETY_VIDEO_BYTES) {
+          aborted = true;
+          cleanupPartial();
+          if (!res.headersSent) {
+            res.status(413).json({
+              error: 'Ukuran video melebihi batas maksimal 50 MB.',
+            });
+          }
+          req.destroy();
+        }
+      });
+
+      req.on('aborted', () => {
+        aborted = true;
+        cleanupPartial();
+      });
+
+      writeStream.on('error', (err) => {
+        console.error('Safety video write error:', err);
+        aborted = true;
+        cleanupPartial();
+        if (!res.headersSent) {
+          res.status(500).json({ error: 'Gagal menyimpan file video pada server.' });
+        }
+      });
+
+      writeStream.on('finish', () => {
+        if (aborted) return;
+        if (totalBytes === 0) {
+          cleanupPartial();
+          if (!res.headersSent) {
+            res.status(400).json({ error: 'File video kosong.' });
+          }
+          return;
+        }
+        res.status(201).json({
+          videoUrl: `/api/safety-video/file/${storedFilename}`,
+          storagePath: `server:${storedFilename}`,
+          fileSize: totalBytes,
+          contentType: VIDEO_MIME_BY_EXT[ext],
+        });
+      });
+
+      req.pipe(writeStream);
+    }
+  );
+
+  app.get('/api/safety-video/file/:filename', (req: Request, res: Response) => {
+    const rawParam = Array.isArray(req.params.filename)
+      ? req.params.filename[0]
+      : req.params.filename;
+    const filename = String(rawParam || '');
+    const targetPath = resolveSafeVideoFilePath(filename);
+    if (!targetPath || !fs.existsSync(targetPath)) {
+      res.status(404).json({ error: 'File video tidak ditemukan.' });
+      return;
+    }
+
+    const stat = fs.statSync(targetPath);
+    const fileSize = stat.size;
+    const ext = path.extname(filename).toLowerCase();
+    const contentType = VIDEO_MIME_BY_EXT[ext] || 'video/mp4';
+    const range = req.headers.range;
+
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+
+    if (range) {
+      const match = /^bytes=(\d*)-(\d*)$/.exec(range);
+      if (!match) {
+        res.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
+      const start = match[1] ? Number(match[1]) : 0;
+      const end = match[2] ? Math.min(Number(match[2]), fileSize - 1) : fileSize - 1;
+      if (isNaN(start) || isNaN(end) || start > end || start >= fileSize) {
+        res.status(416).setHeader('Content-Range', `bytes */${fileSize}`).end();
+        return;
+      }
+      const chunkSize = end - start + 1;
+      res.status(206);
+      res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
+      res.setHeader('Content-Length', chunkSize);
+      res.setHeader('Content-Type', contentType);
+      fs.createReadStream(targetPath, { start, end }).pipe(res);
+    } else {
+      res.setHeader('Content-Length', fileSize);
+      res.setHeader('Content-Type', contentType);
+      fs.createReadStream(targetPath).pipe(res);
+    }
+  });
+
+  app.delete(
+    '/api/safety-video/file/:filename',
+    requireFirebaseAuth,
+    (req: AuthenticatedRequest, res: Response) => {
+      const rawParam = Array.isArray(req.params.filename)
+        ? req.params.filename[0]
+        : req.params.filename;
+      const filename = String(rawParam || '');
+      const targetPath = resolveSafeVideoFilePath(filename);
+      if (!targetPath) {
+        res.status(400).json({ error: 'Nama file video tidak valid.' });
+        return;
+      }
+      if (!fs.existsSync(targetPath)) {
+        res.status(200).json({ deleted: false });
+        return;
+      }
+      fs.unlink(targetPath, (err) => {
+        if (err) {
+          console.error('Safety video delete error:', err);
+          res.status(500).json({ error: 'Gagal menghapus file video.' });
+          return;
+        }
+        res.json({ deleted: true });
+      });
+    }
+  );
 
   app.post('/api/ai/chat', requireFirebaseAuth, aiRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
     if (!ai) {

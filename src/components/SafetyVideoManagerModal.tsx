@@ -232,8 +232,8 @@ export function SafetyVideoManagerModal({
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
               {tr(
-                'Unggah video keselamatan K3 baru (MP4/WebM maks. 25 MB) atau tempel tautan YouTube / Google Drive / URL video langsung.',
-                '上传新的 K3 安全教育视频（MP4/WebM 最大 25 MB），或粘贴 YouTube / Google Drive / 视频直链。'
+                'Unggah video keselamatan K3 baru (MP4/WebM/MOV maks. 50 MB) atau tempel tautan YouTube / Google Drive / URL video langsung.',
+                '上传新的 K3 安全教育视频（MP4/WebM/MOV 最大 50 MB），或粘贴 YouTube / Google Drive / 视频直链。'
               )}
             </p>
           </div>

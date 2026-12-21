@@ -844,7 +844,7 @@ service cloud.firestore {
             && data.safetyVideo.title is string && data.safetyVideo.title.size() >= 1 && data.safetyVideo.title.size() <= 150
             && data.safetyVideo.description is string && data.safetyVideo.description.size() <= 400
             && data.safetyVideo.videoUrl is string && data.safetyVideo.videoUrl.size() >= 1 && data.safetyVideo.videoUrl.size() <= 1000
-            && data.safetyVideo.videoUrl.matches('^(/assets/|https://|http://).+$')
+            && data.safetyVideo.videoUrl.matches('^(/assets/|/api/safety-video/file/|https://|http://).+$')
             && (!('storagePath' in data.safetyVideo) || (data.safetyVideo.storagePath is string && data.safetyVideo.storagePath.size() <= 300))
             && data.safetyVideo.updatedByName is string && data.safetyVideo.updatedByName.size() >= 1 && data.safetyVideo.updatedByName.size() <= 120
             && data.safetyVideo.updatedAt is string && data.safetyVideo.updatedAt.size() <= 40
