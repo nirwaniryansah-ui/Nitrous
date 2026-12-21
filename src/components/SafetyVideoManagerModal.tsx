@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   Film,
   Link2,
   Lock,
@@ -53,6 +54,7 @@ export function SafetyVideoManagerModal({
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
+  const [previewError, setPreviewError] = useState(false);
 
   useEffect(() => {
     if (!open) return;
@@ -64,8 +66,13 @@ export function SafetyVideoManagerModal({
     setSourceMode(latest.videoUrl.startsWith('http') ? 'url' : 'upload');
     setErrorMsg(null);
     setSuccessMsg(null);
+    setPreviewError(false);
     setUploadPct(0);
   }, [open, settings]);
+
+  useEffect(() => {
+    setPreviewError(false);
+  }, [videoUrl]);
 
   useEffect(() => {
     if (!open) return;
@@ -271,6 +278,33 @@ export function SafetyVideoManagerModal({
                 allow="autoplay; encrypted-media; fullscreen"
                 allowFullScreen
               />
+            ) : previewError ? (
+              <div className="w-full h-full flex flex-col items-center justify-center gap-2.5 p-6 text-center bg-slate-900 text-slate-200">
+                <AlertTriangle className="w-8 h-8 text-amber-400" />
+                <div className="text-sm font-semibold text-white">
+                  {tr(
+                    'Pratinjau video gagal dimuat atau format tidak didukung browser.',
+                    '视频预览加载失败或浏览器不支持该格式。'
+                  )}
+                </div>
+                <p className="text-xs text-slate-400 max-w-md">
+                  {tr(
+                    'Pastikan file berformat MP4 (H.264)/WebM, tautan dapat diakses publik, atau unggah ulang video.',
+                    '请确认文件为 MP4 (H.264)/WebM 格式、链接可公开访问，或重新上传视频。'
+                  )}
+                </p>
+                {!isUsingDefault && (
+                  <button
+                    type="button"
+                    disabled={uploading || saving}
+                    onClick={handleRestoreDefault}
+                    className="mt-1 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    <span>{tr('Pakai Video Default', '使用默认视频')}</span>
+                  </button>
+                )}
+              </div>
             ) : (
               <video
                 key={previewSource.src}
@@ -278,6 +312,8 @@ export function SafetyVideoManagerModal({
                 controls
                 playsInline
                 preload="metadata"
+                onError={() => setPreviewError(true)}
+                onLoadedMetadata={() => setPreviewError(false)}
                 className="w-full h-full object-contain bg-black"
               />
             )}

@@ -208,7 +208,13 @@ async function startServer() {
     requireFirebaseAuth,
     videoUploadRateLimiter,
     (req: AuthenticatedRequest, res: Response) => {
-      ensureSafetyVideoDir();
+      try {
+        ensureSafetyVideoDir();
+      } catch (dirErr) {
+        console.error('Failed to ensure safety video directory:', dirErr);
+        res.status(500).json({ error: 'Direktori penyimpanan video pada server tidak dapat diakses.' });
+        return;
+      }
 
       const rawHeaderName = String(req.headers['x-file-name'] || 'video_k3.mp4');
       let decodedName = rawHeaderName;
@@ -225,11 +231,12 @@ async function startServer() {
         return;
       }
 
-      const contentTypeHeader = String(req.headers['content-type'] || '').toLowerCase();
+      const contentTypeHeader = String(req.headers['content-type'] || '').toLowerCase().trim();
       if (
         contentTypeHeader &&
         !contentTypeHeader.startsWith('video/') &&
-        !contentTypeHeader.startsWith('application/octet-stream')
+        !contentTypeHeader.startsWith('application/octet-stream') &&
+        !contentTypeHeader.startsWith('application/mp4')
       ) {
         res.status(400).json({
           error: 'Tipe konten file harus berupa video (MP4, WebM, atau MOV).',
@@ -238,7 +245,7 @@ async function startServer() {
       }
 
       const declaredLen = Number(req.headers['content-length'] || 0);
-      if (declaredLen > MAX_SAFETY_VIDEO_BYTES) {
+      if (Number.isFinite(declaredLen) && declaredLen > MAX_SAFETY_VIDEO_BYTES) {
         res.status(413).json({
           error: 'Ukuran video melebihi batas maksimal 50 MB.',
         });
@@ -260,15 +267,18 @@ async function startServer() {
 
       let totalBytes = 0;
       let aborted = false;
+      let finished = false;
       const writeStream = fs.createWriteStream(targetPath);
 
       const cleanupPartial = () => {
-        writeStream.destroy();
+        if (!writeStream.destroyed) {
+          writeStream.destroy();
+        }
         fs.unlink(targetPath, () => {});
       };
 
       req.on('data', (chunk: Buffer) => {
-        if (aborted) return;
+        if (aborted || finished) return;
         totalBytes += chunk.length;
         if (totalBytes > MAX_SAFETY_VIDEO_BYTES) {
           aborted = true;
@@ -282,35 +292,57 @@ async function startServer() {
         }
       });
 
-      req.on('aborted', () => {
-        aborted = true;
-        cleanupPartial();
+      const handleDisconnect = () => {
+        if (!finished && !res.writableEnded && !aborted) {
+          aborted = true;
+          cleanupPartial();
+        }
+      };
+
+      req.on('aborted', handleDisconnect);
+      req.on('close', handleDisconnect);
+
+      req.on('error', (err) => {
+        console.error('Safety video request stream error:', err);
+        if (!finished && !aborted) {
+          aborted = true;
+          cleanupPartial();
+          if (!res.headersSent) {
+            res.status(400).json({ error: 'Koneksi unggah video terputus.' });
+          }
+        }
       });
 
       writeStream.on('error', (err) => {
         console.error('Safety video write error:', err);
-        aborted = true;
-        cleanupPartial();
-        if (!res.headersSent) {
-          res.status(500).json({ error: 'Gagal menyimpan file video pada server.' });
+        if (!finished && !aborted) {
+          aborted = true;
+          cleanupPartial();
+          if (!res.headersSent) {
+            res.status(500).json({ error: 'Gagal menyimpan file video pada server.' });
+          }
         }
       });
 
       writeStream.on('finish', () => {
         if (aborted) return;
         if (totalBytes === 0) {
+          aborted = true;
           cleanupPartial();
           if (!res.headersSent) {
             res.status(400).json({ error: 'File video kosong.' });
           }
           return;
         }
-        res.status(201).json({
-          videoUrl: `/api/safety-video/file/${storedFilename}`,
-          storagePath: `server:${storedFilename}`,
-          fileSize: totalBytes,
-          contentType: VIDEO_MIME_BY_EXT[ext],
-        });
+        finished = true;
+        if (!res.headersSent) {
+          res.status(201).json({
+            videoUrl: `/api/safety-video/file/${storedFilename}`,
+            storagePath: `server:${storedFilename}`,
+            fileSize: totalBytes,
+            contentType: VIDEO_MIME_BY_EXT[ext],
+          });
+        }
       });
 
       req.pipe(writeStream);

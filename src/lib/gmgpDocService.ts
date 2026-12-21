@@ -182,6 +182,11 @@ export async function uploadGmgpDocumentFile(
       }
     }
 
+    if (errCode === 'storage/unknown' || errCode === 'storage/bucket-not-found') {
+      throw new Error(
+        'Layanan Firebase Storage belum aktif pada paket Firebase proyek ini. Untuk file > 340 KB, simpan file di Google Drive/cloud lalu tempel tautannya, atau aktifkan Firebase Storage di Firebase Console.'
+      );
+    }
     if (errCode === 'storage/unauthorized' || errCode === 'storage/unauthenticated') {
       throw new Error(
         'Akses unggah ke Firebase Storage ditolak. Pastikan aturan Firebase Storage (storage.rules) sudah diaktifkan pada proyek Firebase Console Anda.'

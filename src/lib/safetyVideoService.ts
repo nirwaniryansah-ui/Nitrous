@@ -151,12 +151,15 @@ export async function uploadSafetyVideoFile(
           storagePath: String(data.storagePath || ''),
         });
       } else {
-        reject(
-          new Error(
-            data?.error ||
-              `Gagal mengunggah video (status ${xhr.status}). Pastikan format MP4/WebM/MOV dan ukuran maks. 50 MB.`
-          )
-        );
+        let fallbackMsg = `Gagal mengunggah video (status ${xhr.status}). Pastikan format MP4/WebM/MOV dan ukuran maks. 50 MB.`;
+        if (xhr.status === 401) {
+          fallbackMsg = 'Sesi login tidak valid atau kedaluwarsa. Silakan masuk ulang lalu coba lagi.';
+        } else if (xhr.status === 413) {
+          fallbackMsg = 'Ukuran video terlalu besar untuk diunggah. Kompres di bawah 50 MB atau gunakan tautan YouTube / Google Drive.';
+        } else if (xhr.status === 502 || xhr.status === 503 || xhr.status === 504) {
+          fallbackMsg = 'Server sedang sibuk atau waktu unggah habis. Coba ulangi beberapa saat lagi atau gunakan tautan YouTube / Google Drive.';
+        }
+        reject(new Error(data?.error || fallbackMsg));
       }
     };
 
@@ -234,6 +237,17 @@ export async function saveSafetyVideoSettings(
         updatedBy: actor.uid,
         updatedAt: serverTimestamp(),
       });
+      await recordActivityLog({
+        userId: actor.uid,
+        userName: actor.name,
+        userRole: actor.role,
+        action: cleanVideo ? 'UPDATE' : 'DELETE',
+        module: 'Video Keselamatan K3 Screen Saver',
+        targetId: 'qmgp_main',
+        details: cleanVideo
+          ? `Memperbarui video K3 Screen Saver "${cleanVideo.title}"`
+          : 'Mengembalikan video K3 Screen Saver ke video bawaan Shisa Kanko',
+      });
     } else {
       await saveSystemSettings(
         {
@@ -256,18 +270,6 @@ export async function saveSafetyVideoSettings(
         actor
       );
     }
-
-    await recordActivityLog({
-      userId: actor.uid,
-      userName: actor.name,
-      userRole: actor.role,
-      action: cleanVideo ? 'UPDATE' : 'DELETE',
-      module: 'Video Keselamatan K3 Screen Saver',
-      targetId: 'qmgp_main',
-      details: cleanVideo
-        ? `Memperbarui video K3 Screen Saver "${cleanVideo.title}"`
-        : 'Mengembalikan video K3 Screen Saver ke video bawaan Shisa Kanko',
-    });
 
     if (prevStoragePath && prevStoragePath !== cleanVideo?.storagePath) {
       await deleteSafetyVideoStorageObject(prevStoragePath);

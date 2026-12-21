@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AlertTriangle,
   Award,
   CheckCircle2,
   ChevronLeft,
@@ -14,6 +15,7 @@ import {
   Pause,
   Play,
   Repeat,
+  RotateCcw,
   Settings2,
   ShieldCheck,
   TrendingDown,
@@ -45,6 +47,7 @@ import {
   DEFAULT_BRAND_TITLE,
   DEFAULT_DASHBOARD_BG_URL,
   DEFAULT_LOGO_URL,
+  DEFAULT_SAFETY_VIDEO_URL,
   ORG_OPERATIONAL_GROUPS,
   resolveDailyTargets,
   type CapaRecord,
@@ -225,15 +228,27 @@ export function ScreenSaverMode({
     () => resolveEffectiveSafetyVideo(settings),
     [settings]
   );
+  const [useFallbackVideo, setUseFallbackVideo] = useState(false);
   const resolvedVideoSrc = useMemo(
-    () => resolveSafeVideoSource(safetyVideo.videoUrl),
-    [safetyVideo.videoUrl]
+    () =>
+      resolveSafeVideoSource(
+        useFallbackVideo ? DEFAULT_SAFETY_VIDEO_URL : safetyVideo.videoUrl
+      ),
+    [safetyVideo.videoUrl, useFallbackVideo]
   );
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [videoMuted, setVideoMuted] = useState(false);
+  const videoMutedRef = useRef(videoMuted);
+  videoMutedRef.current = videoMuted;
   const [videoLoop, setVideoLoop] = useState(false);
   const [videoPaused, setVideoPaused] = useState(false);
+  const [videoError, setVideoError] = useState(false);
   const [autoplayMutedNotice, setAutoplayMutedNotice] = useState(false);
+
+  useEffect(() => {
+    setUseFallbackVideo(false);
+    setVideoError(false);
+  }, [safetyVideo.videoUrl]);
   const { profile } = useAuth();
   const {
     tr,
@@ -342,12 +357,19 @@ export function ScreenSaverMode({
   // Attempt smooth autoplay when entering the K3 Safety Video slide
   useEffect(() => {
     if (!open || activeSlide !== 5 || resolvedVideoSrc.kind !== 'video') return;
-    const el = videoRef.current;
-    if (!el) return;
+    setVideoError(false);
     setAutoplayMutedNotice(false);
     setVideoPaused(false);
-    el.currentTime = 0;
-    el.muted = videoMuted;
+    const el = videoRef.current;
+    if (!el) return;
+    try {
+      if (el.readyState >= 1) {
+        el.currentTime = 0;
+      }
+    } catch {
+      // Ignore seek error before metadata loads
+    }
+    el.muted = videoMutedRef.current;
     const playPromise = el.play();
     if (playPromise && typeof playPromise.catch === 'function') {
       playPromise.catch(() => {
@@ -1380,14 +1402,19 @@ export function ScreenSaverMode({
               </div>
 
               <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 auto-rows-[160px] sm:auto-rows-[205px]">
-                {effectiveCollage.slice(0, 6).map((photo, idx) => {
-                  const isLead = idx === 0;
-                  const isWide = effectiveCollage.length === 3 && idx === 2;
+                {effectiveCollage.slice(0, 6).map((photo, idx, arr) => {
+                  const isSixLayout = arr.length === 6;
+                  const isHero = isSixLayout ? idx < 2 : idx === 0;
+                  const isWide = !isSixLayout && arr.length === 3 && idx === 2;
                   return (
                     <div
                       key={photo.id || `ss-clg-${idx}`}
                       className={`relative rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-xl ${
-                        isLead
+                        isSixLayout
+                          ? isHero
+                            ? 'col-span-2 row-span-1 sm:row-span-2'
+                            : 'col-span-1 row-span-1'
+                          : isHero
                           ? 'col-span-2 row-span-2'
                           : isWide
                           ? 'col-span-2'
@@ -1397,7 +1424,7 @@ export function ScreenSaverMode({
                       <img
                         src={photo.imageUrl}
                         alt={collageText(photo.title)}
-                        className="w-full h-full object-cover"
+                        className="w-full h-full object-cover object-[center_22%]"
                       />
                       <div
                         aria-hidden="true"
@@ -1406,7 +1433,7 @@ export function ScreenSaverMode({
                       <div className="absolute inset-x-0 bottom-0 p-4 text-white">
                         <div
                           className={`font-display font-bold leading-snug ${
-                            isLead ? 'text-lg lg:text-xl' : 'text-sm'
+                            isHero ? 'text-lg lg:text-xl' : 'text-sm'
                           }`}
                         >
                           {collageText(photo.title)}
@@ -1414,7 +1441,7 @@ export function ScreenSaverMode({
                         {photo.caption && (
                           <p
                             className={`text-slate-200 mt-0.5 leading-snug ${
-                              isLead ? 'text-xs sm:text-sm line-clamp-2' : 'text-[11px] line-clamp-1'
+                              isHero ? 'text-xs sm:text-sm line-clamp-2' : 'text-[11px] line-clamp-1'
                             }`}
                           >
                             {collageText(photo.caption)}
@@ -1561,6 +1588,52 @@ export function ScreenSaverMode({
                     allow="autoplay; encrypted-media; fullscreen"
                     allowFullScreen
                   />
+                ) : videoError ? (
+                  <div className="w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center bg-slate-900/95 text-slate-200">
+                    <AlertTriangle className="w-10 h-10 text-amber-400" />
+                    <div className="font-display font-bold text-base sm:text-lg text-white">
+                      {tr(
+                        'Video keselamatan K3 tidak dapat dimuat',
+                        '无法加载 K3 安全教育视频'
+                      )}
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-300 max-w-md">
+                      {tr(
+                        'File video mungkin telah dipindahkan, formatnya tidak didukung browser, atau tautan tidak dapat diakses.',
+                        '视频文件可能已被移动、浏览器不支持该格式，或链接暂时无法访问。'
+                      )}
+                    </p>
+                    <div className="flex flex-wrap items-center justify-center gap-2 mt-1">
+                      {resolvedVideoSrc.src !== DEFAULT_SAFETY_VIDEO_URL && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setUseFallbackVideo(true);
+                            setVideoError(false);
+                          }}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>
+                            {tr(
+                              'Putar Video Default (Shisa Kanko)',
+                              '播放默认视频（指差呼称）'
+                            )}
+                          </span>
+                        </button>
+                      )}
+                      {isAdmin && onOpenSafetyVideoManager && (
+                        <button
+                          type="button"
+                          onClick={() => onOpenSafetyVideoManager()}
+                          className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-xs font-semibold text-white cursor-pointer"
+                        >
+                          <Settings2 className="w-3.5 h-3.5" />
+                          <span>{tr('Ganti Video K3', '更换 K3 视频')}</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
                 ) : (
                   <video
                     ref={videoRef}
@@ -1572,6 +1645,11 @@ export function ScreenSaverMode({
                     muted={videoMuted}
                     onPlay={() => setVideoPaused(false)}
                     onPause={() => setVideoPaused(true)}
+                    onError={() => {
+                      setVideoError(true);
+                      setVideoPaused(true);
+                    }}
+                    onLoadedData={() => setVideoError(false)}
                     onVolumeChange={(e) => {
                       const el = e.currentTarget;
                       setVideoMuted(el.muted || el.volume === 0);
