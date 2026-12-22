@@ -444,6 +444,11 @@ function MainWorkspace() {
             ncrs={ncrs}
             capas={capas}
             orgMembers={orgMembers}
+            inspections={inspections}
+            operationalConditions={operationalConditions}
+            stockpileTargets={stockpileTargets}
+            documents={documents}
+            products={products}
             collagePhotos={collagePhotos}
             settings={settings}
             loading={loadingData}

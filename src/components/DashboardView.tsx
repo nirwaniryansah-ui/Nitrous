@@ -26,13 +26,19 @@ import {
   DEFAULT_LOGO_URL,
   type CapaRecord,
   type CollagePhoto,
+  type InspectionRecord,
   type NcrRecord,
+  type OperationalCondition,
   type OrgMember,
+  type ProductMaster,
+  type QualityDocument,
+  type StockpileTarget,
   type SystemSettings,
 } from '../types/qmgp';
 import type { NavModuleId } from './Layout';
 import { OrgStructureSection } from './OrgStructureSection';
 import { CollageGallerySection } from './CollageGallery';
+import { GlobalDatabaseSearch } from './GlobalDatabaseSearch';
 import {
   ProfileRecognitionShowcase,
   type ShowcaseTab,
@@ -42,6 +48,11 @@ interface DashboardViewProps {
   ncrs: NcrRecord[];
   capas: CapaRecord[];
   orgMembers: OrgMember[];
+  inspections?: InspectionRecord[];
+  operationalConditions?: OperationalCondition[];
+  stockpileTargets?: StockpileTarget[];
+  documents?: QualityDocument[];
+  products?: ProductMaster[];
   collagePhotos?: CollagePhoto[];
   settings?: SystemSettings | null;
   loading: boolean;
@@ -58,6 +69,11 @@ export function DashboardView({
   ncrs,
   capas,
   orgMembers,
+  inspections = [],
+  operationalConditions = [],
+  stockpileTargets = [],
+  documents = [],
+  products = [],
   collagePhotos = [],
   settings,
   loading,
@@ -323,6 +339,20 @@ export function DashboardView({
           </div>
         </div>
       </section>
+
+      {/* Dashboard Pencarian Terpadu untuk Seluruh Database Platform */}
+      <GlobalDatabaseSearch
+        orgMembers={orgMembers}
+        ncrs={ncrs}
+        capas={capas}
+        inspections={inspections}
+        operationalConditions={operationalConditions}
+        stockpileTargets={stockpileTargets}
+        documents={documents}
+        products={products}
+        collagePhotos={collagePhotos}
+        onNavigate={onNavigate}
+      />
 
       {/* 6 Division Profile KPIs */}
       <section className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
