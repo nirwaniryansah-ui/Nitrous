@@ -1,4 +1,11 @@
 import PptxGenJS from 'pptxgenjs';
+import {
+  DEFAULT_SLIDE_TRANSITIONS,
+  enhancePptxWithTransitionsAndAnimations,
+  renderGlowOrbPng,
+  renderPptIconPng,
+  type PptIconKey,
+} from './pptxMotionAndIcons';
 
 export interface PptAssetMap {
   bgDark?: string;
@@ -100,6 +107,106 @@ const COLORS = {
 
 const FONT = 'Calibri';
 
+let animSeqCounter = 0;
+function resetAnimCounter() {
+  animSeqCounter = 0;
+}
+function nextAnimName(prefix: string): string {
+  return `${prefix}_${++animSeqCounter}`;
+}
+
+type IconMotionKind = 'anim_icon_float' | 'anim_icon_pulse' | 'anim_icon_rock' | 'anim_icon_spin';
+
+function addAnimatedIcon(
+  slide: PptxGenJS.Slide,
+  icon: PptIconKey,
+  bgHex: string,
+  x: number,
+  y: number,
+  size: number,
+  motion: IconMotionKind = 'anim_icon_float',
+  shape: 'squircle' | 'circle' = 'squircle'
+) {
+  const objName = nextAnimName(motion);
+  const data = renderPptIconPng(icon, bgHex, { shape, size: 192 });
+  if (data) {
+    slide.addImage({
+      data,
+      x,
+      y,
+      w: size,
+      h: size,
+      objectName: objName,
+    });
+  } else {
+    slide.addShape(shape === 'circle' ? 'ellipse' : 'roundRect', {
+      x,
+      y,
+      w: size,
+      h: size,
+      rectRadius: shape === 'circle' ? undefined : 0.08,
+      fill: { color: bgHex },
+      line: { color: COLORS.white, width: 1.0 },
+      objectName: objName,
+    });
+  }
+}
+
+function addAnimatedArrow(
+  slide: PptxGenJS.Slide,
+  x: number,
+  y: number,
+  size: number,
+  colorHex: string
+) {
+  const objName = nextAnimName('anim_arrow_slide');
+  const data = renderPptIconPng('arrowRight', colorHex, { bare: true, strokeHex: `#${colorHex}`, size: 128 });
+  if (data) {
+    slide.addImage({
+      data,
+      x,
+      y,
+      w: size,
+      h: size,
+      objectName: objName,
+    });
+  } else {
+    slide.addText('▶', {
+      x,
+      y,
+      w: size,
+      h: size,
+      fontFace: FONT,
+      fontSize: 13,
+      bold: true,
+      color: colorHex,
+      align: 'center',
+      valign: 'middle',
+      objectName: objName,
+    });
+  }
+}
+
+function addFloatingOrb(
+  slide: PptxGenJS.Slide,
+  hex: string,
+  x: number,
+  y: number,
+  size: number,
+  ringOnly = false
+) {
+  const data = renderGlowOrbPng(hex, 220, ringOnly);
+  if (!data) return;
+  slide.addImage({
+    data,
+    x,
+    y,
+    w: size,
+    h: size,
+    objectName: nextAnimName('anim_orb_float'),
+  });
+}
+
 function addDualLogoPill(
   slide: PptxGenJS.Slide,
   assets: PptAssetMap,
@@ -118,6 +225,7 @@ function addDualLogoPill(
     fill: { color: COLORS.white },
     line: { color: COLORS.slateBorder, width: 0.75 },
     shadow: { type: 'outer', color: '0F172A', blur: 6, offset: 2, angle: 90, opacity: 0.14 },
+    objectName: showTextLabel ? nextAnimName('anim_logo_in') : undefined,
   });
 
   // PT. TTRI Logo + label
@@ -215,6 +323,7 @@ function add3DCardPanel(
       w,
       h: imgH,
       sizing: { type: 'contain', w, h: imgH },
+      objectName: nextAnimName('anim_card_3d'),
     });
   }
   const pillY = y + h - 0.56;
@@ -227,6 +336,7 @@ function add3DCardPanel(
     fill: { color: badgeColor },
     line: { color: COLORS.white, width: 0.8 },
     shadow: { type: 'outer', color: '0F172A', blur: 5, offset: 2, angle: 90, opacity: 0.18 },
+    objectName: nextAnimName('anim_badge_pulse'),
   });
   slide.addText(
     [
@@ -288,6 +398,9 @@ function addHeader(
     color: COLORS.blue,
   });
 
+  // Subtle atmospheric corner accent orb on content slides
+  addFloatingOrb(slide, COLORS.sky, 11.75, 5.4, 2.1, true);
+
   // Dual title
   slide.addText(
     [
@@ -306,6 +419,7 @@ function addHeader(
       w: 9.25,
       h: 0.68,
       lineSpacingMultiple: 1.06,
+      objectName: nextAnimName('anim_hero_title'),
     }
   );
 
@@ -407,6 +521,7 @@ function addCard(
 }
 
 export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGenJS {
+  resetAnimCounter();
   const totalSlides = 13;
   const assets = options.assets || {};
   const stats = options.stats || {
@@ -443,6 +558,11 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       line: { color: COLORS.sky, width: 0 },
     });
 
+    // Atmospheric glowing orbs & rings
+    addFloatingOrb(s, COLORS.sky, 7.6, -0.6, 3.6, false);
+    addFloatingOrb(s, COLORS.blue, 10.6, 4.4, 3.4, false);
+    addFloatingOrb(s, COLORS.sky, 8.2, 0.25, 2.2, true);
+
     // Top-left Official Dual-Logo Showcase Pill (PT. TTRI & PT IMIP)
     addDualLogoPill(s, assets, 0.72, 0.56, 0.74, true);
 
@@ -455,6 +575,7 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       rectRadius: 0.08,
       fill: { color: COLORS.blue },
       line: { color: COLORS.sky, width: 0.6 },
+      objectName: nextAnimName('anim_slide_in'),
     });
     s.addText(
       [
@@ -480,6 +601,7 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       fontSize: 38,
       bold: true,
       color: COLORS.white,
+      objectName: nextAnimName('anim_hero_title'),
     });
 
     s.addText(
@@ -523,12 +645,12 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       { x: 0.72, y: 4.66, w: 7.8, h: 1.12, lineSpacingMultiple: 1.42 }
     );
 
-    // Bottom 4-stat glass strip
-    const stripStats = [
-      { val: `${stats.totalPersonel}`, id: 'Personel Pilot QM-GP', zh: '试点部门员工' },
-      { val: '11', id: 'Modul Siap Pakai', zh: '核心功能模块' },
-      { val: '6', id: 'Slide Layar & K3', zh: '看板与安全视频' },
-      { val: '2', id: 'Bahasa ID | 中文', zh: '实时双语切换' },
+    // Bottom 4-stat glass strip with animated icons
+    const stripStats: Array<{ val: string; id: string; zh: string; icon: PptIconKey; color: string; motion: IconMotionKind }> = [
+      { val: `${stats.totalPersonel}`, id: 'Personel Pilot QM-GP', zh: '试点部门员工', icon: 'users', color: COLORS.blue, motion: 'anim_icon_float' },
+      { val: '11', id: 'Modul Siap Pakai', zh: '核心功能模块', icon: 'layers', color: COLORS.indigo, motion: 'anim_icon_pulse' },
+      { val: '6', id: 'Slide Layar & K3', zh: '看板与安全视频', icon: 'video', color: COLORS.emerald, motion: 'anim_icon_rock' },
+      { val: '2', id: 'Bahasa ID | 中文', zh: '实时双语切换', icon: 'globe', color: COLORS.amber, motion: 'anim_icon_spin' },
     ];
     stripStats.forEach((st, i) => {
       const sx = 0.72 + i * 1.94;
@@ -540,11 +662,13 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
         rectRadius: 0.08,
         fill: { color: '153450', transparency: 14 },
         line: { color: COLORS.sky, width: 0.75 },
+        objectName: nextAnimName('anim_stat_pop'),
       });
+      addAnimatedIcon(s, st.icon, st.color, sx + 0.11, 6.09, 0.38, st.motion, 'circle');
       s.addText(st.val, {
-        x: sx,
-        y: 6.08,
-        w: 1.82,
+        x: sx + 0.44,
+        y: 6.07,
+        w: 1.24,
         h: 0.42,
         fontFace: FONT,
         fontSize: 22,
@@ -588,10 +712,21 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       totalSlides
     );
 
-    const challenges = [
+    const challenges: Array<{
+      num: string;
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      dId: string;
+      dZh: string;
+    }> = [
       {
         num: '01',
         color: COLORS.red,
+        icon: 'fileText',
+        motion: 'anim_icon_rock',
         tId: 'Pencatatan Manual & Tersebar',
         tZh: '手工记录分散且低效',
         dId: 'Laporan inspeksi baja lebar, balok, bulat, kondisi operasional serta catatan prestasi & pelanggaran tersebar di banyak file.',
@@ -600,6 +735,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '02',
         color: COLORS.amber,
+        icon: 'globe',
+        motion: 'anim_icon_spin',
         tId: 'Hambatan Lintas Bahasa',
         tZh: '跨语言管理沟通障碍',
         dId: 'Sebagian pimpinan berasal dari Tiongkok. Laporan satu bahasa memperlambat pemeriksaan, persetujuan & arahan.',
@@ -608,6 +745,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '03',
         color: COLORS.blue,
+        icon: 'lock',
+        motion: 'anim_icon_pulse',
         tId: 'Arsip Belum Terkendali',
         tZh: '内部文件缺乏统一管控',
         dId: 'Surat internal, SOP, WI, notulen rapat & foto belum memiliki kode unik, riwayat versi serta alur persetujuan.',
@@ -616,6 +755,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '04',
         color: COLORS.indigo,
+        icon: 'layers',
+        motion: 'anim_icon_float',
         tId: 'Belum Terpadu Lintas Divisi',
         tZh: '跨部门信息孤岛与追溯慢',
         dId: 'Target per-shift, kendala area, prestasi & pelanggaran tim perlu satu platform resmi yang dapat diakses seluruh karyawan.',
@@ -630,34 +771,14 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       const y = 1.36 + row * 2.18;
       addCard(s, x, y, 4.2, 1.98, c.color);
 
-      s.addShape('roundRect', {
-        x: x + 0.18,
-        y: y + 0.18,
-        w: 0.48,
-        h: 0.4,
-        rectRadius: 0.06,
-        fill: { color: c.color },
-        line: { color: c.color, width: 0 },
-      });
-      s.addText(c.num, {
-        x: x + 0.18,
-        y: y + 0.18,
-        w: 0.48,
-        h: 0.4,
-        fontFace: FONT,
-        fontSize: 11,
-        bold: true,
-        color: COLORS.white,
-        align: 'center',
-        valign: 'middle',
-      });
+      addAnimatedIcon(s, c.icon, c.color, x + 0.18, y + 0.16, 0.54, c.motion, 'squircle');
 
       s.addText(
         [
-          { text: c.tId, options: { fontFace: FONT, fontSize: 11.4, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: c.tZh, options: { fontFace: FONT, fontSize: 9.6, bold: true, color: c.color } },
+          { text: `${c.num} · ${c.tId}`, options: { fontFace: FONT, fontSize: 10.9, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: c.tZh, options: { fontFace: FONT, fontSize: 9.5, bold: true, color: c.color } },
         ],
-        { x: x + 0.76, y: y + 0.14, w: 3.26, h: 0.52, valign: 'middle' }
+        { x: x + 0.82, y: y + 0.14, w: 3.2, h: 0.56, valign: 'middle' }
       );
 
       s.addText(
@@ -665,7 +786,7 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
           { text: c.dId, options: { fontFace: FONT, fontSize: 9.0, color: COLORS.slateText, breakLine: true, paraSpaceAfter: 4 } },
           { text: c.dZh, options: { fontFace: FONT, fontSize: 8.6, color: COLORS.slateZh } },
         ],
-        { x: x + 0.18, y: y + 0.74, w: 3.84, h: 1.12, lineSpacingMultiple: 1.2 }
+        { x: x + 0.18, y: y + 0.78, w: 3.84, h: 1.08, lineSpacingMultiple: 1.2 }
       );
     });
 
@@ -720,10 +841,21 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       totalSlides
     );
 
-    const goals = [
+    const goals: Array<{
+      code: string;
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      dId: string;
+      dZh: string;
+    }> = [
       {
         code: '01',
         color: COLORS.blue,
+        icon: 'users',
+        motion: 'anim_icon_float',
         tId: 'Digitalisasi SDM & Organisasi',
         tZh: '组织架构与技能数字化',
         dId: 'Struktur resmi QM-GP (Pimpinan, Admin Statistik, Grup A/B/C) & matriks skill 1–5.',
@@ -732,6 +864,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         code: '02',
         color: COLORS.navy,
+        icon: 'fileText',
+        motion: 'anim_icon_rock',
         tId: 'Pusat Dokumen Terkendali',
         tZh: '受控部门文件中心',
         dId: '10 kategori utama khusus GM-GP dengan kode unik, cloud nyata, revisi & approval.',
@@ -740,6 +874,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         code: '03',
         color: COLORS.emerald,
+        icon: 'target',
+        motion: 'anim_icon_pulse',
         tId: 'Monitoring Mutu & Evaluasi',
         tZh: '质量监控与客观评估',
         dId: 'Integrasi Inspeksi Harian, Operasi, pisah Prestasi vs Pelanggaran & 8 poin baku.',
@@ -748,6 +884,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         code: '04',
         color: COLORS.amber,
+        icon: 'globe',
+        motion: 'anim_icon_spin',
         tId: 'Standarisasi Dwibahasa',
         tZh: '全面双语协同（ID | 中文）',
         dId: 'Ganti bahasa instan untuk menu, catatan, kategori dokumen, 8 poin & mading.',
@@ -756,6 +894,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         code: '05',
         color: COLORS.indigo,
+        icon: 'rocket',
+        motion: 'anim_icon_float',
         tId: 'Integrasi Platform Resmi PT. TTRI',
         tZh: '接入公司官方平台全员可用',
         dId: 'Arsitektur modular, RBAC & ekspor standar agar mudah direplikasi dan diakses semua divisi/departemen.',
@@ -775,23 +915,13 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
         fill: { color: g.color },
         line: { color: g.color, width: 0 },
       });
-      s.addText(g.code, {
-        x: 0.82,
-        y,
-        w: 0.54,
-        h: 0.96,
-        fontFace: FONT,
-        fontSize: 18,
-        bold: true,
-        color: g.color,
-        valign: 'middle',
-      });
+      addAnimatedIcon(s, g.icon, g.color, 0.82, y + 0.21, 0.54, g.motion, 'circle');
       s.addText(
         [
-          { text: g.tId, options: { fontFace: FONT, fontSize: 11.2, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: g.tZh, options: { fontFace: FONT, fontSize: 9.4, bold: true, color: g.color } },
+          { text: `${g.code} · ${g.tId}`, options: { fontFace: FONT, fontSize: 10.6, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: g.tZh, options: { fontFace: FONT, fontSize: 9.2, bold: true, color: g.color } },
         ],
-        { x: 1.4, y: y + 0.08, w: 2.75, h: 0.8, valign: 'middle' }
+        { x: 1.46, y: y + 0.08, w: 2.74, h: 0.8, valign: 'middle' }
       );
       s.addShape('rect', {
         x: 4.24,
@@ -837,11 +967,11 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       totalSlides
     );
 
-    const layers = [
-      { id: '1. KONTEKS DIVISI', zh: '1. 业务背景', sub: 'QM-GP PT. TTRI\n专属部门场景', color: COLORS.navy },
-      { id: '2. STRUKTUR FITUR', zh: '2. 功能结构', sub: '10 kategori & 8 poin\n10分类与8条款', color: COLORS.blue },
-      { id: '3. KEAMANAN & CLOUD', zh: '3. 安全与云端', sub: 'RBAC & Audit Log\n真实云端存储', color: COLORS.emerald },
-      { id: '4. UX & DWIBAHASA', zh: '4. 体验与双语', sub: 'ID ↔ 简体中文\n全屏看板展示', color: COLORS.amber },
+    const layers: Array<{ id: string; zh: string; sub: string; color: string; icon: PptIconKey; motion: IconMotionKind }> = [
+      { id: '1. KONTEKS DIVISI', zh: '1. 业务背景', sub: 'QM-GP PT. TTRI\n专属部门场景', color: COLORS.navy, icon: 'building', motion: 'anim_icon_float' },
+      { id: '2. STRUKTUR FITUR', zh: '2. 功能结构', sub: '10 kategori & 8 poin\n10分类与8条款', color: COLORS.blue, icon: 'layers', motion: 'anim_icon_pulse' },
+      { id: '3. KEAMANAN & CLOUD', zh: '3. 安全与云端', sub: 'RBAC & Audit Log\n真实云端存储', color: COLORS.emerald, icon: 'checkShield', motion: 'anim_icon_rock' },
+      { id: '4. UX & DWIBAHASA', zh: '4. 体验与双语', sub: 'ID ↔ 简体中文\n全屏看板展示', color: COLORS.amber, icon: 'globe', motion: 'anim_icon_spin' },
     ];
 
     layers.forEach((l, i) => {
@@ -855,27 +985,19 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
         fill: { color: l.color },
         line: { color: l.color, width: 0 },
         shadow: { type: 'outer', color: '0F172A', blur: 5, offset: 2, angle: 90, opacity: 0.14 },
+        objectName: nextAnimName('anim_slide_in'),
       });
+      addAnimatedIcon(s, l.icon, COLORS.sky, x + 0.1, 1.54, 0.48, l.motion, 'circle');
       s.addText(
         [
-          { text: l.id, options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.white, breakLine: true } },
-          { text: l.zh, options: { fontFace: FONT, fontSize: 9.4, bold: true, color: COLORS.skyLight, breakLine: true } },
-          { text: l.sub, options: { fontFace: FONT, fontSize: 8.4, color: 'E2E8F0' } },
+          { text: l.id, options: { fontFace: FONT, fontSize: 9.2, bold: true, color: COLORS.white, breakLine: true } },
+          { text: l.zh, options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.skyLight, breakLine: true } },
+          { text: l.sub, options: { fontFace: FONT, fontSize: 8.1, color: 'E2E8F0' } },
         ],
-        { x: x + 0.08, y: 1.35, w: 2.66, h: 0.88, align: 'center', valign: 'middle', lineSpacingMultiple: 1.13 }
+        { x: x + 0.62, y: 1.35, w: 2.1, h: 0.88, align: 'left', valign: 'middle', lineSpacingMultiple: 1.13 }
       );
       if (i < 3) {
-        s.addText('▶', {
-          x: x + 2.82,
-          y: 1.6,
-          w: 0.3,
-          h: 0.36,
-          fontFace: FONT,
-          fontSize: 13,
-          color: COLORS.blue,
-          align: 'center',
-          valign: 'middle',
-        });
+        addAnimatedArrow(s, x + 2.83, 1.64, 0.28, COLORS.blue);
       }
     });
 
@@ -960,12 +1082,13 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
 
     // Master Prompt Card 1 — Core Modules & Operations
     addCard(s, 0.58, 1.32, 4.3, 4.62, COLORS.blue);
+    addAnimatedIcon(s, 'cpu', COLORS.blue, 4.3, 1.46, 0.42, 'anim_icon_spin', 'squircle');
     s.addText(
       [
-        { text: 'BAGIAN A · IDENTITAS, OPERASI & DOKUMEN', options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.blue, breakLine: true } },
-        { text: '第一部分 · 架构、运营与文档中心', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.slateZh } },
+        { text: 'BAGIAN A · IDENTITAS, OPERASI & DOKUMEN', options: { fontFace: FONT, fontSize: 9.3, bold: true, color: COLORS.blue, breakLine: true } },
+        { text: '第一部分 · 架构、运营与文档中心', options: { fontFace: FONT, fontSize: 8.9, bold: true, color: COLORS.slateZh } },
       ],
-      { x: 0.78, y: 1.48, w: 3.9, h: 0.44 }
+      { x: 0.78, y: 1.48, w: 3.46, h: 0.44 }
     );
     s.addShape('roundRect', {
       x: 0.78,
@@ -996,12 +1119,13 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
 
     // Master Prompt Card 2 — Recognition, Reports, K3 & Visuals
     addCard(s, 5.08, 1.32, 4.3, 4.62, COLORS.emerald);
+    addAnimatedIcon(s, 'sparkles', COLORS.emerald, 8.8, 1.46, 0.42, 'anim_icon_pulse', 'squircle');
     s.addText(
       [
-        { text: 'BAGIAN B · SDM, LAPORAN, K3 & VISUAL', options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.emerald, breakLine: true } },
-        { text: '第二部分 · 奖惩、报表、K3 与视觉体验', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.slateZh } },
+        { text: 'BAGIAN B · SDM, LAPORAN, K3 & VISUAL', options: { fontFace: FONT, fontSize: 9.3, bold: true, color: COLORS.emerald, breakLine: true } },
+        { text: '第二部分 · 奖惩、报表、K3 与视觉体验', options: { fontFace: FONT, fontSize: 8.9, bold: true, color: COLORS.slateZh } },
       ],
-      { x: 5.28, y: 1.48, w: 3.9, h: 0.44 }
+      { x: 5.28, y: 1.48, w: 3.46, h: 0.44 }
     );
     s.addShape('roundRect', {
       x: 5.28,
@@ -1081,13 +1205,13 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       totalSlides
     );
 
-    const steps = [
-      { n: '1', color: COLORS.navy, tId: 'Identifikasi Masalah', tZh: '痛点调研', dId: 'Kendala inspeksi slab baja, arsip & komunikasi ID–中文.', dZh: '梳理钢坯检验、归档与中印尼沟通痛点。' },
-      { n: '2', color: COLORS.blue, tId: 'Perancangan Prompt', tZh: '提示词设计', dId: 'Susun kategori, status, peran & aturan evaluasi untuk AI.', dZh: '编写分类、状态、权限及评估规则提示词。' },
-      { n: '3', color: COLORS.blue, tId: 'Integrasi Cloud', tZh: '开发与云端', dId: 'Aplikasi web/PWA terhubung nyata ke Firebase Cloud.', dZh: '构建 Web/PWA 应用并接入真实云端存储。' },
-      { n: '4', color: COLORS.emerald, tId: 'Uji & Keamanan', tZh: '测试与加固', dId: 'Validasi 6 peran RBAC, mode offline & UI desktop/HP.', dZh: '验证六级权限、离线队列与跨端显示。' },
-      { n: '5', color: COLORS.amber, tId: 'Dwibahasa & K3', tZh: '双语与安全看板', dId: 'ID–中文 penuh, Screen Saver 6 slide, Video K3 & tema TTRI.', dZh: '深度双语、6 页全屏看板、K3 安全视频与品牌视觉。' },
-      { n: '6', color: COLORS.indigo, tId: 'Integrasi Perusahaan', tZh: '接入官方平台', dId: 'Deploy Cloud Run, SSO/IT review & buka untuk semua divisi.', dZh: '云端部署、IT 审核接入并面向全公司部门开放。' },
+    const steps: Array<{ n: string; color: string; icon: PptIconKey; motion: IconMotionKind; tId: string; tZh: string; dId: string; dZh: string }> = [
+      { n: '1', color: COLORS.navy, icon: 'eye', motion: 'anim_icon_pulse', tId: 'Identifikasi Masalah', tZh: '痛点调研', dId: 'Kendala inspeksi slab baja, arsip & komunikasi ID–中文.', dZh: '梳理钢坯检验、归档与中印尼沟通痛点。' },
+      { n: '2', color: COLORS.blue, icon: 'lightbulb', motion: 'anim_icon_rock', tId: 'Perancangan Prompt', tZh: '提示词设计', dId: 'Susun kategori, status, peran & aturan evaluasi untuk AI.', dZh: '编写分类、状态、权限及评估规则提示词。' },
+      { n: '3', color: COLORS.blue, icon: 'cloud', motion: 'anim_icon_float', tId: 'Integrasi Cloud', tZh: '开发与云端', dId: 'Aplikasi web/PWA terhubung nyata ke Firebase Cloud.', dZh: '构建 Web/PWA 应用并接入真实云端存储。' },
+      { n: '4', color: COLORS.emerald, icon: 'checkShield', motion: 'anim_icon_pulse', tId: 'Uji & Keamanan', tZh: '测试与加固', dId: 'Validasi 6 peran RBAC, mode offline & UI desktop/HP.', dZh: '验证六级权限、离线队列与跨端显示。' },
+      { n: '5', color: COLORS.amber, icon: 'hardHat', motion: 'anim_icon_rock', tId: 'Dwibahasa & K3', tZh: '双语与安全看板', dId: 'ID–中文 penuh, Screen Saver 6 slide, Video K3 & tema TTRI.', dZh: '深度双语、6 页全屏看板、K3 安全视频与品牌视觉。' },
+      { n: '6', color: COLORS.indigo, icon: 'rocket', motion: 'anim_icon_float', tId: 'Integrasi Perusahaan', tZh: '接入官方平台', dId: 'Deploy Cloud Run, SSO/IT review & buka untuk semua divisi.', dZh: '云端部署、IT 审核接入并面向全公司部门开放。' },
     ];
 
     steps.forEach((st, i) => {
@@ -1097,30 +1221,11 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       const y = 1.36 + row * 2.2;
       addCard(s, x, y, 2.8, 1.98, st.color);
 
-      s.addShape('ellipse', {
-        x: x + 0.18,
-        y: y + 0.2,
-        w: 0.44,
-        h: 0.44,
-        fill: { color: st.color },
-        line: { color: st.color, width: 0 },
-      });
-      s.addText(st.n, {
-        x: x + 0.18,
-        y: y + 0.2,
-        w: 0.44,
-        h: 0.44,
-        fontFace: FONT,
-        fontSize: 12.5,
-        bold: true,
-        color: COLORS.white,
-        align: 'center',
-        valign: 'middle',
-      });
+      addAnimatedIcon(s, st.icon, st.color, x + 0.16, y + 0.16, 0.5, st.motion, 'circle');
       s.addText(
         [
-          { text: st.tId, options: { fontFace: FONT, fontSize: 10.6, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: st.tZh, options: { fontFace: FONT, fontSize: 9.2, bold: true, color: st.color } },
+          { text: `${st.n}. ${st.tId}`, options: { fontFace: FONT, fontSize: 10.2, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: st.tZh, options: { fontFace: FONT, fontSize: 9.0, bold: true, color: st.color } },
         ],
         { x: x + 0.72, y: y + 0.14, w: 1.94, h: 0.54, valign: 'middle' }
       );
@@ -1184,9 +1289,18 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       totalSlides
     );
 
-    const modules = [
+    const modules: Array<{
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      items: Array<[string, string]>;
+    }> = [
       {
         color: COLORS.navy,
+        icon: 'users',
+        motion: 'anim_icon_float',
         tId: 'Profil Divisi & Galeri Kronologi',
         tZh: '部门主页与奖惩图文看板',
         items: [
@@ -1197,6 +1311,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.blue,
+        icon: 'clipboard',
+        motion: 'anim_icon_pulse',
         tId: 'Inspeksi Kualitas Harian',
         tZh: '每日质量检验（按班次）',
         items: [
@@ -1207,6 +1323,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.amber,
+        icon: 'clock',
+        motion: 'anim_icon_spin',
         tId: 'Laporan Operasi Harian',
         tZh: '每日运行报告',
         items: [
@@ -1217,6 +1335,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.red,
+        icon: 'award',
+        motion: 'anim_icon_rock',
         tId: 'Prestasi, Pelanggaran & Evaluasi',
         tZh: '个人/团队表彰、违规与整改',
         items: [
@@ -1234,12 +1354,14 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       const y = 1.34 + row * 2.74;
       addCard(s, x, y, 4.24, 2.52, m.color);
 
+      addAnimatedIcon(s, m.icon, m.color, x + 3.56, y + 0.14, 0.5, m.motion, 'squircle');
+
       s.addText(
         [
-          { text: m.tId, options: { fontFace: FONT, fontSize: 12.2, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: m.tZh, options: { fontFace: FONT, fontSize: 10, bold: true, color: m.color } },
+          { text: m.tId, options: { fontFace: FONT, fontSize: 11.7, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: m.tZh, options: { fontFace: FONT, fontSize: 9.8, bold: true, color: m.color } },
         ],
-        { x: x + 0.2, y: y + 0.15, w: 3.84, h: 0.5 }
+        { x: x + 0.2, y: y + 0.15, w: 3.3, h: 0.5 }
       );
 
       const runs: PptxGenJS.TextProps[] = [];
@@ -1331,9 +1453,19 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       );
     });
 
-    const bottomCards = [
+    const bottomCards: Array<{
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      dId: string;
+      dZh: string;
+    }> = [
       {
         color: COLORS.indigo,
+        icon: 'chartBar',
+        motion: 'anim_icon_pulse',
         tId: 'Reports ExcelJS & AI',
         tZh: 'ExcelJS 报表与 AI 分析',
         dId: 'Ekspor Excel 1 tabel berborder rapi (Status Target/Alasan utuh, kolom Wakil PJ), PDF & ringkasan AI.',
@@ -1341,6 +1473,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.navy,
+        icon: 'video',
+        motion: 'anim_icon_rock',
         tId: 'Screen Saver 6 Slide & K3',
         tZh: '6 页全屏看板与 K3 视频',
         dId: 'Tampil penuh tanpa tertutup: refleksi, target, prestasi/pelanggaran (foto+tim), PJ, kolase & Video K3 Shisa Kanko.',
@@ -1348,6 +1482,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.emerald,
+        icon: 'globe',
+        motion: 'anim_icon_spin',
         tId: 'Dwibahasa & Tema PT. TTRI',
         tZh: '双语体验与企业视觉主题',
         dId: 'Toggle ID | 简体中文 instan di seluruh UI, disertai latar modern korporat & K3 senada warna logo PT. TTRI.',
@@ -1358,12 +1494,13 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     bottomCards.forEach((bc, i) => {
       const x = 0.58 + i * 3.04;
       addCard(s, x, 3.82, 2.86, 2.98, bc.color);
+      addAnimatedIcon(s, bc.icon, bc.color, x + 0.18, 3.98, 0.48, bc.motion, 'squircle');
       s.addText(
         [
-          { text: bc.tId, options: { fontFace: FONT, fontSize: 11.4, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: bc.tZh, options: { fontFace: FONT, fontSize: 9.6, bold: true, color: bc.color } },
+          { text: bc.tId, options: { fontFace: FONT, fontSize: 10.6, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: bc.tZh, options: { fontFace: FONT, fontSize: 9.0, bold: true, color: bc.color } },
         ],
-        { x: x + 0.18, y: 4.02, w: 2.5, h: 0.54 }
+        { x: x + 0.74, y: 3.96, w: 1.96, h: 0.54, valign: 'middle' }
       );
       s.addText(
         [
@@ -1444,9 +1581,19 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       margin: 0.06,
     });
 
-    const pillars = [
+    const pillars: Array<{
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      dId: string;
+      dZh: string;
+    }> = [
       {
         color: COLORS.blue,
+        icon: 'cloud',
+        motion: 'anim_icon_float',
         tId: 'Cloud Nyata',
         tZh: '真实云端存储',
         dId: 'Data & file tersimpan di Cloud Firestore & Storage.',
@@ -1454,6 +1601,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.emerald,
+        icon: 'wifiOff',
+        motion: 'anim_icon_pulse',
         tId: 'Offline-Ready',
         tZh: '离线队列保障',
         dId: 'Tetap tersimpan saat sinyal lemah & sinkron otomatis.',
@@ -1461,6 +1610,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.amber,
+        icon: 'history',
+        motion: 'anim_icon_spin',
         tId: 'Audit Permanen',
         tZh: '全链路审计追踪',
         dId: 'Upload, edit, approval & hapus tercatat rapi.',
@@ -1470,19 +1621,20 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     pillars.forEach((p, idx) => {
       const y = 1.36 + idx * 1.84;
       addCard(s, 7.18, y, 2.32, 1.66, p.color);
+      addAnimatedIcon(s, p.icon, p.color, 7.34, y + 0.15, 0.44, p.motion, 'circle');
       s.addText(
         [
-          { text: p.tId, options: { fontFace: FONT, fontSize: 10.6, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: p.tZh, options: { fontFace: FONT, fontSize: 9.0, bold: true, color: p.color } },
+          { text: p.tId, options: { fontFace: FONT, fontSize: 10.2, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: p.tZh, options: { fontFace: FONT, fontSize: 8.6, bold: true, color: p.color } },
         ],
-        { x: 7.34, y: y + 0.14, w: 2.0, h: 0.46 }
+        { x: 7.84, y: y + 0.14, w: 1.54, h: 0.48, valign: 'middle' }
       );
       s.addText(
         [
           { text: p.dId, options: { fontFace: FONT, fontSize: 8.6, color: COLORS.slateText, breakLine: true, paraSpaceAfter: 3 } },
           { text: p.dZh, options: { fontFace: FONT, fontSize: 8.3, color: COLORS.slateZh } },
         ],
-        { x: 7.34, y: y + 0.68, w: 2.0, h: 0.86, lineSpacingMultiple: 1.18 }
+        { x: 7.34, y: y + 0.72, w: 2.0, h: 0.84, lineSpacingMultiple: 1.18 }
       );
     });
 
@@ -1513,10 +1665,21 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       totalSlides
     );
 
-    const empBenefits = [
+    const empBenefits: Array<{
+      num: string;
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      dId: string;
+      dZh: string;
+    }> = [
       {
         num: '01',
         color: COLORS.blue,
+        icon: 'zap',
+        motion: 'anim_icon_pulse',
         tId: 'Kerja Lapangan Cepat',
         tZh: '现场作业提效减负',
         dId: 'Mengurangi tulis ulang & rekap manual; input laporan & foto langsung dari HP.',
@@ -1525,6 +1688,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '02',
         color: COLORS.emerald,
+        icon: 'trophy',
+        motion: 'anim_icon_rock',
         tId: 'Target & Prestasi Jelas',
         tZh: '目标透明与正向激励',
         dId: 'Target Grup A/B/C jelas dengan grafik %; kinerja baik tercatat resmi di Prestasi.',
@@ -1533,6 +1698,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '03',
         color: COLORS.navy,
+        icon: 'fileText',
+        motion: 'anim_icon_float',
         tId: 'Akses Cepat SOP & 8 Poin',
         tZh: '制度文件随时可查',
         dId: 'SOP, instruksi kerja, notulen & 8 poin pedoman tersimpan rapi dalam satu aplikasi.',
@@ -1541,6 +1708,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '04',
         color: COLORS.amber,
+        icon: 'globe',
+        motion: 'anim_icon_spin',
         tId: 'Komunikasi ID – 中文',
         tZh: '中印尼沟通顺畅无碍',
         dId: 'Mode Mandarin Sederhana memudahkan koordinasi & laporan ke atasan Tiongkok.',
@@ -1549,6 +1718,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '05',
         color: COLORS.indigo,
+        icon: 'sparkles',
+        motion: 'anim_icon_pulse',
         tId: 'Literasi Digital & AI',
         tZh: '提升数字与 AI 素养',
         dId: 'Mendorong karyawan operasional menjadi inovator berbasis data & AI.',
@@ -1560,33 +1731,13 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       const y = 1.32 + i * 1.1;
       addCard(s, 0.58, y, 8.68, 0.96, b.color);
 
-      s.addShape('roundRect', {
-        x: 0.78,
-        y: y + 0.25,
-        w: 0.48,
-        h: 0.46,
-        rectRadius: 0.06,
-        fill: { color: b.color },
-        line: { color: b.color, width: 0 },
-      });
-      s.addText(b.num, {
-        x: 0.78,
-        y: y + 0.25,
-        w: 0.48,
-        h: 0.46,
-        fontFace: FONT,
-        fontSize: 11,
-        bold: true,
-        color: COLORS.white,
-        align: 'center',
-        valign: 'middle',
-      });
+      addAnimatedIcon(s, b.icon, b.color, 0.78, y + 0.21, 0.54, b.motion, 'squircle');
       s.addText(
         [
-          { text: b.tId, options: { fontFace: FONT, fontSize: 11.2, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: b.tZh, options: { fontFace: FONT, fontSize: 9.4, bold: true, color: b.color } },
+          { text: `${b.num} · ${b.tId}`, options: { fontFace: FONT, fontSize: 10.7, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: b.tZh, options: { fontFace: FONT, fontSize: 9.2, bold: true, color: b.color } },
         ],
-        { x: 1.38, y: y + 0.08, w: 2.68, h: 0.8, valign: 'middle' }
+        { x: 1.42, y: y + 0.08, w: 2.66, h: 0.8, valign: 'middle' }
       );
       s.addShape('rect', {
         x: 4.16,
@@ -1632,9 +1783,19 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       totalSlides
     );
 
-    const coBenefits = [
+    const coBenefits: Array<{
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      dId: string;
+      dZh: string;
+    }> = [
       {
         color: COLORS.blue,
+        icon: 'eye',
+        motion: 'anim_icon_pulse',
         tId: 'Visibilitas Real-Time',
         tZh: '管理层实时掌握全局',
         dId: 'Pantau kualitas inspeksi, delay, rasio prestasi vs pelanggaran & tindak lanjut dalam dua bahasa.',
@@ -1642,6 +1803,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.navy,
+        icon: 'checkShield',
+        motion: 'anim_icon_float',
         tId: 'Kepatuhan & Siap Audit',
         tZh: '标准化与审计可追溯',
         dId: '10 kategori dokumen, riwayat versi, persetujuan & log aktivitas tercatat rapi di cloud.',
@@ -1649,6 +1812,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.emerald,
+        icon: 'trendingUp',
+        motion: 'anim_icon_rock',
         tId: 'Hemat Biaya Vendor',
         tZh: '自主研发降本增效',
         dId: 'Dibangun mandiri oleh karyawan QM-GP dengan AI, mempercepat rilis & menekan biaya luar.',
@@ -1656,6 +1821,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         color: COLORS.amber,
+        icon: 'hardHat',
+        motion: 'anim_icon_float',
         tId: 'Budaya Mutu & K3',
         tZh: '强化纪律与跨国协同',
         dId: 'Screen Saver & kolase foto memperkuat disiplin SOP, K3 serta kolaborasi tim lokal & Tiongkok.',
@@ -1670,12 +1837,14 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       const y = 1.36 + row * 2.18;
       addCard(s, x, y, 4.2, 1.98, c.color);
 
+      addAnimatedIcon(s, c.icon, c.color, x + 0.18, y + 0.16, 0.52, c.motion, 'squircle');
+
       s.addText(
         [
-          { text: c.tId, options: { fontFace: FONT, fontSize: 12.0, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: c.tZh, options: { fontFace: FONT, fontSize: 9.8, bold: true, color: c.color } },
+          { text: c.tId, options: { fontFace: FONT, fontSize: 11.6, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: c.tZh, options: { fontFace: FONT, fontSize: 9.6, bold: true, color: c.color } },
         ],
-        { x: x + 0.2, y: y + 0.16, w: 3.8, h: 0.5 }
+        { x: x + 0.8, y: y + 0.16, w: 3.22, h: 0.52, valign: 'middle' }
       );
       s.addText(
         [
@@ -1742,41 +1911,63 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       'SATU PORTAL RESMI PT. TTRI — MODUL DAPAT DIAKTIFKAN PER DIVISI / DEPARTEMEN   |   PT. TTRI 统一官方门户 — 各部门模块化接入',
       { x: 0.82, y: 1.46, w: 11.7, h: 0.28, fontFace: FONT, fontSize: 10.2, bold: true, color: COLORS.blue }
     );
-    const divisions: Array<[string, string, string]> = [
-      ['QM-GP (Pilot ✓)', '质量检验试点', COLORS.emerald],
-      ['Produksi', '生产制造', COLORS.navy],
-      ['PPIC / Stockpile', '计划与堆场', COLORS.blue],
-      ['Maintenance', '设备维修', COLORS.indigo],
-      ['HSE / K3', '安全环保', COLORS.teal],
-      ['Logistik & Kirim', '物流发运', COLORS.amber],
-      ['HRD & Admin', '人事行政', COLORS.blue],
-      ['IT & Manajemen', '信息与管理层', COLORS.navy],
+    const divisions: Array<[string, string, string, PptIconKey]> = [
+      ['QM-GP (Pilot ✓)', '质量检验试点', COLORS.emerald, 'checkCircle'],
+      ['Produksi', '生产制造', COLORS.navy, 'factory'],
+      ['PPIC / Stockpile', '计划与堆场', COLORS.blue, 'layers'],
+      ['Maintenance', '设备维修', COLORS.indigo, 'wrench'],
+      ['HSE / K3', '安全环保', COLORS.teal, 'hardHat'],
+      ['Logistik & Kirim', '物流发运', COLORS.amber, 'truck'],
+      ['HRD & Admin', '人事行政', COLORS.blue, 'users'],
+      ['IT & Manajemen', '信息与管理层', COLORS.navy, 'cpu'],
     ];
-    divisions.forEach(([dId, dZh, clr], idx) => {
+    divisions.forEach(([dId, dZh, clr, iconKey], idx) => {
       const x = 0.8 + idx * 1.48;
       s.addShape('roundRect', {
         x,
         y: 1.88,
         w: 1.38,
-        h: 0.78,
+        h: 0.82,
         rectRadius: 0.07,
         fill: { color: clr },
         line: { color: COLORS.white, width: 0.6 },
+        objectName: nextAnimName('anim_slide_in'),
       });
+      addAnimatedIcon(
+        s,
+        iconKey,
+        clr,
+        x + 0.5,
+        1.78,
+        0.38,
+        idx % 2 === 0 ? 'anim_icon_float' : 'anim_icon_pulse',
+        'circle'
+      );
       s.addText(
         [
-          { text: dId, options: { fontFace: FONT, fontSize: 8.4, bold: true, color: COLORS.white, breakLine: true } },
-          { text: dZh, options: { fontFace: FONT, fontSize: 7.9, color: COLORS.skyLight } },
+          { text: dId, options: { fontFace: FONT, fontSize: 8.1, bold: true, color: COLORS.white, breakLine: true } },
+          { text: dZh, options: { fontFace: FONT, fontSize: 7.7, color: COLORS.skyLight } },
         ],
-        { x: x + 0.04, y: 1.92, w: 1.3, h: 0.7, align: 'center', valign: 'middle' }
+        { x: x + 0.04, y: 2.18, w: 1.3, h: 0.48, align: 'center', valign: 'middle' }
       );
     });
 
     // 4 Integration Architecture Pillars
-    const pillars = [
+    const pillars: Array<{
+      num: string;
+      color: string;
+      icon: PptIconKey;
+      motion: IconMotionKind;
+      tId: string;
+      tZh: string;
+      dId: string;
+      dZh: string;
+    }> = [
       {
         num: '01',
         color: COLORS.navy,
+        icon: 'shield',
+        motion: 'anim_icon_pulse',
         tId: 'Akses Terpusat & SSO',
         tZh: '统一门户与单点登录',
         dId: 'Tautkan URL platform ke intranet/portal resmi PT. TTRI dengan login email/ID Card perusahaan untuk seluruh karyawan (Web & PWA HP).',
@@ -1785,6 +1976,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '02',
         color: COLORS.blue,
+        icon: 'database',
+        motion: 'anim_icon_float',
         tId: 'Isolasi Data per Divisi',
         tZh: '多部门数据隔离与共享',
         dId: 'Struktur organizationId & divisionCode memisahkan data tiap departemen secara aman; direksi & auditor lintas divisi dapat melihat ringkasan.',
@@ -1793,6 +1986,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '03',
         color: COLORS.emerald,
+        icon: 'settings',
+        motion: 'anim_icon_spin',
         tId: 'Konfigurasi Mandiri',
         tZh: '零代码灵活配置',
         dId: 'Setiap divisi dapat menyesuaikan nama unit, lokasi area, jadwal shift, kategori dokumen, logo, latar K3, dan video safety dari menu Settings.',
@@ -1801,6 +1996,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '04',
         color: COLORS.teal,
+        icon: 'cloud',
+        motion: 'anim_icon_rock',
         tId: 'Standar Cloud & API',
         tZh: '标准云部署与安全运维',
         dId: 'Build produksi siap jalan di Google Cloud Run / server internal (Node.js + Firestore), dengan GEMINI_API_KEY aman sebagai Secret.',
@@ -1814,44 +2011,24 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       const x = 0.58 + col * 6.2;
       const y = 3.12 + row * 1.46;
       addCard(s, x, y, 5.97, 1.3, p.color);
-      s.addShape('roundRect', {
-        x: x + 0.16,
-        y: y + 0.22,
-        w: 0.46,
-        h: 0.4,
-        rectRadius: 0.06,
-        fill: { color: p.color },
-        line: { color: p.color, width: 0 },
-      });
-      s.addText(p.num, {
-        x: x + 0.16,
-        y: y + 0.22,
-        w: 0.46,
-        h: 0.4,
-        fontFace: FONT,
-        fontSize: 10.5,
-        bold: true,
-        color: COLORS.white,
-        align: 'center',
-        valign: 'middle',
-      });
+      addAnimatedIcon(s, p.icon, p.color, x + 0.16, y + 0.18, 0.48, p.motion, 'squircle');
       s.addText(
         [
-          { text: p.tId, options: { fontFace: FONT, fontSize: 10.6, bold: true, color: COLORS.navy, breakLine: true } },
-          { text: p.tZh, options: { fontFace: FONT, fontSize: 8.9, bold: true, color: p.color } },
+          { text: `${p.num} · ${p.tId}`, options: { fontFace: FONT, fontSize: 10.4, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: p.tZh, options: { fontFace: FONT, fontSize: 8.8, bold: true, color: p.color } },
         ],
-        { x: x + 0.72, y: y + 0.14, w: 5.05, h: 0.46 }
+        { x: x + 0.74, y: y + 0.14, w: 5.02, h: 0.46 }
       );
       s.addText(
         [
           { text: p.dId, options: { fontFace: FONT, fontSize: 8.4, color: COLORS.slateText, breakLine: true, paraSpaceAfter: 2 } },
           { text: p.dZh, options: { fontFace: FONT, fontSize: 8.0, color: COLORS.slateZh } },
         ],
-        { x: x + 0.72, y: y + 0.62, w: 5.05, h: 0.6, lineSpacingMultiple: 1.12 }
+        { x: x + 0.74, y: y + 0.62, w: 5.02, h: 0.6, lineSpacingMultiple: 1.12 }
       );
     });
 
-    // Bottom 3-Phase Rollout Bar
+    // Bottom 3-Phase Rollout Bar with animated directional arrows
     s.addShape('roundRect', {
       x: 0.58,
       y: 6.1,
@@ -1860,20 +2037,25 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       rectRadius: 0.08,
       fill: { color: COLORS.navy },
       line: { color: COLORS.sky, width: 0.75 },
+      objectName: nextAnimName('anim_badge_pulse'),
     });
-    s.addText(
-      [
-        {
-          text: 'TAHAP INTEGRASI:   ① Pilot QM-GP Selesai (Siap Uji)   ▶   ② Integrasi Tim IT, Domain & SSO Perusahaan   ▶   ③ Aktivasi Bertahap ke Seluruh Divisi & Karyawan PT. TTRI',
-          options: { fontFace: FONT, fontSize: 9.6, bold: true, color: COLORS.white, breakLine: true, paraSpaceAfter: 2 },
-        },
-        {
-          text: '上线阶段：① QM-GP 试点就绪  ▶  ② IT 团队对接域名与统一认证  ▶  ③ 分批推广覆盖 PT. TTRI 全体部门与员工',
-          options: { fontFace: FONT, fontSize: 8.9, color: COLORS.skyLight },
-        },
-      ],
-      { x: 0.8, y: 6.14, w: 11.72, h: 0.66, align: 'center', valign: 'middle' }
-    );
+    const phaseSpecs: Array<[number, string, string, string]> = [
+      [0.76, '① Pilot QM-GP Selesai', 'QM-GP 试点就绪', COLORS.emerald],
+      [4.76, '② Integrasi IT & SSO', 'IT 对接域名与统一认证', COLORS.blue],
+      [8.76, '③ Aktivasi Semua Divisi', '分批覆盖 PT. TTRI 全员', COLORS.sky],
+    ];
+    phaseSpecs.forEach(([px, idTxt, zhTxt, clr], idx) => {
+      s.addText(
+        [
+          { text: idTxt, options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.white, breakLine: true } },
+          { text: zhTxt, options: { fontFace: FONT, fontSize: 8.6, color: COLORS.skyLight } },
+        ],
+        { x: px, y: 6.17, w: 3.45, h: 0.6, align: 'center', valign: 'middle' }
+      );
+      if (idx < 2) {
+        addAnimatedArrow(s, px + 3.55, 6.32, 0.3, clr === COLORS.emerald ? '38BDF8' : 'FFFFFF');
+      }
+    });
   }
 
   // ==================== SLIDE 13: PENUTUP (DARK MODERN + DUAL LOGOS + 3D HERO CARD) ====================
@@ -1893,6 +2075,11 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       fill: { color: COLORS.sky },
       line: { color: COLORS.sky, width: 0 },
     });
+
+    // Atmospheric glowing orbs & rings
+    addFloatingOrb(s, COLORS.sky, 8.0, -0.5, 3.6, false);
+    addFloatingOrb(s, COLORS.emerald, 10.6, 4.4, 3.2, false);
+    addFloatingOrb(s, COLORS.sky, 0.3, 4.8, 2.3, true);
 
     // Top-right Official Dual Logos
     addDualLogoPill(s, assets, 8.78, 0.5, 0.68, true);
@@ -1919,12 +2106,15 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
           options: { fontFace: FONT, fontSize: 14.0, color: COLORS.skyLight },
         },
       ],
-      { x: 0.72, y: 1.12, w: 7.85, h: 1.48, lineSpacingMultiple: 1.24 }
+      { x: 0.72, y: 1.12, w: 7.85, h: 1.48, lineSpacingMultiple: 1.24, objectName: nextAnimName('anim_hero_title') }
     );
 
-    const nextSteps = [
+    const nextSteps: Array<{ num: string; icon: PptIconKey; color: string; motion: IconMotionKind; tId: string; tZh: string; dId: string; dZh: string }> = [
       {
         num: '01',
+        icon: 'target',
+        color: COLORS.blue,
+        motion: 'anim_icon_pulse',
         tId: 'Adopsi Penuh',
         tZh: '全面推广评估',
         dId: 'Pastikan Grup A/B/C aktif setiap hari & pantau kepatuhan.',
@@ -1932,6 +2122,9 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         num: '02',
+        icon: 'cpu',
+        color: COLORS.indigo,
+        motion: 'anim_icon_spin',
         tId: 'Analitik AI',
         tZh: '深化智能分析',
         dId: 'Ringkasan bulanan otomatis & deteksi dini tren kendala.',
@@ -1939,6 +2132,9 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       },
       {
         num: '03',
+        icon: 'rocket',
+        color: COLORS.emerald,
+        motion: 'anim_icon_float',
         tId: 'Replikasi Divisi',
         tZh: '跨部门推广',
         dId: 'Bagikan pola prompt, RBAC & dwibahasa ke divisi lain.',
@@ -1956,30 +2152,33 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
         rectRadius: 0.08,
         fill: { color: '173654', transparency: 10 },
         line: { color: COLORS.sky, width: 0.75 },
+        objectName: nextAnimName('anim_slide_in'),
       });
+      addAnimatedIcon(s, ns.icon, ns.color, x + 0.18, 3.1, 0.5, ns.motion, 'circle');
       s.addText(ns.num, {
-        x: x + 0.18,
-        y: 3.08,
-        w: 0.7,
-        h: 0.34,
+        x: x + 1.66,
+        y: 3.12,
+        w: 0.64,
+        h: 0.38,
         fontFace: FONT,
         fontSize: 16,
         bold: true,
         color: COLORS.sky,
+        align: 'right',
       });
       s.addText(
         [
           { text: ns.tId, options: { fontFace: FONT, fontSize: 11.4, bold: true, color: COLORS.white, breakLine: true } },
           { text: ns.tZh, options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.skyLight } },
         ],
-        { x: x + 0.18, y: 3.46, w: 2.12, h: 0.5 }
+        { x: x + 0.18, y: 3.68, w: 2.12, h: 0.48 }
       );
       s.addText(
         [
           { text: ns.dId, options: { fontFace: FONT, fontSize: 8.9, color: 'E2E8F0', breakLine: true, paraSpaceAfter: 4 } },
           { text: ns.dZh, options: { fontFace: FONT, fontSize: 8.5, color: COLORS.skyLight } },
         ],
-        { x: x + 0.18, y: 4.08, w: 2.12, h: 1.08, lineSpacingMultiple: 1.22 }
+        { x: x + 0.18, y: 4.24, w: 2.12, h: 0.96, lineSpacingMultiple: 1.22 }
       );
     });
 
@@ -2032,10 +2231,27 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
   return pptx;
 }
 
-export async function downloadInnovationPptx(options: InnovationPptxOptions = {}): Promise<void> {
+export async function generateEnhancedInnovationPptxBuffer(
+  options: InnovationPptxOptions = {}
+): Promise<ArrayBuffer> {
   const assets = options.assets || (await loadBrowserPptAssets());
   const pptx = buildInnovationPptx({ ...options, assets });
-  await pptx.writeFile({
-    fileName: 'Blueprint_Platform_Terpadu_PT_TTRI_QM-GP_ID_ZH.pptx',
+  const rawBuffer = (await pptx.write({ outputType: 'arraybuffer' })) as ArrayBuffer;
+  return await enhancePptxWithTransitionsAndAnimations(rawBuffer, DEFAULT_SLIDE_TRANSITIONS);
+}
+
+export async function downloadInnovationPptx(options: InnovationPptxOptions = {}): Promise<void> {
+  const fileName = 'Blueprint_Platform_Terpadu_PT_TTRI_QM-GP_ID_ZH.pptx';
+  const enhancedBuffer = await generateEnhancedInnovationPptxBuffer(options);
+  const blob = new Blob([enhancedBuffer], {
+    type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
   });
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = fileName;
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
