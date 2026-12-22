@@ -1623,6 +1623,15 @@ export async function saveStockpileTarget(
     shiftPagiBars?: number;
     shiftSoreBars?: number;
     shiftMalamBars?: number;
+    targetShiftPagiExport?: number;
+    targetShiftSoreExport?: number;
+    targetShiftMalamExport?: number;
+    targetShiftPagiBalok?: number;
+    targetShiftSoreBalok?: number;
+    targetShiftMalamBalok?: number;
+    targetShiftPagiBulat?: number;
+    targetShiftSoreBulat?: number;
+    targetShiftMalamBulat?: number;
     targetBajaExport?: number;
     targetBajaBalok?: number;
     targetBajaBulat?: number;
@@ -1638,8 +1647,22 @@ export async function saveStockpileTarget(
     params.shiftPagiBars !== undefined ||
     params.shiftSoreBars !== undefined ||
     params.shiftMalamBars !== undefined;
+  const hasPerShiftProductInput =
+    params.targetShiftPagiExport !== undefined ||
+    params.targetShiftSoreExport !== undefined ||
+    params.targetShiftMalamExport !== undefined ||
+    params.targetShiftPagiBalok !== undefined ||
+    params.targetShiftSoreBalok !== undefined ||
+    params.targetShiftMalamBalok !== undefined ||
+    params.targetShiftPagiBulat !== undefined ||
+    params.targetShiftSoreBulat !== undefined ||
+    params.targetShiftMalamBulat !== undefined;
+
   const clampBars = (v: number | undefined) =>
     Math.min(10000000, Math.max(0, Math.round(Number(v) || 0)));
+  const clampTarget = (val: number | undefined, fallback = 0) =>
+    val === undefined ? fallback : Math.min(1000000, Math.max(0, Math.round(Number(val) || 0)));
+
   const shiftPagiBars = clampBars(params.shiftPagiBars);
   const shiftSoreBars = clampBars(params.shiftSoreBars);
   const shiftMalamBars = clampBars(params.shiftMalamBars);
@@ -1652,11 +1675,27 @@ export async function saveStockpileTarget(
   const targetShiftSoreBars = calc45(shiftSoreBars);
   const targetShiftMalamBars = calc45(shiftMalamBars);
   const targetPenerimaanBars = calc45(totalIncomingBars);
-  const clampTarget = (val: number | undefined, fallback: number) =>
-    val === undefined ? fallback : Math.min(1000000, Math.max(0, Math.round(Number(val) || 0)));
-  const targetBajaExport = clampTarget(params.targetBajaExport, DAILY_INSPECTION_TARGETS.bajaExport);
-  const targetBajaBalok = clampTarget(params.targetBajaBalok, DAILY_INSPECTION_TARGETS.bajaBalok);
-  const targetBajaBulat = clampTarget(params.targetBajaBulat, DAILY_INSPECTION_TARGETS.bajaBulat);
+
+  const targetShiftPagiExport = clampTarget(params.targetShiftPagiExport, 0);
+  const targetShiftSoreExport = clampTarget(params.targetShiftSoreExport, 0);
+  const targetShiftMalamExport = clampTarget(params.targetShiftMalamExport, 0);
+  const targetShiftPagiBalok = clampTarget(params.targetShiftPagiBalok, 0);
+  const targetShiftSoreBalok = clampTarget(params.targetShiftSoreBalok, 0);
+  const targetShiftMalamBalok = clampTarget(params.targetShiftMalamBalok, 0);
+  const targetShiftPagiBulat = clampTarget(params.targetShiftPagiBulat, 0);
+  const targetShiftSoreBulat = clampTarget(params.targetShiftSoreBulat, 0);
+  const targetShiftMalamBulat = clampTarget(params.targetShiftMalamBulat, 0);
+
+  const targetBajaExport = hasPerShiftProductInput
+    ? clampTarget(targetShiftPagiExport + targetShiftSoreExport + targetShiftMalamExport)
+    : clampTarget(params.targetBajaExport, DAILY_INSPECTION_TARGETS.bajaExport);
+  const targetBajaBalok = hasPerShiftProductInput
+    ? clampTarget(targetShiftPagiBalok + targetShiftSoreBalok + targetShiftMalamBalok)
+    : clampTarget(params.targetBajaBalok, DAILY_INSPECTION_TARGETS.bajaBalok);
+  const targetBajaBulat = hasPerShiftProductInput
+    ? clampTarget(targetShiftPagiBulat + targetShiftSoreBulat + targetShiftMalamBulat)
+    : clampTarget(params.targetBajaBulat, DAILY_INSPECTION_TARGETS.bajaBulat);
+
   const notes = sanitizeText(params.notes, 500);
   const id = `stk_${cleanDate}`;
   const path = `stockpile_targets/${id}`;
@@ -1672,6 +1711,20 @@ export async function saveStockpileTarget(
       }
     : {};
 
+  const shiftProductPayload = hasPerShiftProductInput
+    ? {
+        targetShiftPagiExport,
+        targetShiftSoreExport,
+        targetShiftMalamExport,
+        targetShiftPagiBalok,
+        targetShiftSoreBalok,
+        targetShiftMalamBalok,
+        targetShiftPagiBulat,
+        targetShiftSoreBulat,
+        targetShiftMalamBulat,
+      }
+    : {};
+
   let existingExists = false;
   try {
     const existingSnap = await getDoc(doc(db, 'stockpile_targets', id));
@@ -1684,6 +1737,7 @@ export async function saveStockpileTarget(
         targetPenerimaanPct,
         targetPenerimaanBars,
         ...shiftPayload,
+        ...shiftProductPayload,
         targetBajaExport,
         targetBajaBalok,
         targetBajaBulat,
@@ -1700,6 +1754,7 @@ export async function saveStockpileTarget(
         targetPenerimaanPct,
         targetPenerimaanBars,
         ...shiftPayload,
+        ...shiftProductPayload,
         targetBajaExport,
         targetBajaBalok,
         targetBajaBulat,
@@ -1721,9 +1776,10 @@ export async function saveStockpileTarget(
         : 'Menginput Target Harian & Stockpile',
       module: 'Quality Inspection',
       targetId: id,
-      details: hasShiftInput
-        ? `Tanggal ${cleanDate}: Pagi ${shiftPagiBars} (45%=${targetShiftPagiBars}) | Sore ${shiftSoreBars} (45%=${targetShiftSoreBars}) | Malam ${shiftMalamBars} (45%=${targetShiftMalamBars}) | Total ${totalIncomingBars} btg (45%=${targetPenerimaanBars}) | Export=${targetBajaExport}, Balok=${targetBajaBalok}, Bulat=${targetBajaBulat}`
-        : `Tanggal ${cleanDate}: Stockpile ${totalIncomingBars} btg (45%=${targetPenerimaanBars}) | Export=${targetBajaExport}, Balok=${targetBajaBalok}, Bulat=${targetBajaBulat}`,
+      details:
+        hasShiftInput || hasPerShiftProductInput
+          ? `Tanggal ${cleanDate}: Pagi [Stk=${shiftPagiBars} (45%=${targetShiftPagiBars}), Exp=${targetShiftPagiExport}, Blk=${targetShiftPagiBalok}, Blt=${targetShiftPagiBulat}] | Sore [Stk=${shiftSoreBars} (45%=${targetShiftSoreBars}), Exp=${targetShiftSoreExport}, Blk=${targetShiftSoreBalok}, Blt=${targetShiftSoreBulat}] | Malam [Stk=${shiftMalamBars} (45%=${targetShiftMalamBars}), Exp=${targetShiftMalamExport}, Blk=${targetShiftMalamBalok}, Blt=${targetShiftMalamBulat}] | Total Stk=${totalIncomingBars} (45%=${targetPenerimaanBars}), Exp=${targetBajaExport}, Blk=${targetBajaBalok}, Blt=${targetBajaBulat}`
+          : `Tanggal ${cleanDate}: Stockpile ${totalIncomingBars} btg (45%=${targetPenerimaanBars}) | Export=${targetBajaExport}, Balok=${targetBajaBalok}, Bulat=${targetBajaBulat}`,
     });
 
     return id;

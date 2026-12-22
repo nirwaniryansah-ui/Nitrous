@@ -41,6 +41,7 @@ import {
   getInspectionGroupPicLabel,
   getShiftMeta,
   resolveDailyTargets,
+  resolveShiftInspectionTargets,
   resolveShiftStockpileTarget,
   sanitizeText,
   type EvaluationStatus,
@@ -178,6 +179,7 @@ export function QualityInspectionView({
     const dateKey = (inspectionDate || '').slice(0, 10);
     const stockpile = stockpileTargets.find((s) => s.date === dateKey) || null;
     const shiftStockpile = resolveShiftStockpileTarget(stockpile, shift);
+    const shiftTargets = resolveShiftInspectionTargets(stockpile, shift);
     const resolvedTargets = resolveDailyTargets(stockpile);
     const pInput = Math.max(0, Number(penerimaan) || 0);
     const eInput = Math.max(0, Number(bajaExport) || 0);
@@ -194,12 +196,14 @@ export function QualityInspectionView({
       if (!shiftStockpile.isPerShift || insShift === shift) {
         prevPenerimaan += ins.dailyInspection?.penerimaan ?? 0;
       }
-      prevExport += ins.dailyInspection?.bajaExport ?? 0;
-      if (ins.category === 'BAJA BALOK') {
-        prevBalok += ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0;
-      }
-      if (ins.category === 'BAJA BULAT') {
-        prevBulat += ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0;
+      if (!shiftTargets.isPerShift || insShift === shift) {
+        prevExport += ins.dailyInspection?.bajaExport ?? 0;
+        if (ins.category === 'BAJA BALOK') {
+          prevBalok += ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0;
+        }
+        if (ins.category === 'BAJA BULAT') {
+          prevBulat += ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0;
+        }
       }
     });
 
@@ -229,7 +233,7 @@ export function QualityInspectionView({
       }
     }
 
-    const expGroupTarget = resolvedTargets.bajaExportPerGroup;
+    const expGroupTarget = shiftTargets.bajaExport;
     let bajaExportPct: number | undefined;
     const shouldCheckExport = (eInput > 0 || evaluateExportTarget) && expGroupTarget > 0;
     if (shouldCheckExport) {
@@ -237,8 +241,8 @@ export function QualityInspectionView({
       if (accExport < expGroupTarget) {
         missedTargets.push(
           tr(
-            `Baja Export ${groupUnit}: ${accExport} / ${expGroupTarget} btg (${bajaExportPct}% dari jatah grup)`,
-            `出口钢材 ${groupUnitLabel(groupUnit)}：${accExport} / ${expGroupTarget} 支（占班组目标 ${bajaExportPct}%）`
+            `Baja Export ${groupUnit}${shiftTargets.isPerShift ? ` (${shiftMeta.labelId})` : ''}: ${accExport} / ${expGroupTarget} btg (${bajaExportPct}% dari target ${shiftTargets.isPerShift ? shiftMeta.labelId.toLowerCase() : 'grup'})`,
+            `出口钢材 ${groupUnitLabel(groupUnit)}${shiftTargets.isPerShift ? `（${shiftMeta.labelZh}）` : ''}：${accExport} / ${expGroupTarget} 支（占${shiftTargets.isPerShift ? shiftMeta.labelZh : '班组'}目标 ${bajaExportPct}%）`
           )
         );
         if (bajaExportPct < 50) {
@@ -247,15 +251,15 @@ export function QualityInspectionView({
       }
     }
 
-    const blkGroupTarget = resolvedTargets.bajaBalokPerGroup;
+    const blkGroupTarget = shiftTargets.bajaBalok;
     let bajaBalokPct: number | undefined;
     if (category === 'BAJA BALOK' && blkGroupTarget > 0) {
       bajaBalokPct = Math.round((accBalok / blkGroupTarget) * 1000) / 10;
       if (accBalok < blkGroupTarget) {
         missedTargets.push(
           tr(
-            `Baja Balok ${groupUnit}: ${accBalok} / ${blkGroupTarget} btg (${bajaBalokPct}% dari jatah grup)`,
-            `型钢 ${groupUnitLabel(groupUnit)}：${accBalok} / ${blkGroupTarget} 支（占班组目标 ${bajaBalokPct}%）`
+            `Baja Balok ${groupUnit}${shiftTargets.isPerShift ? ` (${shiftMeta.labelId})` : ''}: ${accBalok} / ${blkGroupTarget} btg (${bajaBalokPct}% dari target ${shiftTargets.isPerShift ? shiftMeta.labelId.toLowerCase() : 'grup'})`,
+            `型钢 ${groupUnitLabel(groupUnit)}${shiftTargets.isPerShift ? `（${shiftMeta.labelZh}）` : ''}：${accBalok} / ${blkGroupTarget} 支（占${shiftTargets.isPerShift ? shiftMeta.labelZh : '班组'}目标 ${bajaBalokPct}%）`
           )
         );
         if (bajaBalokPct < 50) {
@@ -264,15 +268,15 @@ export function QualityInspectionView({
       }
     }
 
-    const bltGroupTarget = resolvedTargets.bajaBulatPerGroup;
+    const bltGroupTarget = shiftTargets.bajaBulat;
     let bajaBulatPct: number | undefined;
     if (category === 'BAJA BULAT' && bltGroupTarget > 0) {
       bajaBulatPct = Math.round((accBulat / bltGroupTarget) * 1000) / 10;
       if (accBulat < bltGroupTarget) {
         missedTargets.push(
           tr(
-            `Baja Bulat ${groupUnit}: ${accBulat} / ${bltGroupTarget} btg (${bajaBulatPct}% dari jatah grup)`,
-            `圆钢 ${groupUnitLabel(groupUnit)}：${accBulat} / ${bltGroupTarget} 支（占班组目标 ${bajaBulatPct}%）`
+            `Baja Bulat ${groupUnit}${shiftTargets.isPerShift ? ` (${shiftMeta.labelId})` : ''}: ${accBulat} / ${bltGroupTarget} btg (${bajaBulatPct}% dari target ${shiftTargets.isPerShift ? shiftMeta.labelId.toLowerCase() : 'grup'})`,
+            `圆钢 ${groupUnitLabel(groupUnit)}${shiftTargets.isPerShift ? `（${shiftMeta.labelZh}）` : ''}：${accBulat} / ${bltGroupTarget} 支（占${shiftTargets.isPerShift ? shiftMeta.labelZh : '班组'}目标 ${bajaBulatPct}%）`
           )
         );
         if (bajaBulatPct < 50) {
@@ -284,6 +288,7 @@ export function QualityInspectionView({
     return {
       stockpile,
       shiftStockpile,
+      shiftTargets,
       resolvedTargets,
       accPenerimaan,
       accExport,
@@ -460,9 +465,9 @@ export function QualityInspectionView({
             penerimaanTargetBars: liveTargetEval.shiftStockpile.targetBars,
           }
         : {}),
-      bajaExportTargetGroup: liveTargetEval.resolvedTargets.bajaExportPerGroup,
-      bajaBalokTargetGroup: liveTargetEval.resolvedTargets.bajaBalokPerGroup,
-      bajaBulatTargetGroup: liveTargetEval.resolvedTargets.bajaBulatPerGroup,
+      bajaExportTargetGroup: liveTargetEval.shiftTargets.bajaExport,
+      bajaBalokTargetGroup: liveTargetEval.shiftTargets.bajaBalok,
+      bajaBulatTargetGroup: liveTargetEval.shiftTargets.bajaBulat,
       ...(liveTargetEval.penerimaanSharePct !== undefined
         ? { penerimaanSharePct: liveTargetEval.penerimaanSharePct }
         : {}),
@@ -1106,8 +1111,12 @@ export function QualityInspectionView({
               </Field>
               <Field
                 label={tr(
-                  `2. Baja Export (Jatah ${groupUnit}: ${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} btg/grup) *`,
-                  `2. 出口钢材（${groupUnitLabel(groupUnit)} 目标：${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} 支/组）*`
+                  liveTargetEval.shiftTargets.isPerShift
+                    ? `2. Baja Export ${shiftMeta.labelId} (Target: ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg) *`
+                    : `2. Baja Export (Jatah ${groupUnit}: ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg/grup) *`,
+                  liveTargetEval.shiftTargets.isPerShift
+                    ? `2. 出口钢材 ${shiftMeta.labelZh}（目标：${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支）*`
+                    : `2. 出口钢材（${groupUnitLabel(groupUnit)} 目标：${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支/组）*`
                 )}
               >
                 <input
@@ -1133,8 +1142,12 @@ export function QualityInspectionView({
                 />
                 <span>
                   {tr(
-                    `Hitung evaluasi target Baja Export ${groupUnit} (${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} btg/grup dari total ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg ÷ 3 grup)`,
-                    `计入 ${groupUnitLabel(groupUnit)} 出口钢材目标考核（总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支 ÷ 3 组 = ${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} 支/组）`
+                    liveTargetEval.shiftTargets.isPerShift
+                      ? `Hitung evaluasi target Baja Export ${groupUnit} · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg dari total harian ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg)`
+                      : `Hitung evaluasi target Baja Export ${groupUnit} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg/grup dari total ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg ÷ 3 grup)`,
+                    liveTargetEval.shiftTargets.isPerShift
+                      ? `计入 ${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}出口钢材目标考核（班次目标 ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支 / 当日总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支）`
+                      : `计入 ${groupUnitLabel(groupUnit)} 出口钢材目标考核（总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支 ÷ 3 组 = ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支/组）`
                   )}
                 </span>
               </label>
@@ -1155,8 +1168,8 @@ export function QualityInspectionView({
                       <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                       <span className="text-emerald-900">
                         {tr(
-                          `Evaluasi Target ${groupUnit} (${inspectionDate.slice(0, 10)}): Tercapai`,
-                          `${groupUnitLabel(groupUnit)} 目标评估（${inspectionDate.slice(0, 10)}）：已达标`
+                          `Evaluasi Target ${groupUnit} · ${shiftMeta.labelId} (${inspectionDate.slice(0, 10)}): Tercapai`,
+                          `${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}目标评估（${inspectionDate.slice(0, 10)}）：已达标`
                         )}
                       </span>
                     </>
@@ -1165,8 +1178,8 @@ export function QualityInspectionView({
                       <AlertTriangle className="w-4 h-4 text-red-700" />
                       <span className="text-red-900">
                         {tr(
-                          `Peringatan: ${groupUnit} Belum Mencapai Target Harian${liveTargetEval.hasBelowHalfTarget ? ' (Ada Kategori < 50% Setengah Target!)' : ''}`,
-                          `预警：${groupUnitLabel(groupUnit)} 未达成每日目标${liveTargetEval.hasBelowHalfTarget ? '（存在低于一半目标 <50% 的类别！）' : ''}`
+                          `Peringatan: ${groupUnit} (${shiftMeta.labelId}) Belum Mencapai Target${liveTargetEval.hasBelowHalfTarget ? ' (Ada Kategori < 50% Setengah Target!)' : ''}`,
+                          `预警：${groupUnitLabel(groupUnit)}（${shiftMeta.labelZh}）未达成目标${liveTargetEval.hasBelowHalfTarget ? '（存在低于一半目标 <50% 的类别！）' : ''}`
                         )}
                       </span>
                     </>
@@ -1200,8 +1213,12 @@ export function QualityInspectionView({
                 <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                   <div className="text-[11px] text-slate-500">
                     {tr(
-                      `Baja Export ${groupUnit} (${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/grup)`,
-                      `${groupUnitLabel(groupUnit)} 出口钢材（${liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/组）`
+                      liveTargetEval.shiftTargets.isPerShift
+                        ? `Baja Export · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg)`
+                        : `Baja Export ${groupUnit} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}/grup)`,
+                      liveTargetEval.shiftTargets.isPerShift
+                        ? `出口钢材 · ${shiftMeta.labelZh}（${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支）`
+                        : `${groupUnitLabel(groupUnit)} 出口钢材（${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}/组）`
                     )}
                   </div>
                   <div
@@ -1212,7 +1229,7 @@ export function QualityInspectionView({
                     }`}
                   >
                     {liveTargetEval.accExport.toLocaleString(dateLocale)} /{' '}
-                    {liveTargetEval.resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}{' '}
+                    {liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}{' '}
                     {tr('btg', '支')}
                     {liveTargetEval.bajaExportPct !== undefined
                       ? ` (${liveTargetEval.bajaExportPct}%)`
@@ -1223,8 +1240,12 @@ export function QualityInspectionView({
                   <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                     <div className="text-[11px] text-slate-500">
                       {tr(
-                        `Baja Balok ${groupUnit} (${liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/grup)`,
-                        `${groupUnitLabel(groupUnit)} 型钢（${liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/组）`
+                        liveTargetEval.shiftTargets.isPerShift
+                          ? `Baja Balok · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaBalok.toLocaleString(dateLocale)} btg)`
+                          : `Baja Balok ${groupUnit} (${liveTargetEval.shiftTargets.bajaBalok.toLocaleString(dateLocale)}/grup)`,
+                        liveTargetEval.shiftTargets.isPerShift
+                          ? `型钢 · ${shiftMeta.labelZh}（${liveTargetEval.shiftTargets.bajaBalok.toLocaleString(dateLocale)} 支）`
+                          : `${groupUnitLabel(groupUnit)} 型钢（${liveTargetEval.shiftTargets.bajaBalok.toLocaleString(dateLocale)}/组）`
                       )}
                     </div>
                     <div
@@ -1233,7 +1254,7 @@ export function QualityInspectionView({
                       }`}
                     >
                       {liveTargetEval.accBalok.toLocaleString(dateLocale)} /{' '}
-                      {liveTargetEval.resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}{' '}
+                      {liveTargetEval.shiftTargets.bajaBalok.toLocaleString(dateLocale)}{' '}
                       {tr('btg', '支')} ({liveTargetEval.bajaBalokPct ?? 0}%)
                     </div>
                   </div>
@@ -1242,8 +1263,12 @@ export function QualityInspectionView({
                   <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                     <div className="text-[11px] text-slate-500">
                       {tr(
-                        `Baja Bulat ${groupUnit} (${liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/grup)`,
-                        `${groupUnitLabel(groupUnit)} 圆钢（${liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/组）`
+                        liveTargetEval.shiftTargets.isPerShift
+                          ? `Baja Bulat · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaBulat.toLocaleString(dateLocale)} btg)`
+                          : `Baja Bulat ${groupUnit} (${liveTargetEval.shiftTargets.bajaBulat.toLocaleString(dateLocale)}/grup)`,
+                        liveTargetEval.shiftTargets.isPerShift
+                          ? `圆钢 · ${shiftMeta.labelZh}（${liveTargetEval.shiftTargets.bajaBulat.toLocaleString(dateLocale)} 支）`
+                          : `${groupUnitLabel(groupUnit)} 圆钢（${liveTargetEval.shiftTargets.bajaBulat.toLocaleString(dateLocale)}/组）`
                       )}
                     </div>
                     <div
@@ -1252,7 +1277,7 @@ export function QualityInspectionView({
                       }`}
                     >
                       {liveTargetEval.accBulat.toLocaleString(dateLocale)} /{' '}
-                      {liveTargetEval.resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}{' '}
+                      {liveTargetEval.shiftTargets.bajaBulat.toLocaleString(dateLocale)}{' '}
                       {tr('btg', '支')} ({liveTargetEval.bajaBulatPct ?? 0}%)
                     </div>
                   </div>

@@ -673,6 +673,15 @@ export interface StockpileTarget {
   targetShiftPagiBars?: number;
   targetShiftSoreBars?: number;
   targetShiftMalamBars?: number;
+  targetShiftPagiExport?: number;
+  targetShiftSoreExport?: number;
+  targetShiftMalamExport?: number;
+  targetShiftPagiBalok?: number;
+  targetShiftSoreBalok?: number;
+  targetShiftMalamBalok?: number;
+  targetShiftPagiBulat?: number;
+  targetShiftSoreBulat?: number;
+  targetShiftMalamBulat?: number;
   targetBajaExport?: number;
   targetBajaBalok?: number;
   targetBajaBulat?: number;
@@ -743,6 +752,28 @@ export function resolveShiftStockpileTarget(
   };
 }
 
+export interface ResolvedShiftProductTargets {
+  bajaExport: number;
+  bajaBalok: number;
+  bajaBulat: number;
+  isPerShift: boolean;
+}
+
+export function hasPerShiftProductTargets(stockpile?: StockpileTarget | null): boolean {
+  if (!stockpile) return false;
+  return (
+    typeof stockpile.targetShiftPagiExport === 'number' ||
+    typeof stockpile.targetShiftSoreExport === 'number' ||
+    typeof stockpile.targetShiftMalamExport === 'number' ||
+    typeof stockpile.targetShiftPagiBalok === 'number' ||
+    typeof stockpile.targetShiftSoreBalok === 'number' ||
+    typeof stockpile.targetShiftMalamBalok === 'number' ||
+    typeof stockpile.targetShiftPagiBulat === 'number' ||
+    typeof stockpile.targetShiftSoreBulat === 'number' ||
+    typeof stockpile.targetShiftMalamBulat === 'number'
+  );
+}
+
 export interface ResolvedDailyTargets {
   bajaExportTotal: number;
   bajaBalokTotal: number;
@@ -751,25 +782,76 @@ export interface ResolvedDailyTargets {
   bajaBalokPerGroup: number;
   bajaBulatPerGroup: number;
   isConfiguredByAdmin: boolean;
+  isPerShiftConfigured: boolean;
+  shiftExport: { pagi: number; sore: number; malam: number };
+  shiftBalok: { pagi: number; sore: number; malam: number };
+  shiftBulat: { pagi: number; sore: number; malam: number };
 }
 
 export function resolveDailyTargets(
   stockpile?: StockpileTarget | null
 ): ResolvedDailyTargets {
-  const bajaExportTotal =
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const perShift = hasPerShiftProductTargets(stockpile);
+
+  const fallbackExp =
     typeof stockpile?.targetBajaExport === 'number' && stockpile.targetBajaExport >= 0
       ? stockpile.targetBajaExport
       : DAILY_INSPECTION_TARGETS.bajaExport;
-  const bajaBalokTotal =
+  const fallbackBlk =
     typeof stockpile?.targetBajaBalok === 'number' && stockpile.targetBajaBalok >= 0
       ? stockpile.targetBajaBalok
       : DAILY_INSPECTION_TARGETS.bajaBalok;
-  const bajaBulatTotal =
+  const fallbackBlt =
     typeof stockpile?.targetBajaBulat === 'number' && stockpile.targetBajaBulat >= 0
       ? stockpile.targetBajaBulat
       : DAILY_INSPECTION_TARGETS.bajaBulat;
 
-  const round2 = (v: number) => Math.round(v * 100) / 100;
+  const shiftExport = perShift
+    ? {
+        pagi: Math.max(0, stockpile?.targetShiftPagiExport ?? 0),
+        sore: Math.max(0, stockpile?.targetShiftSoreExport ?? 0),
+        malam: Math.max(0, stockpile?.targetShiftMalamExport ?? 0),
+      }
+    : {
+        pagi: round2(fallbackExp / 3),
+        sore: round2(fallbackExp / 3),
+        malam: round2(fallbackExp / 3),
+      };
+
+  const shiftBalok = perShift
+    ? {
+        pagi: Math.max(0, stockpile?.targetShiftPagiBalok ?? 0),
+        sore: Math.max(0, stockpile?.targetShiftSoreBalok ?? 0),
+        malam: Math.max(0, stockpile?.targetShiftMalamBalok ?? 0),
+      }
+    : {
+        pagi: round2(fallbackBlk / 3),
+        sore: round2(fallbackBlk / 3),
+        malam: round2(fallbackBlk / 3),
+      };
+
+  const shiftBulat = perShift
+    ? {
+        pagi: Math.max(0, stockpile?.targetShiftPagiBulat ?? 0),
+        sore: Math.max(0, stockpile?.targetShiftSoreBulat ?? 0),
+        malam: Math.max(0, stockpile?.targetShiftMalamBulat ?? 0),
+      }
+    : {
+        pagi: round2(fallbackBlt / 3),
+        sore: round2(fallbackBlt / 3),
+        malam: round2(fallbackBlt / 3),
+      };
+
+  const bajaExportTotal = perShift
+    ? round2(shiftExport.pagi + shiftExport.sore + shiftExport.malam)
+    : fallbackExp;
+  const bajaBalokTotal = perShift
+    ? round2(shiftBalok.pagi + shiftBalok.sore + shiftBalok.malam)
+    : fallbackBlk;
+  const bajaBulatTotal = perShift
+    ? round2(shiftBulat.pagi + shiftBulat.sore + shiftBulat.malam)
+    : fallbackBlt;
 
   return {
     bajaExportTotal,
@@ -779,9 +861,28 @@ export function resolveDailyTargets(
     bajaBalokPerGroup: round2(bajaBalokTotal / 3),
     bajaBulatPerGroup: round2(bajaBulatTotal / 3),
     isConfiguredByAdmin:
+      perShift ||
       typeof stockpile?.targetBajaExport === 'number' ||
       typeof stockpile?.targetBajaBalok === 'number' ||
       typeof stockpile?.targetBajaBulat === 'number',
+    isPerShiftConfigured: perShift,
+    shiftExport,
+    shiftBalok,
+    shiftBulat,
+  };
+}
+
+export function resolveShiftInspectionTargets(
+  stockpile: StockpileTarget | null | undefined,
+  shift: WorkShift
+): ResolvedShiftProductTargets {
+  const daily = resolveDailyTargets(stockpile);
+  const key = shift === 'PAGI' ? 'pagi' : shift === 'SORE' ? 'sore' : 'malam';
+  return {
+    bajaExport: daily.shiftExport[key],
+    bajaBalok: daily.shiftBalok[key],
+    bajaBulat: daily.shiftBulat[key],
+    isPerShift: daily.isPerShiftConfigured,
   };
 }
 

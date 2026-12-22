@@ -28,10 +28,13 @@ import {
   ORG_OPERATIONAL_GROUPS,
   PENERIMAAN_STOCKPILE_TARGET_PCT,
   STOCKPILE_SHIFT_SCHEDULE,
+  detectShiftFromDateTime,
+  hasPerShiftProductTargets,
   resolveDailyTargets,
   type InspectionGroupUnit,
   type InspectionRecord,
   type StockpileTarget,
+  type WorkShift,
 } from '../types/qmgp';
 
 interface InspectionTargetDashboardProps {
@@ -56,6 +59,7 @@ interface TargetBarDatum {
 
 interface GroupPerformanceRow {
   group: InspectionGroupUnit;
+  shiftsWorked: WorkShift[];
   penerimaanActual: number;
   penerimaanTarget: number;
   penerimaanSharePct: number;
@@ -117,9 +121,15 @@ export function InspectionTargetDashboard({
   const [shiftPagiInput, setShiftPagiInput] = useState('');
   const [shiftSoreInput, setShiftSoreInput] = useState('');
   const [shiftMalamInput, setShiftMalamInput] = useState('');
-  const [targetExportInput, setTargetExportInput] = useState(String(DAILY_INSPECTION_TARGETS.bajaExport));
-  const [targetBalokInput, setTargetBalokInput] = useState(String(DAILY_INSPECTION_TARGETS.bajaBalok));
-  const [targetBulatInput, setTargetBulatInput] = useState(String(DAILY_INSPECTION_TARGETS.bajaBulat));
+  const [shiftPagiExport, setShiftPagiExport] = useState('');
+  const [shiftSoreExport, setShiftSoreExport] = useState('');
+  const [shiftMalamExport, setShiftMalamExport] = useState('');
+  const [shiftPagiBalok, setShiftPagiBalok] = useState('');
+  const [shiftSoreBalok, setShiftSoreBalok] = useState('');
+  const [shiftMalamBalok, setShiftMalamBalok] = useState('');
+  const [shiftPagiBulat, setShiftPagiBulat] = useState('');
+  const [shiftSoreBulat, setShiftSoreBulat] = useState('');
+  const [shiftMalamBulat, setShiftMalamBulat] = useState('');
   const [stockpileNotes, setStockpileNotes] = useState('');
   const [savingStockpile, setSavingStockpile] = useState(false);
   const [stockpileMsg, setStockpileMsg] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
@@ -138,6 +148,13 @@ export function InspectionTargetDashboard({
   );
 
   useEffect(() => {
+    const toStr = (val?: number) => (typeof val === 'number' && val >= 0 ? String(val) : '');
+    const splitLegacyEven = (total: number): [string, string, string] => {
+      const base = Math.floor(total / 3);
+      const rem = total - base * 3;
+      return [String(base + rem), String(base), String(base)];
+    };
+
     if (currentStockpile) {
       setShiftPagiInput(
         typeof currentStockpile.shiftPagiBars === 'number' && currentStockpile.shiftPagiBars > 0
@@ -154,35 +171,57 @@ export function InspectionTargetDashboard({
           ? String(currentStockpile.shiftMalamBars)
           : ''
       );
-      setTargetExportInput(
-        String(
+
+      if (hasPerShiftProductTargets(currentStockpile)) {
+        setShiftPagiExport(toStr(currentStockpile.targetShiftPagiExport));
+        setShiftSoreExport(toStr(currentStockpile.targetShiftSoreExport));
+        setShiftMalamExport(toStr(currentStockpile.targetShiftMalamExport));
+        setShiftPagiBalok(toStr(currentStockpile.targetShiftPagiBalok));
+        setShiftSoreBalok(toStr(currentStockpile.targetShiftSoreBalok));
+        setShiftMalamBalok(toStr(currentStockpile.targetShiftMalamBalok));
+        setShiftPagiBulat(toStr(currentStockpile.targetShiftPagiBulat));
+        setShiftSoreBulat(toStr(currentStockpile.targetShiftSoreBulat));
+        setShiftMalamBulat(toStr(currentStockpile.targetShiftMalamBulat));
+      } else {
+        const expTotal =
           typeof currentStockpile.targetBajaExport === 'number'
             ? currentStockpile.targetBajaExport
-            : DAILY_INSPECTION_TARGETS.bajaExport
-        )
-      );
-      setTargetBalokInput(
-        String(
+            : DAILY_INSPECTION_TARGETS.bajaExport;
+        const blkTotal =
           typeof currentStockpile.targetBajaBalok === 'number'
             ? currentStockpile.targetBajaBalok
-            : DAILY_INSPECTION_TARGETS.bajaBalok
-        )
-      );
-      setTargetBulatInput(
-        String(
+            : DAILY_INSPECTION_TARGETS.bajaBalok;
+        const bltTotal =
           typeof currentStockpile.targetBajaBulat === 'number'
             ? currentStockpile.targetBajaBulat
-            : DAILY_INSPECTION_TARGETS.bajaBulat
-        )
-      );
+            : DAILY_INSPECTION_TARGETS.bajaBulat;
+        const [eP, eS, eM] = splitLegacyEven(expTotal);
+        const [bP, bS, bM] = splitLegacyEven(blkTotal);
+        const [rP, rS, rM] = splitLegacyEven(bltTotal);
+        setShiftPagiExport(eP);
+        setShiftSoreExport(eS);
+        setShiftMalamExport(eM);
+        setShiftPagiBalok(bP);
+        setShiftSoreBalok(bS);
+        setShiftMalamBalok(bM);
+        setShiftPagiBulat(rP);
+        setShiftSoreBulat(rS);
+        setShiftMalamBulat(rM);
+      }
       setStockpileNotes(currentStockpile.notes || '');
     } else {
       setShiftPagiInput('');
       setShiftSoreInput('');
       setShiftMalamInput('');
-      setTargetExportInput(String(DAILY_INSPECTION_TARGETS.bajaExport));
-      setTargetBalokInput(String(DAILY_INSPECTION_TARGETS.bajaBalok));
-      setTargetBulatInput(String(DAILY_INSPECTION_TARGETS.bajaBulat));
+      setShiftPagiExport('');
+      setShiftSoreExport('');
+      setShiftMalamExport('');
+      setShiftPagiBalok('');
+      setShiftSoreBalok('');
+      setShiftMalamBalok('');
+      setShiftPagiBulat('');
+      setShiftSoreBulat('');
+      setShiftMalamBulat('');
       setStockpileNotes('');
     }
     setStockpileMsg(null);
@@ -204,12 +243,23 @@ export function InspectionTargetDashboard({
   );
 
   const shiftPreview = useMemo(() => {
-    const parseBars = (v: string) => Math.max(0, Math.round(Number(v) || 0));
-    const pagi = parseBars(shiftPagiInput);
-    const sore = parseBars(shiftSoreInput);
-    const malam = parseBars(shiftMalamInput);
+    const parseIntVal = (v: string) => Math.max(0, Math.round(Number(v) || 0));
+    const pagi = parseIntVal(shiftPagiInput);
+    const sore = parseIntVal(shiftSoreInput);
+    const malam = parseIntVal(shiftMalamInput);
     const total = pagi + sore + malam;
     const pct45 = (n: number) => round2(n * (PENERIMAAN_STOCKPILE_TARGET_PCT / 100));
+
+    const pagiExport = parseIntVal(shiftPagiExport);
+    const soreExport = parseIntVal(shiftSoreExport);
+    const malamExport = parseIntVal(shiftMalamExport);
+    const pagiBalok = parseIntVal(shiftPagiBalok);
+    const soreBalok = parseIntVal(shiftSoreBalok);
+    const malamBalok = parseIntVal(shiftMalamBalok);
+    const pagiBulat = parseIntVal(shiftPagiBulat);
+    const soreBulat = parseIntVal(shiftSoreBulat);
+    const malamBulat = parseIntVal(shiftMalamBulat);
+
     return {
       pagi,
       sore,
@@ -219,37 +269,62 @@ export function InspectionTargetDashboard({
       soreTarget: pct45(sore),
       malamTarget: pct45(malam),
       totalTarget: pct45(total),
+      pagiExport,
+      soreExport,
+      malamExport,
+      totalExport: pagiExport + soreExport + malamExport,
+      pagiBalok,
+      soreBalok,
+      malamBalok,
+      totalBalok: pagiBalok + soreBalok + malamBalok,
+      pagiBulat,
+      soreBulat,
+      malamBulat,
+      totalBulat: pagiBulat + soreBulat + malamBulat,
     };
-  }, [shiftPagiInput, shiftSoreInput, shiftMalamInput]);
-
-  const previewPerGroup = useMemo(() => {
-    const exp = Math.max(0, Math.round(Number(targetExportInput) || 0));
-    const blk = Math.max(0, Math.round(Number(targetBalokInput) || 0));
-    const blt = Math.max(0, Math.round(Number(targetBulatInput) || 0));
-    return {
-      exportPerGroup: round2(exp / 3),
-      balokPerGroup: round2(blk / 3),
-      bulatPerGroup: round2(blt / 3),
-    };
-  }, [targetExportInput, targetBalokInput, targetBulatInput]);
+  }, [
+    shiftPagiInput,
+    shiftSoreInput,
+    shiftMalamInput,
+    shiftPagiExport,
+    shiftSoreExport,
+    shiftMalamExport,
+    shiftPagiBalok,
+    shiftSoreBalok,
+    shiftMalamBalok,
+    shiftPagiBulat,
+    shiftSoreBulat,
+    shiftMalamBulat,
+  ]);
 
   const handleSaveStockpile = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !canInputStockpile) return;
-    const pagiBars = shiftPreview.pagi;
-    const soreBars = shiftPreview.sore;
-    const malamBars = shiftPreview.malam;
-    const totalBars = shiftPreview.total;
-    const exportTotal = Math.max(0, Math.round(Number(targetExportInput) || 0));
-    const balokTotal = Math.max(0, Math.round(Number(targetBalokInput) || 0));
-    const bulatTotal = Math.max(0, Math.round(Number(targetBulatInput) || 0));
+    const {
+      pagi: pagiBars,
+      sore: soreBars,
+      malam: malamBars,
+      total: totalBars,
+      pagiExport,
+      soreExport,
+      malamExport,
+      totalExport,
+      pagiBalok,
+      soreBalok,
+      malamBalok,
+      totalBalok,
+      pagiBulat,
+      soreBulat,
+      malamBulat,
+      totalBulat,
+    } = shiftPreview;
 
-    if (totalBars <= 0 && exportTotal <= 0 && balokTotal <= 0 && bulatTotal <= 0) {
+    if (totalBars <= 0 && totalExport <= 0 && totalBalok <= 0 && totalBulat <= 0) {
       setStockpileMsg({
         type: 'err',
         text: tr(
-          'Masukkan minimal satu target harian atau jumlah batangan masuk stockpile (shift pagi/sore/malam) lebih dari 0.',
-          '请至少输入一项大于 0 的每日目标或各班次料场入库支数。'
+          'Masukkan minimal satu target per shift (Stockpile, Export, Balok, atau Bulat) lebih dari 0.',
+          '请至少输入一项大于 0 的各班次目标（入库、出口、型钢或圆钢）。'
         ),
       });
       return;
@@ -265,9 +340,18 @@ export function InspectionTargetDashboard({
           shiftPagiBars: pagiBars,
           shiftSoreBars: soreBars,
           shiftMalamBars: malamBars,
-          targetBajaExport: exportTotal,
-          targetBajaBalok: balokTotal,
-          targetBajaBulat: bulatTotal,
+          targetShiftPagiExport: pagiExport,
+          targetShiftSoreExport: soreExport,
+          targetShiftMalamExport: malamExport,
+          targetShiftPagiBalok: pagiBalok,
+          targetShiftSoreBalok: soreBalok,
+          targetShiftMalamBalok: malamBalok,
+          targetShiftPagiBulat: pagiBulat,
+          targetShiftSoreBulat: soreBulat,
+          targetShiftMalamBulat: malamBulat,
+          targetBajaExport: totalExport,
+          targetBajaBalok: totalBalok,
+          targetBajaBulat: totalBulat,
           notes: stockpileNotes,
         },
         {
@@ -279,8 +363,8 @@ export function InspectionTargetDashboard({
       setStockpileMsg({
         type: 'ok',
         text: tr(
-          `Target tanggal ${selectedDate} tersimpan. Penerimaan 45% per shift: Pagi ${shiftPreview.pagiTarget} btg, Sore ${shiftPreview.soreTarget} btg, Malam ${shiftPreview.malamTarget} btg (Total ${totalBars} → ${shiftPreview.totalTarget} btg).`,
-          `${selectedDate} 目标已保存。各班次 45% 入库目标：早班 ${shiftPreview.pagiTarget} 支，中班 ${shiftPreview.soreTarget} 支，夜班 ${shiftPreview.malamTarget} 支（合计 ${totalBars} → ${shiftPreview.totalTarget} 支）。`
+          `Target per shift tanggal ${selectedDate} tersimpan. Total harian — Stockpile 45%: ${shiftPreview.totalTarget} btg, Export: ${totalExport} btg, Balok: ${totalBalok} btg, Bulat: ${totalBulat} btg.`,
+          `${selectedDate} 各班次目标已保存。当日合计 — 入库 45%：${shiftPreview.totalTarget} 支，出口：${totalExport} 支，型钢：${totalBalok} 支，圆钢：${totalBulat} 支。`
         ),
       });
       await onRefresh();
@@ -318,6 +402,7 @@ export function InspectionTargetDashboard({
     ORG_OPERATIONAL_GROUPS.forEach((grp) => {
       groupMap.set(grp, {
         group: grp,
+        shiftsWorked: [],
         penerimaanActual: 0,
         penerimaanTarget,
         penerimaanSharePct: 0,
@@ -358,6 +443,7 @@ export function InspectionTargetDashboard({
       const penerimaanVal = ins.dailyInspection?.penerimaan ?? 0;
       const exportVal = ins.dailyInspection?.bajaExport ?? 0;
       const totalVal = ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0;
+      const insShift: WorkShift = ins.shift || detectShiftFromDateTime(ins.inspectionDate);
 
       totalPenerimaan += penerimaanVal;
       totalExport += exportVal;
@@ -367,6 +453,9 @@ export function InspectionTargetDashboard({
       const grp = ins.groupUnit;
       if (grp && groupMap.has(grp)) {
         const row = groupMap.get(grp)!;
+        if (!row.shiftsWorked.includes(insShift)) {
+          row.shiftsWorked.push(insShift);
+        }
         row.penerimaanActual += penerimaanVal;
         row.bajaExportActual += exportVal;
         if (ins.category === 'BAJA BALOK') row.bajaBalokActual += totalVal;
@@ -393,34 +482,59 @@ export function InspectionTargetDashboard({
       }
     });
 
+    const sumForShifts = (
+      mapObj: { pagi: number; sore: number; malam: number },
+      shifts: WorkShift[]
+    ) =>
+      round2(
+        shifts.reduce(
+          (acc, sh) => acc + (sh === 'PAGI' ? mapObj.pagi : sh === 'SORE' ? mapObj.sore : mapObj.malam),
+          0
+        )
+      );
+
     const groupRows: GroupPerformanceRow[] = ORG_OPERATIONAL_GROUPS.map((grp) => {
       const row = groupMap.get(grp)!;
+      const useShiftTarget = resolvedTargets.isPerShiftConfigured && row.shiftsWorked.length > 0;
+      const expTarget = useShiftTarget
+        ? sumForShifts(resolvedTargets.shiftExport, row.shiftsWorked)
+        : bajaExportPerGroup;
+      const blkTarget = useShiftTarget
+        ? sumForShifts(resolvedTargets.shiftBalok, row.shiftsWorked)
+        : bajaBalokPerGroup;
+      const bltTarget = useShiftTarget
+        ? sumForShifts(resolvedTargets.shiftBulat, row.shiftsWorked)
+        : bajaBulatPerGroup;
+
       const pSharePct = stockpileTotal > 0 ? roundPct(row.penerimaanActual, stockpileTotal) : 0;
       const pTargetPct = hasStockpile ? roundPct(row.penerimaanActual, penerimaanTarget) : 0;
-      const ePct = roundPct(row.bajaExportActual, bajaExportPerGroup);
-      const blkPct = roundPct(row.bajaBalokActual, bajaBalokPerGroup);
-      const bltPct = roundPct(row.bajaBulatActual, bajaBulatPerGroup);
+      const ePct = roundPct(row.bajaExportActual, expTarget);
+      const blkPct = roundPct(row.bajaBalokActual, blkTarget);
+      const bltPct = roundPct(row.bajaBulatActual, bltTarget);
 
       const pMet = hasStockpile ? row.penerimaanActual >= penerimaanTarget : null;
-      const eMet = bajaExportPerGroup <= 0 || row.bajaExportActual >= bajaExportPerGroup;
-      const blkMet = bajaBalokPerGroup <= 0 || row.bajaBalokActual >= bajaBalokPerGroup;
-      const bltMet = bajaBulatPerGroup <= 0 || row.bajaBulatActual >= bajaBulatPerGroup;
+      const eMet = expTarget <= 0 || row.bajaExportActual >= expTarget;
+      const blkMet = blkTarget <= 0 || row.bajaBalokActual >= blkTarget;
+      const bltMet = bltTarget <= 0 || row.bajaBulatActual >= bltTarget;
 
       return {
         ...row,
+        bajaExportTargetGroup: expTarget,
+        bajaBalokTargetGroup: blkTarget,
+        bajaBulatTargetGroup: bltTarget,
         penerimaanSharePct: pSharePct,
         penerimaanTargetPct: pTargetPct,
         penerimaanMet: pMet,
         penerimaanBelowHalf: hasStockpile ? pTargetPct < 50 : false,
         bajaExportPct: ePct,
         bajaExportMet: eMet,
-        bajaExportBelowHalf: bajaExportPerGroup > 0 && ePct < 50,
+        bajaExportBelowHalf: expTarget > 0 && ePct < 50,
         bajaBalokPct: blkPct,
         bajaBalokMet: blkMet,
-        bajaBalokBelowHalf: bajaBalokPerGroup > 0 && blkPct < 50,
+        bajaBalokBelowHalf: blkTarget > 0 && blkPct < 50,
         bajaBulatPct: bltPct,
         bajaBulatMet: bltMet,
-        bajaBulatBelowHalf: bajaBulatPerGroup > 0 && bltPct < 50,
+        bajaBulatBelowHalf: bltTarget > 0 && bltPct < 50,
         overallMet: (pMet === null ? true : pMet) && eMet && blkMet && bltMet,
       };
     });
@@ -462,10 +576,15 @@ export function InspectionTargetDashboard({
         met: bajaExportTotal <= 0 || totalExport >= bajaExportTotal,
         belowHalf: bajaExportTotal > 0 && totalExportPct < 50,
         unitLabel: tr('btg', '支'),
-        extraNote: tr(
-          `Target per grup (÷3): ${bajaExportPerGroup.toLocaleString(dateLocale)} btg`,
-          `每组目标 (÷3)：${bajaExportPerGroup.toLocaleString(dateLocale)} 支`
-        ),
+        extraNote: resolvedTargets.isPerShiftConfigured
+          ? tr(
+              `Per shift — P: ${resolvedTargets.shiftExport.pagi.toLocaleString(dateLocale)} · S: ${resolvedTargets.shiftExport.sore.toLocaleString(dateLocale)} · M: ${resolvedTargets.shiftExport.malam.toLocaleString(dateLocale)}`,
+              `按班次 — 早: ${resolvedTargets.shiftExport.pagi.toLocaleString(dateLocale)} · 中: ${resolvedTargets.shiftExport.sore.toLocaleString(dateLocale)} · 夜: ${resolvedTargets.shiftExport.malam.toLocaleString(dateLocale)}`
+            )
+          : tr(
+              `Target per grup (÷3): ${bajaExportPerGroup.toLocaleString(dateLocale)} btg`,
+              `每组目标 (÷3)：${bajaExportPerGroup.toLocaleString(dateLocale)} 支`
+            ),
       },
       {
         name: tr(
@@ -480,10 +599,15 @@ export function InspectionTargetDashboard({
         met: bajaBalokTotal <= 0 || totalBalok >= bajaBalokTotal,
         belowHalf: bajaBalokTotal > 0 && totalBalokPct < 50,
         unitLabel: tr('btg', '支'),
-        extraNote: tr(
-          `Target per grup (÷3): ${bajaBalokPerGroup.toLocaleString(dateLocale)} btg`,
-          `每组目标 (÷3)：${bajaBalokPerGroup.toLocaleString(dateLocale)} 支`
-        ),
+        extraNote: resolvedTargets.isPerShiftConfigured
+          ? tr(
+              `Per shift — P: ${resolvedTargets.shiftBalok.pagi.toLocaleString(dateLocale)} · S: ${resolvedTargets.shiftBalok.sore.toLocaleString(dateLocale)} · M: ${resolvedTargets.shiftBalok.malam.toLocaleString(dateLocale)}`,
+              `按班次 — 早: ${resolvedTargets.shiftBalok.pagi.toLocaleString(dateLocale)} · 中: ${resolvedTargets.shiftBalok.sore.toLocaleString(dateLocale)} · 夜: ${resolvedTargets.shiftBalok.malam.toLocaleString(dateLocale)}`
+            )
+          : tr(
+              `Target per grup (÷3): ${bajaBalokPerGroup.toLocaleString(dateLocale)} btg`,
+              `每组目标 (÷3)：${bajaBalokPerGroup.toLocaleString(dateLocale)} 支`
+            ),
       },
       {
         name: tr(
@@ -498,10 +622,15 @@ export function InspectionTargetDashboard({
         met: bajaBulatTotal <= 0 || totalBulat >= bajaBulatTotal,
         belowHalf: bajaBulatTotal > 0 && totalBulatPct < 50,
         unitLabel: tr('btg', '支'),
-        extraNote: tr(
-          `Target per grup (÷3): ${bajaBulatPerGroup.toLocaleString(dateLocale)} btg`,
-          `每组目标 (÷3)：${bajaBulatPerGroup.toLocaleString(dateLocale)} 支`
-        ),
+        extraNote: resolvedTargets.isPerShiftConfigured
+          ? tr(
+              `Per shift — P: ${resolvedTargets.shiftBulat.pagi.toLocaleString(dateLocale)} · S: ${resolvedTargets.shiftBulat.sore.toLocaleString(dateLocale)} · M: ${resolvedTargets.shiftBulat.malam.toLocaleString(dateLocale)}`,
+              `按班次 — 早: ${resolvedTargets.shiftBulat.pagi.toLocaleString(dateLocale)} · 中: ${resolvedTargets.shiftBulat.sore.toLocaleString(dateLocale)} · 夜: ${resolvedTargets.shiftBulat.malam.toLocaleString(dateLocale)}`
+            )
+          : tr(
+              `Target per grup (÷3): ${bajaBulatPerGroup.toLocaleString(dateLocale)} btg`,
+              `每组目标 (÷3)：${bajaBulatPerGroup.toLocaleString(dateLocale)} 支`
+            ),
       },
     ];
 
@@ -528,11 +657,7 @@ export function InspectionTargetDashboard({
   }, [currentStockpile, dayInspections, resolvedTargets, tr, dateLocale]);
 
   const groupChartData = useMemo(() => {
-    const {
-      bajaExportPerGroup,
-      bajaBalokPerGroup,
-      bajaBulatPerGroup,
-    } = resolvedTargets;
+    const isPerShift = resolvedTargets.isPerShiftConfigured;
 
     return analytics.groupRows.map((row) => {
       if (activeGroupChartMetric === 'penerimaan') {
@@ -556,14 +681,14 @@ export function InspectionTargetDashboard({
         return {
           group: groupUnitLabel(row.group),
           actual: row.bajaExportActual,
-          target: bajaExportPerGroup,
+          target: row.bajaExportTargetGroup,
           pct: row.bajaExportPct,
-          hasTarget: bajaExportPerGroup > 0,
+          hasTarget: row.bajaExportTargetGroup > 0,
           met: row.bajaExportMet,
           belowHalf: row.bajaExportBelowHalf,
           extra: tr(
-            `Target Grup: ${bajaExportPerGroup.toLocaleString(dateLocale)} btg/hr`,
-            `班组目标：${bajaExportPerGroup.toLocaleString(dateLocale)} 支/日`
+            `Target ${isPerShift ? 'Shift' : 'Grup'}: ${row.bajaExportTargetGroup.toLocaleString(dateLocale)} btg`,
+            `${isPerShift ? '班次' : '班组'}目标：${row.bajaExportTargetGroup.toLocaleString(dateLocale)} 支`
           ),
         };
       }
@@ -571,28 +696,28 @@ export function InspectionTargetDashboard({
         return {
           group: groupUnitLabel(row.group),
           actual: row.bajaBalokActual,
-          target: bajaBalokPerGroup,
+          target: row.bajaBalokTargetGroup,
           pct: row.bajaBalokPct,
-          hasTarget: bajaBalokPerGroup > 0,
+          hasTarget: row.bajaBalokTargetGroup > 0,
           met: row.bajaBalokMet,
           belowHalf: row.bajaBalokBelowHalf,
           extra: tr(
-            `Target Grup: ${bajaBalokPerGroup.toLocaleString(dateLocale)} btg/hr`,
-            `班组目标：${bajaBalokPerGroup.toLocaleString(dateLocale)} 支/日`
+            `Target ${isPerShift ? 'Shift' : 'Grup'}: ${row.bajaBalokTargetGroup.toLocaleString(dateLocale)} btg`,
+            `${isPerShift ? '班次' : '班组'}目标：${row.bajaBalokTargetGroup.toLocaleString(dateLocale)} 支`
           ),
         };
       }
       return {
         group: groupUnitLabel(row.group),
         actual: row.bajaBulatActual,
-        target: bajaBulatPerGroup,
+        target: row.bajaBulatTargetGroup,
         pct: row.bajaBulatPct,
-        hasTarget: bajaBulatPerGroup > 0,
+        hasTarget: row.bajaBulatTargetGroup > 0,
         met: row.bajaBulatMet,
         belowHalf: row.bajaBulatBelowHalf,
         extra: tr(
-          `Target Grup: ${bajaBulatPerGroup.toLocaleString(dateLocale)} btg/hr`,
-          `班组目标：${bajaBulatPerGroup.toLocaleString(dateLocale)} 支/日`
+          `Target ${isPerShift ? 'Shift' : 'Grup'}: ${row.bajaBulatTargetGroup.toLocaleString(dateLocale)} btg`,
+          `${isPerShift ? '班次' : '班组'}目标：${row.bajaBulatTargetGroup.toLocaleString(dateLocale)} 支`
         ),
       };
     });
@@ -611,10 +736,15 @@ export function InspectionTargetDashboard({
                 <span>{tr('Pemantauan Target Harian & Stockpile', '每日目标与料场监控')}</span>
               </div>
               <h3 className="font-display font-bold text-base text-[#102A43] mt-1">
-                {tr(
-                  'Target Harian Dibagi Per 3 Grup (GRUP A, B, C)',
-                  '每日目标按 3 个班组均分（A、B、C 组）'
-                )}
+                {resolvedTargets.isPerShiftConfigured
+                  ? tr(
+                      'Target Harian Per Shift (Pagi, Sore, Malam)',
+                      '每日目标按三班设定（早班、中班、夜班）'
+                    )
+                  : tr(
+                      'Target Harian Dibagi Per 3 Grup (GRUP A, B, C)',
+                      '每日目标按 3 个班组均分（A、B、C 组）'
+                    )}
               </h3>
             </div>
             <div className="flex items-center gap-2 shrink-0">
@@ -651,11 +781,13 @@ export function InspectionTargetDashboard({
             </div>
           )}
 
-          {/* Active Daily Targets & Per-Group Split Info */}
+          {/* Active Daily Targets & Per-Shift / Per-Group Info */}
           <div className="space-y-2 pt-2 border-t border-slate-100">
             <div className="flex items-center justify-between text-[11px]">
               <span className="font-semibold text-slate-600">
-                {tr('Pembagian Target Harian (÷ 3 Grup)', '每日目标均分 (÷ 3 班组)')}
+                {resolvedTargets.isPerShiftConfigured
+                  ? tr('Rincian Target Harian Per Shift (Admin)', '按班次每日目标明细（管理员）')
+                  : tr('Pembagian Target Harian (÷ 3 Grup)', '每日目标均分 (÷ 3 班组)')}
               </span>
               <span
                 className={`px-2 py-0.5 rounded font-semibold ${
@@ -687,7 +819,9 @@ export function InspectionTargetDashboard({
                   {resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                 </div>
                 <div className="font-mono text-[10px] font-semibold text-[#2563A6] mt-0.5">
-                  {resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} {tr('btg/grup', '支/组')}
+                  {resolvedTargets.isPerShiftConfigured
+                    ? `P:${resolvedTargets.shiftExport.pagi} · S:${resolvedTargets.shiftExport.sore} · M:${resolvedTargets.shiftExport.malam}`
+                    : `${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} ${tr('btg/grup', '支/组')}`}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
@@ -696,7 +830,9 @@ export function InspectionTargetDashboard({
                   {resolvedTargets.bajaBalokTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                 </div>
                 <div className="font-mono text-[10px] font-semibold text-[#2563A6] mt-0.5">
-                  {resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} {tr('btg/grup', '支/组')}
+                  {resolvedTargets.isPerShiftConfigured
+                    ? `P:${resolvedTargets.shiftBalok.pagi} · S:${resolvedTargets.shiftBalok.sore} · M:${resolvedTargets.shiftBalok.malam}`
+                    : `${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} ${tr('btg/grup', '支/组')}`}
                 </div>
               </div>
               <div className="p-2 rounded-lg bg-slate-50 border border-slate-200">
@@ -705,7 +841,9 @@ export function InspectionTargetDashboard({
                   {resolvedTargets.bajaBulatTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                 </div>
                 <div className="font-mono text-[10px] font-semibold text-[#2563A6] mt-0.5">
-                  {resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} {tr('btg/grup', '支/组')}
+                  {resolvedTargets.isPerShiftConfigured
+                    ? `P:${resolvedTargets.shiftBulat.pagi} · S:${resolvedTargets.shiftBulat.sore} · M:${resolvedTargets.shiftBulat.malam}`
+                    : `${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} ${tr('btg/grup', '支/组')}`}
                 </div>
               </div>
             </div>
@@ -724,8 +862,8 @@ export function InspectionTargetDashboard({
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
                 {tr(
-                  'Penerimaan baja masuk stockpile/gudang diatur per shift (masing-masing target 45%), serta target harian Baja Export, Balok, dan Bulat dibagi merata untuk 3 grup.',
-                  '入库料场/钢材仓库来料按三班设定（每班目标 45%），出口钢材、型钢与圆钢每日目标自动均分至 3 个班组。'
+                  'Admin memasukkan target harian per shift (Pagi, Sore, Malam) untuk penerimaan stockpile (45%), Baja Export, Baja Balok, dan Baja Bulat. Total harian dihitung otomatis.',
+                  '管理员按三班（早班、中班、夜班）录入料场入库（45%）、出口钢材、型钢与圆钢目标，当日总目标自动汇总。'
                 )}
               </p>
             </div>
@@ -742,15 +880,15 @@ export function InspectionTargetDashboard({
 
           {canInputStockpile ? (
             <form onSubmit={handleSaveStockpile} className="space-y-3.5">
-              {/* Stockpile Incoming per Shift (45% each) */}
-              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
+              {/* Unified Per-Shift Daily Target Form: Stockpile (45%), Export, Balok, Bulat */}
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="inline-flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-[#102A43]">
                     <Clock className="w-3.5 h-3.5 text-[#2563A6]" />
                     <span>
                       {tr(
-                        'Penerimaan Baja Masuk Stockpile / Gudang per Shift (Target 45%)',
-                        '各班次料场 / 钢材仓库入库支数（每班目标 45%）'
+                        'Target Harian per Shift: Stockpile (45%), Export, Balok & Bulat',
+                        '各班次每日目标：料场入库 (45%)、出口、型钢与圆钢'
                       )}
                     </span>
                   </div>
@@ -767,28 +905,24 @@ export function InspectionTargetDashboard({
                   </div>
                 </div>
 
-                {currentStockpile &&
-                  currentStockpile.totalIncomingBars > 0 &&
-                  currentStockpile.shiftPagiBars === undefined &&
-                  currentStockpile.shiftSoreBars === undefined &&
-                  currentStockpile.shiftMalamBars === undefined && (
-                    <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
-                      {tr(
-                        `Data lama tercatat total ${currentStockpile.totalIncomingBars.toLocaleString(dateLocale)} btg tanpa rincian shift. Silakan bagi jumlahnya ke Shift Pagi, Sore, dan Malam lalu simpan.`,
-                        `历史记录合计 ${currentStockpile.totalIncomingBars.toLocaleString(dateLocale)} 支（未分班次）。请分配至早/中/夜三班后保存。`
-                      )}
-                    </div>
-                  )}
+                {currentStockpile && !hasPerShiftProductTargets(currentStockpile) && (
+                  <div className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    {tr(
+                      'Data lama belum dirinci per shift. Nilai Export, Balok & Bulat dibagi rata sebagai awal — silakan sesuaikan per shift lalu simpan.',
+                      '历史记录未按班次细分。出口、型钢与圆钢已默认均分至三班，请按需调整后保存。'
+                    )}
+                  </div>
+                )}
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   {STOCKPILE_SHIFT_SCHEDULE.map((shift) => {
-                    const value =
+                    const stkVal =
                       shift.key === 'pagi'
                         ? shiftPagiInput
                         : shift.key === 'sore'
                         ? shiftSoreInput
                         : shiftMalamInput;
-                    const onChange =
+                    const setStkVal =
                       shift.key === 'pagi'
                         ? setShiftPagiInput
                         : shift.key === 'sore'
@@ -801,34 +935,124 @@ export function InspectionTargetDashboard({
                         ? shiftPreview.soreTarget
                         : shiftPreview.malamTarget;
 
+                    const expVal =
+                      shift.key === 'pagi'
+                        ? shiftPagiExport
+                        : shift.key === 'sore'
+                        ? shiftSoreExport
+                        : shiftMalamExport;
+                    const setExpVal =
+                      shift.key === 'pagi'
+                        ? setShiftPagiExport
+                        : shift.key === 'sore'
+                        ? setShiftSoreExport
+                        : setShiftMalamExport;
+
+                    const blkVal =
+                      shift.key === 'pagi'
+                        ? shiftPagiBalok
+                        : shift.key === 'sore'
+                        ? shiftSoreBalok
+                        : shiftMalamBalok;
+                    const setBlkVal =
+                      shift.key === 'pagi'
+                        ? setShiftPagiBalok
+                        : shift.key === 'sore'
+                        ? setShiftSoreBalok
+                        : setShiftMalamBalok;
+
+                    const bltVal =
+                      shift.key === 'pagi'
+                        ? shiftPagiBulat
+                        : shift.key === 'sore'
+                        ? shiftSoreBulat
+                        : shiftMalamBulat;
+                    const setBltVal =
+                      shift.key === 'pagi'
+                        ? setShiftPagiBulat
+                        : shift.key === 'sore'
+                        ? setShiftSoreBulat
+                        : setShiftMalamBulat;
+
                     return (
                       <div
                         key={shift.key}
-                        className="p-2.5 rounded-lg bg-white border border-slate-200 space-y-1.5"
+                        className="p-3 rounded-lg bg-white border border-slate-200 space-y-2.5"
                       >
-                        <div className="flex items-center justify-between gap-1">
-                          <label className="text-[11px] font-bold text-[#102A43]">
+                        <div className="flex items-center justify-between gap-1 pb-1.5 border-b border-slate-100">
+                          <span className="text-xs font-bold text-[#102A43]">
                             {tr(shift.labelId, shift.labelZh)}
-                          </label>
+                          </span>
                           <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[#2563A6]">
                             {shift.hours}
                           </span>
                         </div>
-                        <input
-                          type="number"
-                          min="0"
-                          step="1"
-                          value={value}
-                          onChange={(e) => onChange(e.target.value)}
-                          placeholder={tr('Masuk (btg)', '入库 (支)')}
-                          className="w-full px-2.5 py-1.5 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:border-[#2563A6] min-h-[38px]"
-                        />
-                        <div className="text-[10px] text-[#2563A6] font-mono">
-                          {tr('Target 45%:', '45% 目标：')}{' '}
-                          <strong className="text-emerald-700">
-                            {target45.toLocaleString(dateLocale)}
-                          </strong>{' '}
-                          {tr('btg', '支')}
+
+                        <div>
+                          <label className="block text-[10px] font-semibold text-slate-600 mb-0.5">
+                            {tr('Masuk Stockpile (btg)', '料场入库 (支)')}
+                          </label>
+                          <input
+                            type="number"
+                            min="0"
+                            step="1"
+                            value={stkVal}
+                            onChange={(e) => setStkVal(e.target.value)}
+                            placeholder="0"
+                            className="w-full px-2.5 py-1.5 text-sm font-mono border border-slate-300 rounded-md focus:outline-none focus:border-[#2563A6]"
+                          />
+                          <div className="text-[10px] text-[#2563A6] font-mono mt-0.5">
+                            {tr('Target 45%:', '45% 目标：')}{' '}
+                            <strong className="text-emerald-700">
+                              {target45.toLocaleString(dateLocale)}
+                            </strong>{' '}
+                            {tr('btg', '支')}
+                          </div>
+                        </div>
+
+                        <div className="grid grid-cols-1 gap-2 pt-1 border-t border-slate-100">
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-700 mb-0.5">
+                              {tr('Target Export (btg)', '出口钢材目标 (支)')}
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={expVal}
+                              onChange={(e) => setExpVal(e.target.value)}
+                              placeholder="0"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md focus:outline-none focus:border-[#2563A6]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-700 mb-0.5">
+                              {tr('Target Balok (btg)', '型钢目标 (支)')}
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={blkVal}
+                              onChange={(e) => setBlkVal(e.target.value)}
+                              placeholder="0"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md focus:outline-none focus:border-[#2563A6]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[10px] font-semibold text-slate-700 mb-0.5">
+                              {tr('Target Bulat (btg)', '圆钢目标 (支)')}
+                            </label>
+                            <input
+                              type="number"
+                              min="0"
+                              step="1"
+                              value={bltVal}
+                              onChange={(e) => setBltVal(e.target.value)}
+                              placeholder="0"
+                              className="w-full px-2.5 py-1.5 text-xs font-mono border border-slate-300 rounded-md focus:outline-none focus:border-[#2563A6]"
+                            />
+                          </div>
                         </div>
                       </div>
                     );
@@ -836,88 +1060,40 @@ export function InspectionTargetDashboard({
                 </div>
               </div>
 
-              {/* Daily Targets (Export / Balok / Bulat) + Save */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 items-end">
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    {tr('Target Export / Hari *', '出口钢材日目标 *')}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={targetExportInput}
-                    onChange={(e) => setTargetExportInput(e.target.value)}
-                    placeholder="100"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6] min-h-[42px]"
-                    required
-                  />
-                  <div className="text-[10px] text-slate-600 font-mono mt-1">
-                    {tr('÷ 3 Grup:', '÷ 3 组：')}{' '}
-                    <strong className="text-[#102A43]">
-                      {previewPerGroup.exportPerGroup.toLocaleString(dateLocale)}
-                    </strong>
-                    {tr('/grup', '/组')}
+              {/* Daily Auto-Summed Totals + Save Button */}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 items-center">
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500">
+                    {tr('Total Export / Hari', '出口日合计')}
+                  </div>
+                  <div className="font-mono font-bold text-sm text-[#102A43] tabular-nums">
+                    {shiftPreview.totalExport.toLocaleString(dateLocale)} {tr('btg', '支')}
                   </div>
                 </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    {tr('Target Balok / Hari *', '型钢日目标 *')}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={targetBalokInput}
-                    onChange={(e) => setTargetBalokInput(e.target.value)}
-                    placeholder="600"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6] min-h-[42px]"
-                    required
-                  />
-                  <div className="text-[10px] text-slate-600 font-mono mt-1">
-                    {tr('÷ 3 Grup:', '÷ 3 组：')}{' '}
-                    <strong className="text-[#102A43]">
-                      {previewPerGroup.balokPerGroup.toLocaleString(dateLocale)}
-                    </strong>
-                    {tr('/grup', '/组')}
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500">
+                    {tr('Total Balok / Hari', '型钢日合计')}
+                  </div>
+                  <div className="font-mono font-bold text-sm text-[#102A43] tabular-nums">
+                    {shiftPreview.totalBalok.toLocaleString(dateLocale)} {tr('btg', '支')}
                   </div>
                 </div>
-
-                <div>
-                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
-                    {tr('Target Bulat / Hari *', '圆钢日目标 *')}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    value={targetBulatInput}
-                    onChange={(e) => setTargetBulatInput(e.target.value)}
-                    placeholder="200"
-                    className="w-full px-3 py-2 text-sm font-mono border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6] min-h-[42px]"
-                    required
-                  />
-                  <div className="text-[10px] text-slate-600 font-mono mt-1">
-                    {tr('÷ 3 Grup:', '÷ 3 组：')}{' '}
-                    <strong className="text-[#102A43]">
-                      {previewPerGroup.bulatPerGroup.toLocaleString(dateLocale)}
-                    </strong>
-                    {tr('/grup', '/组')}
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-[10px] font-semibold text-slate-500">
+                    {tr('Total Bulat / Hari', '圆钢日合计')}
+                  </div>
+                  <div className="font-mono font-bold text-sm text-[#102A43] tabular-nums">
+                    {shiftPreview.totalBulat.toLocaleString(dateLocale)} {tr('btg', '支')}
                   </div>
                 </div>
-
-                <div>
-                  <button
-                    type="submit"
-                    disabled={savingStockpile}
-                    className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] text-white text-xs font-semibold whitespace-nowrap min-h-[42px] disabled:opacity-50 cursor-pointer"
-                  >
-                    <Save className="w-3.5 h-3.5" />
-                    <span>{savingStockpile ? tr('Menyimpan...', '保存中...') : tr('Simpan Target', '保存目标')}</span>
-                  </button>
-                  <div className="text-[10px] text-transparent mt-1 select-none">-</div>
-                </div>
+                <button
+                  type="submit"
+                  disabled={savingStockpile}
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] text-white text-xs font-semibold whitespace-nowrap min-h-[46px] disabled:opacity-50 cursor-pointer"
+                >
+                  <Save className="w-3.5 h-3.5" />
+                  <span>{savingStockpile ? tr('Menyimpan...', '保存中...') : tr('Simpan Target', '保存目标')}</span>
+                </button>
               </div>
 
               <div>
@@ -950,32 +1126,17 @@ export function InspectionTargetDashboard({
                     {tr('Terakhir diperbarui oleh', '最后更新人：')}{' '}
                     <strong>{currentStockpile.updatedByName}</strong>
                   </span>
-                  {typeof currentStockpile.shiftPagiBars === 'number' ||
-                  typeof currentStockpile.shiftSoreBars === 'number' ||
-                  typeof currentStockpile.shiftMalamBars === 'number' ? (
-                    <span className="font-mono">
-                      · {tr('Pagi', '早班')} {currentStockpile.shiftPagiBars ?? 0} (45%:
-                      {currentStockpile.targetShiftPagiBars ?? 0}) · {tr('Sore', '中班')}{' '}
-                      {currentStockpile.shiftSoreBars ?? 0} (45%:
-                      {currentStockpile.targetShiftSoreBars ?? 0}) · {tr('Malam', '夜班')}{' '}
-                      {currentStockpile.shiftMalamBars ?? 0} (45%:
-                      {currentStockpile.targetShiftMalamBars ?? 0})
-                    </span>
-                  ) : (
-                    <span>
-                      · {tr('Stockpile', '料场')}:{' '}
-                      <strong className="font-mono">
-                        {currentStockpile.totalIncomingBars.toLocaleString(dateLocale)}
-                      </strong>{' '}
-                      {tr('btg', '支')}
-                    </span>
-                  )}
+                  <span className="font-mono">
+                    · {tr('Total Export', '出口合计')} {resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} ·{' '}
+                    {tr('Balok', '型钢')} {resolvedTargets.bajaBalokTotal.toLocaleString(dateLocale)} ·{' '}
+                    {tr('Bulat', '圆钢')} {resolvedTargets.bajaBulatTotal.toLocaleString(dateLocale)} {tr('btg', '支')}
+                  </span>
                 </div>
               )}
             </form>
           ) : (
             <div className="space-y-3">
-              {/* Read-only 3-shift Stockpile breakdown */}
+              {/* Read-only 3-shift Stockpile & Product Targets breakdown */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
                 {STOCKPILE_SHIFT_SCHEDULE.map((shift) => {
                   const incoming =
@@ -990,10 +1151,13 @@ export function InspectionTargetDashboard({
                       : shift.key === 'sore'
                       ? currentStockpile?.targetShiftSoreBars
                       : currentStockpile?.targetShiftMalamBars;
+                  const expT = resolvedTargets.shiftExport[shift.key];
+                  const blkT = resolvedTargets.shiftBalok[shift.key];
+                  const bltT = resolvedTargets.shiftBulat[shift.key];
                   return (
                     <div
                       key={shift.key}
-                      className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1"
+                      className="p-3 rounded-lg bg-slate-50 border border-slate-200 space-y-1.5"
                     >
                       <div className="flex items-center justify-between gap-1">
                         <span className="font-bold text-[#102A43]">
@@ -1003,13 +1167,24 @@ export function InspectionTargetDashboard({
                           {shift.hours}
                         </span>
                       </div>
-                      <div className="font-mono font-bold text-[#102A43] tabular-nums">
+                      <div className="font-mono font-bold text-[#102A43] tabular-nums text-[11px]">
                         {typeof incoming === 'number'
-                          ? `${incoming.toLocaleString(dateLocale)} → ${(target45 ?? round2(incoming * 0.45)).toLocaleString(dateLocale)} ${tr('btg', '支')}`
-                          : tr('Belum diinput', '尚未录入')}
+                          ? `${tr('Stk', '入库')}: ${incoming.toLocaleString(dateLocale)} → ${(target45 ?? round2(incoming * 0.45)).toLocaleString(dateLocale)} ${tr('btg', '支')}`
+                          : tr('Stockpile belum diinput', '料场尚未录入')}
                       </div>
-                      <div className="text-[10px] text-slate-500">
-                        {tr('Masuk (100%) → Target 45%', '入库 (100%) → 45% 目标')}
+                      <div className="pt-1 border-t border-slate-200/80 grid grid-cols-3 gap-1 font-mono text-[10px] tabular-nums">
+                        <div>
+                          <div className="text-slate-500">{tr('Export', '出口')}</div>
+                          <div className="font-bold text-[#102A43]">{expT.toLocaleString(dateLocale)}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">{tr('Balok', '型钢')}</div>
+                          <div className="font-bold text-[#102A43]">{blkT.toLocaleString(dateLocale)}</div>
+                        </div>
+                        <div>
+                          <div className="text-slate-500">{tr('Bulat', '圆钢')}</div>
+                          <div className="font-bold text-[#102A43]">{bltT.toLocaleString(dateLocale)}</div>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1026,27 +1201,21 @@ export function InspectionTargetDashboard({
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500">{tr('Baja Export (÷ 3 Grup)', '出口钢材 (÷ 3 组)')}</div>
+                  <div className="text-slate-500">{tr('Total Baja Export', '出口钢材合计')}</div>
                   <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                    {resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} {tr('btg', '支')} (
-                    {resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}
-                    {tr('/grup', '/组')})
+                    {resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500">{tr('Baja Balok (÷ 3 Grup)', '型钢 (÷ 3 组)')}</div>
+                  <div className="text-slate-500">{tr('Total Baja Balok', '型钢合计')}</div>
                   <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                    {resolvedTargets.bajaBalokTotal.toLocaleString(dateLocale)} {tr('btg', '支')} (
-                    {resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}
-                    {tr('/grup', '/组')})
+                    {resolvedTargets.bajaBalokTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                   </div>
                 </div>
                 <div>
-                  <div className="text-slate-500">{tr('Baja Bulat (÷ 3 Grup)', '圆钢 (÷ 3 组)')}</div>
+                  <div className="text-slate-500">{tr('Total Baja Bulat', '圆钢合计')}</div>
                   <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                    {resolvedTargets.bajaBulatTotal.toLocaleString(dateLocale)} {tr('btg', '支')} (
-                    {resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}
-                    {tr('/grup', '/组')})
+                    {resolvedTargets.bajaBulatTotal.toLocaleString(dateLocale)} {tr('btg/hr', '支/日')}
                   </div>
                 </div>
               </div>
@@ -1270,10 +1439,15 @@ export function InspectionTargetDashboard({
                 </span>
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
-                {tr(
-                  'Membandingkan capaian GRUP A, B, dan C terhadap jatah target masing-masing grup.',
-                  '对比 A、B、C 三组各自目标的达成情况。'
-                )}
+                {resolvedTargets.isPerShiftConfigured
+                  ? tr(
+                      'Membandingkan capaian GRUP A, B, dan C terhadap target shift yang diinput Admin.',
+                      '对比 A、B、C 三组相对于管理员设定班次目标的达成情况。'
+                    )
+                  : tr(
+                      'Membandingkan capaian GRUP A, B, dan C terhadap jatah target masing-masing grup.',
+                      '对比 A、B、C 三组各自目标的达成情况。'
+                    )}
               </p>
             </div>
             <select
@@ -1283,22 +1457,28 @@ export function InspectionTargetDashboard({
             >
               <option value="penerimaan">{tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）')}</option>
               <option value="bajaExport">
-                {tr(
-                  `Baja Export (${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/grup)`,
-                  `出口钢材（${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/组）`
-                )}
+                {resolvedTargets.isPerShiftConfigured
+                  ? tr('Baja Export (Per Shift)', '出口钢材（按班次）')
+                  : tr(
+                      `Baja Export (${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/grup)`,
+                      `出口钢材（${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/组）`
+                    )}
               </option>
               <option value="bajaBalok">
-                {tr(
-                  `Baja Balok (${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/grup)`,
-                  `型钢（${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/组）`
-                )}
+                {resolvedTargets.isPerShiftConfigured
+                  ? tr('Baja Balok (Per Shift)', '型钢（按班次）')
+                  : tr(
+                      `Baja Balok (${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/grup)`,
+                      `型钢（${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/组）`
+                    )}
               </option>
               <option value="bajaBulat">
-                {tr(
-                  `Baja Bulat (${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/grup)`,
-                  `圆钢（${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/组）`
-                )}
+                {resolvedTargets.isPerShiftConfigured
+                  ? tr('Baja Bulat (Per Shift)', '圆钢（按班次）')
+                  : tr(
+                      `Baja Bulat (${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/grup)`,
+                      `圆钢（${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/组）`
+                    )}
               </option>
             </select>
           </div>
@@ -1385,7 +1565,9 @@ export function InspectionTargetDashboard({
       <div className="bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="px-5 py-3.5 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 bg-slate-50/70">
           <div className="text-xs font-bold text-[#102A43]">
-            {tr('Rekap Pencapaian Target Per Grup (Target Harian ÷ 3)', '各班组目标达成汇总（每日目标 ÷ 3）')} — {selectedDate}
+            {resolvedTargets.isPerShiftConfigured
+              ? tr('Rekap Pencapaian Target Per Grup (Sesuai Target Shift Admin)', '各班组目标达成汇总（按管理员班次目标）')
+              : tr('Rekap Pencapaian Target Per Grup (Target Harian ÷ 3)', '各班组目标达成汇总（每日目标 ÷ 3）')} — {selectedDate}
           </div>
           <div className="flex flex-wrap items-center gap-3 text-[11px]">
             <span className="inline-flex items-center gap-1 text-emerald-700 font-semibold">
@@ -1410,22 +1592,28 @@ export function InspectionTargetDashboard({
                 <th className="py-3 px-4">{tr('Grup', '班组')}</th>
                 <th className="py-3 px-4">{tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）')}</th>
                 <th className="py-3 px-4">
-                  {tr(
-                    `Baja Export (${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} btg/grup)`,
-                    `出口钢材（${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} 支/组）`
-                  )}
+                  {resolvedTargets.isPerShiftConfigured
+                    ? tr('Baja Export (Target Shift)', '出口钢材（班次目标）')
+                    : tr(
+                        `Baja Export (${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} btg/grup)`,
+                        `出口钢材（${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)} 支/组）`
+                      )}
                 </th>
                 <th className="py-3 px-4">
-                  {tr(
-                    `Baja Balok (${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} btg/grup)`,
-                    `型钢（${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} 支/组）`
-                  )}
+                  {resolvedTargets.isPerShiftConfigured
+                    ? tr('Baja Balok (Target Shift)', '型钢（班次目标）')
+                    : tr(
+                        `Baja Balok (${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} btg/grup)`,
+                        `型钢（${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)} 支/组）`
+                      )}
                 </th>
                 <th className="py-3 px-4">
-                  {tr(
-                    `Baja Bulat (${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} btg/grup)`,
-                    `圆钢（${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} 支/组）`
-                  )}
+                  {resolvedTargets.isPerShiftConfigured
+                    ? tr('Baja Bulat (Target Shift)', '圆钢（班次目标）')
+                    : tr(
+                        `Baja Bulat (${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} btg/grup)`,
+                        `圆钢（${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)} 支/组）`
+                      )}
                 </th>
                 <th className="py-3 px-4">{tr('Status Target & Alasan Grup', '目标状态与班组说明')}</th>
               </tr>
@@ -1434,7 +1622,23 @@ export function InspectionTargetDashboard({
               {analytics.groupRows.map((row) => (
                 <tr key={row.group} className="hover:bg-slate-50/70">
                   <td className="py-3 px-4 font-display font-bold text-[#102A43] whitespace-nowrap">
-                    {groupUnitLabel(row.group)}
+                    <div>{groupUnitLabel(row.group)}</div>
+                    {row.shiftsWorked.length > 0 && (
+                      <div className="flex flex-wrap gap-1 mt-0.5">
+                        {row.shiftsWorked.map((sh) => (
+                          <span
+                            key={sh}
+                            className="px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold bg-sky-50 border border-sky-200 text-[#2563A6]"
+                          >
+                            {sh === 'PAGI'
+                              ? tr('Pagi', '早班')
+                              : sh === 'SORE'
+                              ? tr('Sore', '中班')
+                              : tr('Malam', '夜班')}
+                          </span>
+                        ))}
+                      </div>
+                    )}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
                     {analytics.hasStockpile ? (

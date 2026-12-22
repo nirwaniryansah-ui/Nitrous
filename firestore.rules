@@ -940,6 +940,9 @@ service cloud.firestore {
             'organizationId', 'date', 'totalIncomingBars', 'targetPenerimaanPct',
             'targetPenerimaanBars', 'shiftPagiBars', 'shiftSoreBars', 'shiftMalamBars',
             'targetShiftPagiBars', 'targetShiftSoreBars', 'targetShiftMalamBars',
+            'targetShiftPagiExport', 'targetShiftSoreExport', 'targetShiftMalamExport',
+            'targetShiftPagiBalok', 'targetShiftSoreBalok', 'targetShiftMalamBalok',
+            'targetShiftPagiBulat', 'targetShiftSoreBulat', 'targetShiftMalamBulat',
             'targetBajaExport', 'targetBajaBalok', 'targetBajaBulat',
             'notes', 'createdBy', 'updatedBy',
             'updatedByName', 'createdAt', 'updatedAt'
@@ -955,6 +958,15 @@ service cloud.firestore {
           && (!('targetShiftPagiBars' in data) || (data.targetShiftPagiBars is number && data.targetShiftPagiBars >= 0 && data.targetShiftPagiBars <= 10000000))
           && (!('targetShiftSoreBars' in data) || (data.targetShiftSoreBars is number && data.targetShiftSoreBars >= 0 && data.targetShiftSoreBars <= 10000000))
           && (!('targetShiftMalamBars' in data) || (data.targetShiftMalamBars is number && data.targetShiftMalamBars >= 0 && data.targetShiftMalamBars <= 10000000))
+          && (!('targetShiftPagiExport' in data) || (data.targetShiftPagiExport is number && data.targetShiftPagiExport >= 0 && data.targetShiftPagiExport <= 1000000))
+          && (!('targetShiftSoreExport' in data) || (data.targetShiftSoreExport is number && data.targetShiftSoreExport >= 0 && data.targetShiftSoreExport <= 1000000))
+          && (!('targetShiftMalamExport' in data) || (data.targetShiftMalamExport is number && data.targetShiftMalamExport >= 0 && data.targetShiftMalamExport <= 1000000))
+          && (!('targetShiftPagiBalok' in data) || (data.targetShiftPagiBalok is number && data.targetShiftPagiBalok >= 0 && data.targetShiftPagiBalok <= 1000000))
+          && (!('targetShiftSoreBalok' in data) || (data.targetShiftSoreBalok is number && data.targetShiftSoreBalok >= 0 && data.targetShiftSoreBalok <= 1000000))
+          && (!('targetShiftMalamBalok' in data) || (data.targetShiftMalamBalok is number && data.targetShiftMalamBalok >= 0 && data.targetShiftMalamBalok <= 1000000))
+          && (!('targetShiftPagiBulat' in data) || (data.targetShiftPagiBulat is number && data.targetShiftPagiBulat >= 0 && data.targetShiftPagiBulat <= 1000000))
+          && (!('targetShiftSoreBulat' in data) || (data.targetShiftSoreBulat is number && data.targetShiftSoreBulat >= 0 && data.targetShiftSoreBulat <= 1000000))
+          && (!('targetShiftMalamBulat' in data) || (data.targetShiftMalamBulat is number && data.targetShiftMalamBulat >= 0 && data.targetShiftMalamBulat <= 1000000))
           && (!('targetBajaExport' in data) || (data.targetBajaExport is number && data.targetBajaExport >= 0 && data.targetBajaExport <= 1000000))
           && (!('targetBajaBalok' in data) || (data.targetBajaBalok is number && data.targetBajaBalok >= 0 && data.targetBajaBalok <= 1000000))
           && (!('targetBajaBulat' in data) || (data.targetBajaBulat is number && data.targetBajaBulat >= 0 && data.targetBajaBulat <= 1000000))
