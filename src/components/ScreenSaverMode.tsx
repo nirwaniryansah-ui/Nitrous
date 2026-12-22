@@ -203,6 +203,75 @@ function resolveStatusColor(pct: number, hasTarget: boolean): string {
   return '#EF4444';
 }
 
+function findMemberForNcr(item: NcrRecord, members: OrgMember[]): OrgMember | null {
+  const idCandidates = [item.employeeIdCard, item.lotNumber]
+    .map((v) => String(v || '').trim().toLowerCase())
+    .filter(Boolean);
+
+  if (idCandidates.length > 0) {
+    const byId = members.find((m) =>
+      idCandidates.includes(String(m.idCardNumber || '').trim().toLowerCase())
+    );
+    if (byId) return byId;
+  }
+
+  const targetName = String(item.responsiblePerson || '').trim().toLowerCase();
+  if (targetName) {
+    const byName = members.find(
+      (m) => String(m.fullName || '').trim().toLowerCase() === targetName
+    );
+    if (byName) return byName;
+  }
+
+  return null;
+}
+
+function EmployeeAvatar({
+  photoUrl,
+  name,
+  tone,
+  size = 'md',
+}: {
+  photoUrl?: string;
+  name: string;
+  tone: 'emerald' | 'amber';
+  size?: 'md' | 'lg';
+}) {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [photoUrl]);
+
+  const sizeClass =
+    size === 'lg' ? 'w-14 h-14 sm:w-16 sm:h-16 text-lg' : 'w-12 h-12 sm:w-14 sm:h-14 text-base';
+  const toneClass =
+    tone === 'emerald'
+      ? 'border-emerald-400/45 bg-emerald-900/60 text-emerald-100'
+      : 'border-amber-400/45 bg-amber-900/50 text-amber-100';
+  const initial = (name || '?').trim().charAt(0).toUpperCase() || '?';
+
+  if (photoUrl && !imgFailed) {
+    return (
+      <img
+        src={photoUrl}
+        alt={name}
+        onError={() => setImgFailed(true)}
+        className={`${sizeClass} rounded-xl object-cover object-top border ${toneClass} shrink-0 shadow-md`}
+      />
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} rounded-xl border ${toneClass} flex items-center justify-center font-display font-bold shrink-0 shadow-md`}
+      aria-label={name}
+    >
+      {initial}
+    </div>
+  );
+}
+
 export function ScreenSaverMode({
   open,
   onClose,
@@ -1160,24 +1229,88 @@ export function ScreenSaverMode({
                   </div>
                 ) : (
                   <div className="space-y-3">
-                    {madingData.prestasiList.map((item) => (
-                      <div
-                        key={item.id || item.ncrNumber}
-                        className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 space-y-1.5"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs text-emerald-300">
-                          <span className="font-bold">
-                            {item.responsiblePerson} ·{' '}
-                            {item.groupUnit
-                              ? groupUnitLabel(item.groupUnit)
-                              : tr('Divisi QM-GP', 'QM-GP 部门')}
-                          </span>
-                          <span className="font-mono">{item.targetDate}</span>
+                    {madingData.prestasiList.map((item) => {
+                      const isTeam =
+                        String(item.employeeIdCard || item.lotNumber || '').toUpperCase() === 'TIM';
+                      const matched = isTeam ? null : findMemberForNcr(item, orgMembers);
+                      const displayName = matched?.fullName || item.responsiblePerson || '-';
+                      const idCard =
+                        matched?.idCardNumber || item.employeeIdCard || item.lotNumber || '';
+                      const unit = matched?.groupUnit || item.groupUnit || '';
+                      const levelRaw = String(item.inspectionNumber || '').toUpperCase();
+                      const awardLevelText =
+                        levelRaw === 'DIVISI' || levelRaw === 'DIVIS'
+                          ? tr('Tingkat Divisi', '部门组级')
+                          : levelRaw === 'DEPARTEMEN'
+                          ? tr('Tingkat Departemen', '部级')
+                          : levelRaw === 'KAWASAN'
+                          ? tr('Tingkat Kawasan', '园区级')
+                          : '';
+                      return (
+                        <div
+                          key={item.id || item.ncrNumber}
+                          className="p-4 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-start gap-3.5"
+                        >
+                          {isTeam ? (
+                            <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl border border-emerald-400/45 bg-emerald-900/60 text-emerald-100 flex items-center justify-center shrink-0 shadow-md">
+                              <Users className="w-7 h-7" />
+                            </div>
+                          ) : (
+                            <EmployeeAvatar
+                              photoUrl={matched?.photoUrl}
+                              name={displayName}
+                              tone="emerald"
+                              size="lg"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="font-display font-bold text-sm sm:text-base text-white truncate">
+                                  {displayName}
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-emerald-300 mt-0.5">
+                                  {isTeam ? (
+                                    <span className="font-semibold text-emerald-200">
+                                      {tr('Prestasi Tim', '团队表彰')}
+                                    </span>
+                                  ) : (
+                                    idCard && (
+                                      <span className="font-mono font-semibold text-emerald-200">
+                                        {tr('ID', '工号')}: {idCard}
+                                      </span>
+                                    )
+                                  )}
+                                  {matched?.position && (
+                                    <span>· {orgPositionLabel(matched.position)}</span>
+                                  )}
+                                  <span>
+                                    · {unit ? groupUnitLabel(unit) : tr('Divisi QM-GP', 'QM-GP 部门')}
+                                  </span>
+                                  {awardLevelText && (
+                                    <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 border border-emerald-400/40 text-emerald-100 font-semibold text-[10px]">
+                                      {awardLevelText}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span className="font-mono text-xs text-emerald-300 shrink-0">
+                                {item.targetDate}
+                              </span>
+                            </div>
+                            <div className="text-sm font-semibold text-white pt-1 border-t border-emerald-500/20">
+                              {item.productName}
+                            </div>
+                            {item.teamMembers && (
+                              <div className="text-[11px] text-emerald-200/90 line-clamp-2">
+                                {tr('Anggota', '成员')}: {item.teamMembers}
+                              </div>
+                            )}
+                            <p className="text-xs text-slate-200 line-clamp-2">{item.description}</p>
+                          </div>
                         </div>
-                        <div className="text-sm font-semibold text-white">{item.productName}</div>
-                        <p className="text-xs text-slate-200 line-clamp-2">{item.description}</p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>
@@ -1201,30 +1334,84 @@ export function ScreenSaverMode({
 
                 {madingData.pelanggaranList.length > 0 ? (
                   <div className="space-y-3">
-                    {madingData.pelanggaranList.slice(0, 3).map((item) => (
-                      <div
-                        key={item.id || item.ncrNumber}
-                        className="p-4 rounded-xl bg-white/[0.04] border border-white/10 space-y-1"
-                      >
-                        <div className="flex items-center justify-between gap-2 text-xs text-amber-300">
-                          <span className="font-semibold">
-                            {item.violationCategory
-                              ? violationTitle(item.violationCategory)
-                              : item.severity}{' '}
-                            ·{' '}
-                            {item.groupUnit
-                              ? groupUnitLabel(item.groupUnit)
-                              : tr('Lapangan', '现场')}
-                          </span>
-                          <span className="font-mono text-slate-300">{item.targetDate}</span>
+                    {madingData.pelanggaranList.slice(0, 3).map((item) => {
+                      const isTeam =
+                        (item.employeeIdCard || item.lotNumber || '').toUpperCase() === 'TIM';
+                      const matched = isTeam ? null : findMemberForNcr(item, orgMembers);
+                      const displayName = matched?.fullName || item.responsiblePerson || '-';
+                      const idCard =
+                        matched?.idCardNumber || item.employeeIdCard || item.lotNumber || '';
+                      const unit = matched?.groupUnit || item.groupUnit || '';
+                      return (
+                        <div
+                          key={item.id || item.ncrNumber}
+                          className="p-4 rounded-xl bg-white/[0.04] border border-white/10 flex items-start gap-3.5"
+                        >
+                          {isTeam ? (
+                            <div className="w-11 h-11 rounded-xl border border-amber-400/45 bg-amber-900/50 text-amber-100 flex items-center justify-center shrink-0">
+                              <Users className="w-5 h-5" />
+                            </div>
+                          ) : (
+                            <EmployeeAvatar
+                              photoUrl={matched?.photoUrl}
+                              name={displayName}
+                              tone="amber"
+                              size="md"
+                            />
+                          )}
+                          <div className="min-w-0 flex-1 space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-amber-300">
+                                  <span className="font-semibold">
+                                    {item.violationCategory
+                                      ? violationTitle(item.violationCategory)
+                                      : item.severity}
+                                  </span>
+                                  <span>
+                                    · {unit ? groupUnitLabel(unit) : tr('Lapangan', '现场')}
+                                  </span>
+                                </div>
+                                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs mt-0.5">
+                                  <span className="font-semibold text-white">{displayName}</span>
+                                  {isTeam ? (
+                                    <span className="text-[11px] font-semibold text-amber-200">
+                                      {tr('Pelanggaran Tim', '团队违规')}
+                                    </span>
+                                  ) : (
+                                    idCard && (
+                                      <span className="font-mono text-[11px] text-sky-300">
+                                        {tr('ID', '工号')}: {idCard}
+                                      </span>
+                                    )
+                                  )}
+                                  {matched?.position && (
+                                    <span className="text-[11px] text-slate-300">
+                                      · {orgPositionLabel(matched.position)}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                              <span className="font-mono text-xs text-slate-300 shrink-0">
+                                {item.targetDate}
+                              </span>
+                            </div>
+                            <div className="text-sm font-semibold text-white pt-1 border-t border-white/10">
+                              {item.productName}
+                            </div>
+                            {item.teamMembers && (
+                              <div className="text-[11px] text-amber-200/90 line-clamp-2">
+                                {tr('Anggota', '成员')}: {item.teamMembers}
+                              </div>
+                            )}
+                            <p className="text-xs text-slate-300 line-clamp-2">
+                              {tr('Lokasi', '地点')}: {item.inspectionNumber || '-'} —{' '}
+                              {item.description}
+                            </p>
+                          </div>
                         </div>
-                        <div className="text-sm font-semibold text-white">{item.productName}</div>
-                        <p className="text-xs text-slate-300 line-clamp-2">
-                          {tr('Lokasi', '地点')}: {item.inspectionNumber || '-'} —{' '}
-                          {item.description}
-                        </p>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 ) : (
                   <div className="p-5 rounded-xl bg-sky-950/30 border border-sky-400/20 text-sm text-sky-100">

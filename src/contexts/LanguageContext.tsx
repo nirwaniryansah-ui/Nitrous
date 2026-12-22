@@ -393,6 +393,9 @@ const AREA_AVAILABILITY_ZH: Record<string, string> = {
 };
 
 const OP_IMPACT_ZH: Record<string, string> = {
+  'Tidak Ada Hambatan': '无阻碍',
+  'Pemeriksaan Terhambat': '检验受阻',
+  'Inspeksi Terhenti': '检验中断',
   'Inspection delayed': '检验延误',
   'Inspection postponed': '检验推迟',
   'Inspection interrupted': '检验中断',

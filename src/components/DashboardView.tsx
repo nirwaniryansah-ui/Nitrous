@@ -33,6 +33,10 @@ import {
 import type { NavModuleId } from './Layout';
 import { OrgStructureSection } from './OrgStructureSection';
 import { CollageGallerySection } from './CollageGallery';
+import {
+  ProfileRecognitionShowcase,
+  type ShowcaseTab,
+} from './ProfileRecognitionShowcase';
 
 interface DashboardViewProps {
   ncrs: NcrRecord[];
@@ -73,6 +77,15 @@ export function DashboardView({
   const [bgDraft, setBgDraft] = useState('');
   const [savingAppearance, setSavingAppearance] = useState(false);
   const [appearanceError, setAppearanceError] = useState<string | null>(null);
+  const [showcaseTab, setShowcaseTab] = useState<ShowcaseTab>('all');
+
+  const jumpToShowcase = (tab: ShowcaseTab) => {
+    setShowcaseTab(tab);
+    const target = document.getElementById('profil-prestasi-pelanggaran');
+    if (target) {
+      target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
 
   const brandTitle = settings?.brandTitle || DEFAULT_BRAND_TITLE;
   const logoSrc = settings?.logoUrl || DEFAULT_LOGO_URL;
@@ -192,18 +205,22 @@ export function DashboardView({
         />
         <div
           aria-hidden="true"
-          className="absolute inset-0 bg-gradient-to-r from-[#102A43]/95 via-[#102A43]/80 to-[#102A43]/55"
+          className="absolute inset-0 bg-gradient-to-r from-[#0b1f33]/94 via-[#102A43]/82 to-[#0e4a68]/60"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-[#2563A6] via-cyan-400 to-sky-300/60"
         />
 
-        <div className="relative z-10 p-5 sm:p-7 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-          <div className="flex items-start gap-4 max-w-3xl">
+        <div className="relative z-10 p-5 sm:p-7 flex flex-col gap-5">
+          <div className="flex flex-col sm:flex-row sm:items-start gap-4 max-w-4xl">
             <img
               src={logoSrc}
               alt={brandTitle}
               className="w-14 h-14 sm:w-16 sm:h-16 rounded-xl object-contain p-1.5 bg-white border border-white/30 shrink-0 shadow-sm"
             />
-            <div className="space-y-2">
-              <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300">
+            <div className="space-y-2 min-w-0">
+              <div className="inline-flex items-center gap-2 text-xs font-semibold text-cyan-300">
                 <Building2 className="w-4 h-4 shrink-0" />
                 <span>
                   {brandTitleLabel(brandTitle)} ·{' '}
@@ -213,13 +230,13 @@ export function DashboardView({
                   )}
                 </span>
               </div>
-              <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-snug">
+              <h2 className="font-display text-xl sm:text-2xl lg:text-[26px] font-bold text-white leading-snug">
                 {tr(
                   'Pusat Profil Organisasi, Kompetensi Skill & Pembinaan Personel QM-GP',
                   'QM-GP 组织架构、技能评定与人员管理中心'
                 )}
               </h2>
-              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
+              <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-3xl">
                 {tr(
                   'Memetakan struktur organisasi Divisi QM-GP (Supervisor, Admin Statistik, Foreman, Wakil Foreman, serta Grup A, Grup B, dan Grup C), tingkat kompetensi skill 1–5 setiap karyawan, serta rekapitulasi prestasi, pelanggaran, dan evaluasi tindak lanjut lapangan.',
                   '展示 QM-GP 部门组织架构（主管、统计员、班组长、副班组长及 A/B/C 班组）、每位员工 1–5 级技能水平，并汇总表彰、违规及现场整改跟进情况。'
@@ -228,7 +245,7 @@ export function DashboardView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
               onClick={() => onNavigate('gmgp_docs')}
@@ -239,16 +256,16 @@ export function DashboardView({
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('prestasi')}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-700 text-white text-xs sm:text-sm font-medium hover:bg-emerald-800 transition-colors min-h-[42px] whitespace-nowrap cursor-pointer"
+              onClick={() => jumpToShowcase('Prestasi')}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-emerald-700 text-white text-xs sm:text-sm font-medium hover:bg-emerald-600 transition-colors min-h-[42px] whitespace-nowrap cursor-pointer"
             >
               <Award className="w-4 h-4" />
               <span>{tr('Prestasi', '表彰')}</span>
             </button>
             <button
               type="button"
-              onClick={() => onNavigate('pelanggaran')}
-              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-red-700 text-white text-xs sm:text-sm font-medium hover:bg-red-800 transition-colors min-h-[42px] whitespace-nowrap cursor-pointer"
+              onClick={() => jumpToShowcase('Pelanggaran')}
+              className="inline-flex items-center gap-2 px-3.5 py-2.5 rounded-lg bg-red-700 text-white text-xs sm:text-sm font-medium hover:bg-red-600 transition-colors min-h-[42px] whitespace-nowrap cursor-pointer"
             >
               <AlertTriangle className="w-4 h-4" />
               <span>{tr('Pelanggaran', '违规')}</span>
@@ -360,6 +377,16 @@ export function DashboardView({
         isAdmin={isAdmin}
         onOpenManager={() => onOpenCollageManager?.()}
         onOpenSafetyVideoManager={onOpenSafetyVideoManager}
+        onOpenScreenSaver={onOpenScreenSaver}
+      />
+
+      {/* Galeri Interaktif Prestasi & Kronologi Pelanggaran Divisi QM-GP */}
+      <ProfileRecognitionShowcase
+        ncrs={ncrs}
+        orgMembers={orgMembers}
+        activeTab={showcaseTab}
+        onChangeTab={setShowcaseTab}
+        onNavigate={onNavigate}
         onOpenScreenSaver={onOpenScreenSaver}
       />
 

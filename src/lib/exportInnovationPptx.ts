@@ -341,7 +341,7 @@ function addHeader(
   });
 
   slide.addText(
-    'Proyek AI Tingkat Perusahaan · Inovasi Manajemen · Divisi QM-GP PT. TTRI (Kawasan PT IMIP)   |   企业级 AI 创新项目 · PT. TTRI QM-GP 部门',
+    'Blueprint Platform Resmi PT. TTRI · Pilot Divisi QM-GP (Kawasan PT IMIP)   |   PT. TTRI 官方企业平台蓝图 · QM-GP 试点部门',
     {
       x: 0.58,
       y: 7.11,
@@ -407,10 +407,10 @@ function addCard(
 }
 
 export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGenJS {
-  const totalSlides = 12;
+  const totalSlides = 13;
   const assets = options.assets || {};
   const stats = options.stats || {
-    totalPersonel: 51,
+    totalPersonel: 53,
     prestasiCount: 0,
     pelanggaranCount: 0,
     activeFollowUps: 0,
@@ -420,9 +420,9 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
   pptx.layout = 'LAYOUT_WIDE'; // 13.333 x 7.5 in
   pptx.author = 'Divisi QM-GP PT. TTRI';
   pptx.company = 'PT. TTRI — Kawasan Industri PT IMIP';
-  pptx.title = 'Inovasi Manajemen — QM-GP Intelligence (Dual Bahasa ID / 中文)';
+  pptx.title = 'Blueprint Platform Terpadu PT. TTRI — QM-GP Intelligence (ID / 中文)';
   pptx.subject =
-    'Proyek AI Tingkat Perusahaan oleh Karyawan Divisi QM-GP | QM-GP 部门员工主导的企业级 AI 管理创新项目';
+    'Ringkasan Prompt & Rencana Integrasi Platform Resmi Perusahaan PT. TTRI | PT. TTRI 官方企业平台整合方案';
 
   // ==================== SLIDE 1: COVER (DARK MODERN + DUAL LOGOS + 3D HERO CARD) ====================
   {
@@ -459,11 +459,11 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     s.addText(
       [
         {
-          text: 'PROYEK AI TINGKAT PERUSAHAAN  |  TEMA: INOVASI MANAJEMEN',
+          text: 'BLUEPRINT PLATFORM RESMI PERUSAHAAN  |  PT. TTRI TERPADU',
           options: { fontFace: FONT, fontSize: 10, bold: true, color: COLORS.white, breakLine: true },
         },
         {
-          text: '企业级 AI 创新项目  |  主题：管理创新（中印尼双语版）',
+          text: '企业级官方平台整合蓝图  |  面向 PT. TTRI 全员与各部门（中印尼双语版）',
           options: { fontFace: FONT, fontSize: 9.2, color: COLORS.skyLight },
         },
       ],
@@ -485,15 +485,15 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     s.addText(
       [
         {
-          text: 'Transformasi Digital Manajemen Mutu, Dokumen & Personel Divisi QM-GP',
-          options: { fontFace: FONT, fontSize: 15.8, bold: true, color: COLORS.skyLight, breakLine: true },
+          text: 'Platform Digital Terpadu Mutu, K3, Dokumen & SDM — Siap Diintegrasikan ke Seluruh Divisi PT. TTRI',
+          options: { fontFace: FONT, fontSize: 14.8, bold: true, color: COLORS.skyLight, breakLine: true },
         },
         {
-          text: 'QM-GP 部门质量管理、内部文件中心与人员协同数字化转型平台',
-          options: { fontFace: FONT, fontSize: 13.5, color: 'CBD5E1' },
+          text: '质量、安全(K3)、文件与人员协同数字化平台 —— 支持接入公司官方平台覆盖全员',
+          options: { fontFace: FONT, fontSize: 12.6, color: 'CBD5E1' },
         },
       ],
-      { x: 0.72, y: 3.24, w: 7.7, h: 1.05, lineSpacingMultiple: 1.28 }
+      { x: 0.72, y: 3.24, w: 7.8, h: 1.05, lineSpacingMultiple: 1.28 }
     );
 
     s.addShape('rect', {
@@ -525,10 +525,10 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
 
     // Bottom 4-stat glass strip
     const stripStats = [
-      { val: `${stats.totalPersonel}`, id: 'Personel Divisi', zh: '在册员工' },
-      { val: '10', id: 'Kategori Dokumen', zh: '文档主分类' },
-      { val: '2', id: 'Bahasa ID | 中文', zh: '实时双语' },
-      { val: '6', id: 'Peran RBAC Cloud', zh: '六级权限' },
+      { val: `${stats.totalPersonel}`, id: 'Personel Pilot QM-GP', zh: '试点部门员工' },
+      { val: '11', id: 'Modul Siap Pakai', zh: '核心功能模块' },
+      { val: '6', id: 'Slide Layar & K3', zh: '看板与安全视频' },
+      { val: '2', id: 'Bahasa ID | 中文', zh: '实时双语切换' },
     ];
     stripStats.forEach((st, i) => {
       const sx = 0.72 + i * 1.94;
@@ -616,10 +616,10 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         num: '04',
         color: COLORS.indigo,
-        tId: 'Evaluasi Target Lambat',
-        tZh: '目标跟踪与整改滞后',
-        dId: 'Target harian Grup A/B/C dan tindak lanjut temuan pelanggaran membutuhkan visualisasi real-time yang mutakhir.',
-        dZh: 'A/B/C 三个作业班组每日目标达成及违规整改闭环缺乏实时可视化看板，难以及时发现瓶颈。',
+        tId: 'Belum Terpadu Lintas Divisi',
+        tZh: '跨部门信息孤岛与追溯慢',
+        dId: 'Target per-shift, kendala area, prestasi & pelanggaran tim perlu satu platform resmi yang dapat diakses seluruh karyawan.',
+        dZh: '各班次目标、现场障碍、团队表彰与违规经过亟需统一官方平台实现全公司透明访问与闭环管理。',
       },
     ];
 
@@ -682,12 +682,12 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     s.addText(
       [
         {
-          text: 'GAGASAN UTAMA: Satu platform AI & Cloud khusus Divisi QM-GP untuk HP & komputer, langsung dwibahasa ID – 中文.',
-          options: { fontFace: FONT, fontSize: 10.0, bold: true, color: COLORS.white, breakLine: true, paraSpaceAfter: 3 },
+          text: 'GAGASAN UTAMA: Satu platform Cloud & AI yang dimulai dari pilot QM-GP dan siap diintegrasikan ke platform resmi PT. TTRI untuk seluruh divisi.',
+          options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.white, breakLine: true, paraSpaceAfter: 3 },
         },
         {
-          text: '核心思路：借助 AI 构建专为 QM-GP 部门定制的一体化云端平台，兼容手机与桌面端，实现中印尼实时切换。',
-          options: { fontFace: FONT, fontSize: 9.3, color: COLORS.skyLight },
+          text: '核心思路：以 QM-GP 为试点打造标准化云端平台，支持接入公司官方系统，服务 PT. TTRI 全体部门与员工。',
+          options: { fontFace: FONT, fontSize: 9.2, color: COLORS.skyLight },
         },
       ],
       { x: 0.8, y: 5.92, w: 8.18, h: 0.82, valign: 'middle' }
@@ -756,10 +756,10 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       {
         code: '05',
         color: COLORS.indigo,
-        tId: 'Budaya Mutu & Layar Visual',
-        tZh: '质量文化与可视化展示',
-        dId: 'Mode Layar / Screen Saver penuh & Kolase Foto (khusus Admin) untuk monitor kerja.',
-        dZh: '无干扰全屏电子看板与管理员专属照片拼图墙，用于现场电视屏保公示。',
+        tId: 'Integrasi Platform Resmi PT. TTRI',
+        tZh: '接入公司官方平台全员可用',
+        dId: 'Arsitektur modular, RBAC & ekspor standar agar mudah direplikasi dan diakses semua divisi/departemen.',
+        dZh: '采用模块化架构与标准权限体系，便于快速推广并整合至 PT. TTRI 官方门户供全体员工使用。',
       },
     ];
 
@@ -886,36 +886,36 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
         { text: 'Hasil Nyata\n落地成果', options: { bold: true, color: COLORS.white, fill: { color: COLORS.navy }, fontSize: 9.1 } },
       ],
       [
-        { text: 'Modul Dokumen\n文件中心', options: { bold: true, color: COLORS.navy, fontSize: 8.7, align: 'center' } },
+        { text: 'Inspeksi & Shift\n班次检验与目标', options: { bold: true, color: COLORS.navy, fontSize: 8.6, align: 'center' } },
         {
-          text: 'ID: 10 kategori, upload/download, kode unik, versi, approval, RBAC & 6 status.\n中文：10 大分类、云端真实上传下载、唯一编号、版本修订与 6 种状态。',
-          options: { fontSize: 8.4, color: COLORS.slateText },
+          text: 'ID: Deteksi shift otomatis (Pagi/Sore/Malam), target 45% stockpile/shift, PJ & Wakil PJ.\n中文：自动识别早/中/夜班，设定每班 45% 入库目标，记录负责人与副负责人。',
+          options: { fontSize: 8.3, color: COLORS.slateText },
         },
-        { text: 'Dashboard & Cloud nyata.\n真实云端存储与看板。', options: { fontSize: 8.3, color: COLORS.slateZh } },
+        { text: 'Kontrol target real-time.\n实时精准追踪各班次。', options: { fontSize: 8.2, color: COLORS.slateZh } },
       ],
       [
-        { text: 'Pemisahan Menu\n精简与拆分', options: { bold: true, color: COLORS.navy, fontSize: 8.7, align: 'center' } },
+        { text: 'Prestasi & Tim\n团队表彰与违规', options: { bold: true, color: COLORS.navy, fontSize: 8.6, align: 'center' } },
         {
-          text: 'ID: Hapus menu lama; pisah Prestasi & Pelanggaran; 8 poin jadi acuan evaluasi.\n中文：移除旧菜单；拆分表彰与违规；固定 8 项条款作为评估参考。',
-          options: { fontSize: 8.4, color: COLORS.slateText },
+          text: 'ID: Individu/Tim multi-pilih karyawan+ID Card, Tingkat Penghargaan, galeri & baca kronologi.\n中文：支持个人/团队多选工牌录入、表彰级别，部门主页图文点击阅读完整经过。',
+          options: { fontSize: 8.3, color: COLORS.slateText },
         },
-        { text: 'Navigasi ringkas & objektif.\n导航清晰、评估客观。', options: { fontSize: 8.3, color: COLORS.slateZh } },
+        { text: 'Transparan & terukur.\n公开透明、可追溯。', options: { fontSize: 8.2, color: COLORS.slateZh } },
       ],
       [
-        { text: 'Visual & Layar\n可视化与屏保', options: { bold: true, color: COLORS.navy, fontSize: 8.7, align: 'center' } },
+        { text: 'Operasi & Excel\n运行报告与报表', options: { bold: true, color: COLORS.navy, fontSize: 8.6, align: 'center' } },
         {
-          text: 'ID: Kolase Foto & Screen Saver (khusus Admin) tampil penuh tanpa tertutup header/sidebar.\n中文：管理员专属照片拼图与屏保，桌面端全屏无任何遮挡。',
-          options: { fontSize: 8.4, color: COLORS.slateText },
+          text: 'ID: Area baku KM2/G7/G9/G6/GMI, 3 status dampak, ekspor ExcelJS 1 tabel berborder rapi.\n中文：统一现场区域与 3 种影响状态，ExcelJS 导出单表带边框且内容不截断。',
+          options: { fontSize: 8.3, color: COLORS.slateText },
         },
-        { text: '5 slide otomatis & jam live.\n5 页轮播看板与实时时钟。', options: { fontSize: 8.3, color: COLORS.slateZh } },
+        { text: 'Laporan siap direksi.\n管理层即看即用报表。', options: { fontSize: 8.2, color: COLORS.slateZh } },
       ],
       [
-        { text: 'Dwibahasa Penuh\n深度双语', options: { bold: true, color: COLORS.navy, fontSize: 8.7, align: 'center' } },
+        { text: 'Visual, K3 & Dual\n看板、K3 与双语', options: { bold: true, color: COLORS.navy, fontSize: 8.6, align: 'center' } },
         {
-          text: 'ID: Ubah nama, catatan & penjelasan fitur ke Mandarin Sederhana secara menyeluruh.\n中文：全系统名称、备注、功能说明与内容深度译为简体中文。',
-          options: { fontSize: 8.4, color: COLORS.slateText },
+          text: 'ID: Tema korporat modern & K3 warna logo PT. TTRI, 6 slide Screen Saver + Video Shisa Kanko.\n中文：融合 PT. TTRI 标志色与 K3 安全背景，6 页全屏轮播含安全教育视频。',
+          options: { fontSize: 8.3, color: COLORS.slateText },
         },
-        { text: 'Toggle ID | 中文 instan.\n全界面实时双语切换。', options: { fontSize: 8.3, color: COLORS.slateZh } },
+        { text: 'Toggle ID | 中文 instan.\n全系统实时中印尼切换。', options: { fontSize: 8.2, color: COLORS.slateZh } },
       ],
     ];
 
@@ -945,25 +945,25 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     );
   }
 
-  // ==================== SLIDE 5: CONTOH PROMPT KUNCI ====================
+  // ==================== SLIDE 5: MASTER PROMPT BLUEPRINT ====================
   {
     const s = pptx.addSlide();
     addHeader(
       s,
       assets,
-      '04 · CONTOH PROMPT KUNCI  /  核心提示词示例',
-      'Ringkasan Draft Prompt Nyata dalam Pengembangan',
-      '项目开发过程中实际使用的核心提示词蓝本',
+      '04 · MASTER PROMPT BLUEPRINT  /  平台总提示词蓝本',
+      'Ringkasan Prompt Utama Platform (Siap Replikasi Lintas Divisi)',
+      '完整平台核心提示词摘要（可直接用于全公司各部门推广复制）',
       5,
       totalSlides
     );
 
-    // Prompt 1
+    // Master Prompt Card 1 — Core Modules & Operations
     addCard(s, 0.58, 1.32, 4.3, 4.62, COLORS.blue);
     s.addText(
       [
-        { text: 'PROMPT 1 · PUSAT DOKUMEN GM-GP', options: { fontFace: FONT, fontSize: 10.2, bold: true, color: COLORS.blue, breakLine: true } },
-        { text: '提示词 1 · GM-GP 部门文件中心', options: { fontFace: FONT, fontSize: 9.2, bold: true, color: COLORS.slateZh } },
+        { text: 'BAGIAN A · IDENTITAS, OPERASI & DOKUMEN', options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.blue, breakLine: true } },
+        { text: '第一部分 · 架构、运营与文档中心', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.slateZh } },
       ],
       { x: 0.78, y: 1.48, w: 3.9, h: 0.44 }
     );
@@ -978,28 +978,28 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     });
     s.addText(
       [
-        { text: 'Bahasa Indonesia:\n', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.navy } },
+        { text: 'Ringkasan Prompt (ID):\n', options: { fontFace: FONT, fontSize: 8.8, bold: true, color: COLORS.navy } },
         {
           text:
-            '“Buat modul GM-GP DOCUMENT CENTER khusus Divisi GM-GP: (A) 10 kategori utama, (B) Upload/download nyata, kode unik, pencarian, revisi, persetujuan, RBAC 4 tingkat, notifikasi & log, (C) 6 status (Draft–Archived), (D) Dashboard & Cloud Storage nyata.”\n\n',
-          options: { fontFace: FONT, fontSize: 8.7, color: COLORS.slateText },
+            '“Bangun aplikasi web/PWA Enterprise PT. TTRI (pilot QM-GP) dwibahasa ID | 简体中文 dengan React+Vite+Express+Firebase. Sediakan: (1) Bagan Struktur Organisasi foto+ID Card & skill 1–5; (2) Inspeksi Harian deteksi shift otomatis (08-16/16-24/24-08), target 45% stockpile/shift, PJ & Wakil PJ; (3) Laporan Operasi area KM2/G7/G9/G6/GMI & 3 dampak; (4) Pusat Dokumen 10 kategori + RBAC + revisi.”\n\n',
+          options: { fontFace: FONT, fontSize: 8.15, color: COLORS.slateText },
         },
-        { text: '简体中文对照：\n', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.blue } },
+        { text: '简体中文摘要：\n', options: { fontFace: FONT, fontSize: 8.8, bold: true, color: COLORS.blue } },
         {
           text:
-            '“创建专为 GM-GP 部门使用的文件中心：(A) 10 大主分类；(B) 真实上传下载、唯一编码、检索、版本修订、审批流、4 级权限、通知及日志；(C) 6 种状态；(D) 统计看板与真实云端存储。”',
-          options: { fontFace: FONT, fontSize: 8.6, color: COLORS.slateZh },
+            '“构建 PT. TTRI 双语企业 Web/PWA 平台：包含带照片工牌的组织架构与 1–5 级技能矩阵；自动识别班次并按 45% 设定入库目标的每日检验（含正副负责人）；统一区域与 3 种影响状态的运行报告；以及支持 10 大分类、版本控制与审批流的文档中心。”',
+          options: { fontFace: FONT, fontSize: 8.0, color: COLORS.slateZh },
         },
       ],
-      { x: 0.9, y: 2.12, w: 3.66, h: 3.5, lineSpacingMultiple: 1.2 }
+      { x: 0.9, y: 2.1, w: 3.66, h: 3.54, lineSpacingMultiple: 1.15 }
     );
 
-    // Prompt 2
+    // Master Prompt Card 2 — Recognition, Reports, K3 & Visuals
     addCard(s, 5.08, 1.32, 4.3, 4.62, COLORS.emerald);
     s.addText(
       [
-        { text: 'PROMPT 2 · VISUAL & DWIBAHASA', options: { fontFace: FONT, fontSize: 10.2, bold: true, color: COLORS.emerald, breakLine: true } },
-        { text: '提示词 2 · 业务优化、视觉与双语', options: { fontFace: FONT, fontSize: 9.2, bold: true, color: COLORS.slateZh } },
+        { text: 'BAGIAN B · SDM, LAPORAN, K3 & VISUAL', options: { fontFace: FONT, fontSize: 9.8, bold: true, color: COLORS.emerald, breakLine: true } },
+        { text: '第二部分 · 奖惩、报表、K3 与视觉体验', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.slateZh } },
       ],
       { x: 5.28, y: 1.48, w: 3.9, h: 0.44 }
     );
@@ -1014,20 +1014,20 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     });
     s.addText(
       [
-        { text: 'Bahasa Indonesia:\n', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.navy } },
+        { text: 'Ringkasan Prompt (ID):\n', options: { fontFace: FONT, fontSize: 8.8, bold: true, color: COLORS.navy } },
         {
           text:
-            '“Hapus modul Audit & Document lama; pisahkan Prestasi & Pelanggaran; 8 poin jadi pilihan Evaluasi Tindak Lanjut (8 kartu bawah catatan); tambah Screen Saver & Kolase Foto layar penuh; terjemahkan seluruh konten ke Mandarin Sederhana.”\n\n',
-          options: { fontFace: FONT, fontSize: 8.7, color: COLORS.slateText },
+            '“(5) Prestasi & Pelanggaran terpisah, mode Individu/Tim (multi-pilih nama+ID Card), Tingkat Penghargaan (Divisi/Departemen/Kawasan) & Evaluasi 8 poin; (6) Galeri interaktif di Profil Divisi agar karyawan klik & baca kronologi lengkap; (7) Reports & Analytics ekspor ExcelJS 1 tabel berborder rapi tidak terpotong + PDF + AI Assistant; (8) Screen Saver 6 slide + Video K3 Shisa Kanko & tema modern K3 warna logo PT. TTRI.”\n\n',
+          options: { fontFace: FONT, fontSize: 8.1, color: COLORS.slateText },
         },
-        { text: '简体中文对照：\n', options: { fontFace: FONT, fontSize: 9.0, bold: true, color: COLORS.emerald } },
+        { text: '简体中文摘要：\n', options: { fontFace: FONT, fontSize: 8.8, bold: true, color: COLORS.emerald } },
         {
           text:
-            '“移除旧审计与文档模块；拆分表彰与违规；8 项条款设为整改下拉选项（底部 8 张卡只读）；新增无遮挡全屏屏保与照片拼图；全部内容深度译为简体中文。”',
-          options: { fontFace: FONT, fontSize: 8.6, color: COLORS.slateZh },
+            '“独立的个人/团队表彰与违规管理（多选工牌、分级表彰及 8 项整改条款）；部门主页图文点击阅读完整经过；ExcelJS 单表带边框无截断导出与 AI 分析；6 页全屏看板含 K3 安全视频，统一 PT. TTRI 现代企业与安全视觉主题。”',
+          options: { fontFace: FONT, fontSize: 8.0, color: COLORS.slateZh },
         },
       ],
-      { x: 5.4, y: 2.12, w: 3.66, h: 3.5, lineSpacingMultiple: 1.2 }
+      { x: 5.4, y: 2.1, w: 3.66, h: 3.54, lineSpacingMultiple: 1.15 }
     );
 
     // Bottom Tip
@@ -1043,12 +1043,12 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     s.addText(
       [
         {
-          text: 'Kunci Prompt Efektif: Spesifik & terstruktur (A–E) · Aturan keamanan jelas · Diuji langsung di lapangan.',
-          options: { fontFace: FONT, fontSize: 9.6, bold: true, color: COLORS.navy, breakLine: true },
+          text: 'Standar Produksi: RBAC 6 peran Firestore · Offline Sync · Cloud Run + GEMINI_API_KEY Secret · Multi-Divisi siap pakai.',
+          options: { fontFace: FONT, fontSize: 9.4, bold: true, color: COLORS.navy, breakLine: true },
         },
         {
-          text: '高质量提示词关键：目标明确且结构清晰（A–E）· 显式约定权限安全规则 · 结合现场实测持续迭代。',
-          options: { fontFace: FONT, fontSize: 9.0, color: COLORS.slateZh },
+          text: '生产级标准：六级权限规则 · 弱网离线同步 · Cloud Run 密钥安全部署 · 支持快速扩展至全公司各部门。',
+          options: { fontFace: FONT, fontSize: 8.9, color: COLORS.slateZh },
         },
       ],
       { x: 0.8, y: 6.16, w: 8.36, h: 0.64, valign: 'middle' }
@@ -1063,8 +1063,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       3.14,
       5.52,
       COLORS.amber,
-      'PERHATIAN PENTING',
-      '提示词须清晰且可验证'
+      'SIAP REPLIKASI PERUSAHAAN',
+      '全公司部门可复制蓝本'
     );
   }
 
@@ -1086,8 +1086,8 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
       { n: '2', color: COLORS.blue, tId: 'Perancangan Prompt', tZh: '提示词设计', dId: 'Susun kategori, status, peran & aturan evaluasi untuk AI.', dZh: '编写分类、状态、权限及评估规则提示词。' },
       { n: '3', color: COLORS.blue, tId: 'Integrasi Cloud', tZh: '开发与云端', dId: 'Aplikasi web/PWA terhubung nyata ke Firebase Cloud.', dZh: '构建 Web/PWA 应用并接入真实云端存储。' },
       { n: '4', color: COLORS.emerald, tId: 'Uji & Keamanan', tZh: '测试与加固', dId: 'Validasi 6 peran RBAC, mode offline & UI desktop/HP.', dZh: '验证六级权限、离线队列与跨端显示。' },
-      { n: '5', color: COLORS.amber, tId: 'Dwibahasa & Layar', tZh: '双语与看板', dId: 'Mandarin Sederhana penuh, Screen Saver & Kolase Foto.', dZh: '完成深度简体中文与全屏电子看板优化。' },
-      { n: '6', color: COLORS.indigo, tId: 'Sosialisasi & GitHub', tZh: '推广与迭代', dId: 'Distribusi ke tim, pelatihan, sinkron GitHub & evaluasi.', dZh: '发布链接/APK、培训及持续迭代优化。' },
+      { n: '5', color: COLORS.amber, tId: 'Dwibahasa & K3', tZh: '双语与安全看板', dId: 'ID–中文 penuh, Screen Saver 6 slide, Video K3 & tema TTRI.', dZh: '深度双语、6 页全屏看板、K3 安全视频与品牌视觉。' },
+      { n: '6', color: COLORS.indigo, tId: 'Integrasi Perusahaan', tZh: '接入官方平台', dId: 'Deploy Cloud Run, SSO/IT review & buka untuk semua divisi.', dZh: '云端部署、IT 审核接入并面向全公司部门开放。' },
     ];
 
     steps.forEach((st, i) => {
@@ -1187,22 +1187,22 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     const modules = [
       {
         color: COLORS.navy,
-        tId: 'Profil Divisi QM-GP',
-        tZh: 'QM-GP 部门概览',
+        tId: 'Profil Divisi & Galeri Kronologi',
+        tZh: '部门主页与奖惩图文看板',
         items: [
-          ['Struktur Pimpinan, Admin Statistik & Grup A/B/C', '管理层、统计行政与 A/B/C 三个班组'],
-          ['Matriks kompetensi skill level 1–5', '员工 1–5 级技能等级分布图表'],
-          ['Kolase foto & logo/latar (khusus Admin)', '管理员专属照片拼图与品牌背景'],
+          ['Bagan struktur foto+ID Card berlatar PT. TTRI', '带照片工牌的现代工业风组织架构图'],
+          ['Galeri interaktif Prestasi & Pelanggaran', '点击卡片直接阅读个人/团队完整经过'],
+          ['Matriks kompetensi skill level 1–5 & logo kustom', '1–5 级技能矩阵及管理员品牌配置'],
         ],
       },
       {
         color: COLORS.blue,
         tId: 'Inspeksi Kualitas Harian',
-        tZh: '每日质量检验',
+        tZh: '每日质量检验（按班次）',
         items: [
-          ['Kategori Baja Lebar, Balok & Bulat', '覆盖宽幅钢、型钢及圆钢三大类'],
-          ['Target dibagi otomatis Grup A, B & C', '每日检验目标自动拆解至三班组'],
-          ['Grafik capaian %, foto cacat & catatan', '达成率图表、缺陷拍照及原因记录'],
+          ['Baja Lebar, Balok & Bulat + foto cacat', '覆盖宽幅钢、型钢、圆钢及缺陷拍照'],
+          ['Deteksi Shift otomatis (Pagi/Sore/Malam)', '按时间自动匹配早/中/夜班次'],
+          ['Target 45% stockpile/shift, PJ & Wakil PJ', '每班 45% 入库目标，记录正副负责人'],
         ],
       },
       {
@@ -1210,19 +1210,19 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
         tId: 'Laporan Operasi Harian',
         tZh: '每日运行报告',
         items: [
-          ['Cuaca, kepadatan kirim & area kerja', '记录天气、发运拥堵与场地状态'],
-          ['Dampak operasional & durasi delay', '跟踪运行影响等级与延误时长'],
-          ['Antrean offline saat sinyal lemah', '弱网离线暂存与联网自动同步'],
+          ['Input per-shift & per-grup (A/B/C)', '按班次及 A/B/C 班组精准记录'],
+          ['Lokasi baku KM2, G7, G9, G6 & GMI', '标准现场区域选项（KM2/G7/G9/G6/GMI）'],
+          ['3 dampak baku + antrean offline otomatis', '3 类运行影响状态与弱网离线同步'],
         ],
       },
       {
         color: COLORS.red,
         tId: 'Prestasi, Pelanggaran & Evaluasi',
-        tZh: '表彰、违规与整改评估',
+        tZh: '个人/团队表彰、违规与整改',
         items: [
-          ['Menu terpisah: Prestasi & Pelanggaran', '独立菜单分开管理表彰与违规'],
-          ['Dropdown Evaluasi memakai 8 poin baku', '关联 8 项标准条款下拉选择'],
-          ['8 kartu bawah tetap catatan acuan', '底部 8 张制度卡保持只读查阅'],
+          ['Mode Individu & Tim (multi-pilih + ID Card)', '支持个人及多选员工工牌的团队记录'],
+          ['Tingkat Penghargaan: Divisi/Dept./Kawasan', '表彰级别覆盖部门、科室及园区'],
+          ['Lokasi Kejadian & 8 poin baku evaluasi', '保留违规发生地点与 8 项整改条款'],
         ],
       },
     ];
@@ -1334,24 +1334,24 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     const bottomCards = [
       {
         color: COLORS.indigo,
-        tId: 'AI Assistant & Ekspor',
-        tZh: 'AI 智能助手与报表',
-        dId: 'Analisis cepat tren mutu, delay, NCR/CAPA & isi SOP resmi. Ekspor Excel & PDF.',
-        dZh: '基于批准版 SOP 与实时数据智能分析，一键导出 Excel 与 PDF 报表。',
+        tId: 'Reports ExcelJS & AI',
+        tZh: 'ExcelJS 报表与 AI 分析',
+        dId: 'Ekspor Excel 1 tabel berborder rapi (Status Target/Alasan utuh, kolom Wakil PJ), PDF & ringkasan AI.',
+        dZh: 'ExcelJS 导出单表带边框无截断（含副负责人与目标原因）、PDF 与 AI 摘要。',
       },
       {
         color: COLORS.navy,
-        tId: 'Screen Saver Penuh',
-        tZh: '全屏电子看板与屏保',
-        dId: 'Tampil utuh 100% tanpa sidebar/header di desktop/TV: refleksi, target, prestasi & foto.',
-        dZh: '桌面与大屏 100% 无遮挡轮播 5 页看板：反思寄语、目标、表彰与拼图。',
+        tId: 'Screen Saver 6 Slide & K3',
+        tZh: '6 页全屏看板与 K3 视频',
+        dId: 'Tampil penuh tanpa tertutup: refleksi, target, prestasi/pelanggaran (foto+tim), PJ, kolase & Video K3 Shisa Kanko.',
+        dZh: '无遮挡全屏轮播：反思、目标、带照片奖惩、负责人、拼图及指差确认 K3 视频。',
       },
       {
         color: COLORS.emerald,
-        tId: 'Dwibahasa ID | 中文',
-        tZh: '全系统实时双语切换',
-        dId: 'Satu tombol mengubah menu, catatan, grafik, dokumen & 8 poin ke Mandarin Sederhana.',
-        dZh: '一键切换简体中文，覆盖菜单、说明、表格、图表与 8 项制度条款。',
+        tId: 'Dwibahasa & Tema PT. TTRI',
+        tZh: '双语体验与企业视觉主题',
+        dId: 'Toggle ID | 简体中文 instan di seluruh UI, disertai latar modern korporat & K3 senada warna logo PT. TTRI.',
+        dZh: '一键中印尼双语切换，搭配与 PT. TTRI 标志色统一的现代企业与安全背景。',
       },
     ];
 
@@ -1723,7 +1723,160 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     );
   }
 
-  // ==================== SLIDE 12: PENUTUP (DARK MODERN + DUAL LOGOS + 3D HERO CARD) ====================
+  // ==================== SLIDE 12: INTEGRASI PLATFORM RESMI PT. TTRI ====================
+  {
+    const s = pptx.addSlide();
+    addHeader(
+      s,
+      assets,
+      '09 · INTEGRASI PLATFORM RESMI  /  接入公司官方平台方案',
+      'Peta Integrasi Lintas Divisi & Departemen PT. TTRI',
+      '面向 PT. TTRI 全公司部门与全体员工的平台整合路线',
+      12,
+      totalSlides
+    );
+
+    // Top Ecosystem Ribbon (Divisions that can plug into 1 Official Platform)
+    addCard(s, 0.58, 1.32, 12.17, 1.56, COLORS.blue);
+    s.addText(
+      'SATU PORTAL RESMI PT. TTRI — MODUL DAPAT DIAKTIFKAN PER DIVISI / DEPARTEMEN   |   PT. TTRI 统一官方门户 — 各部门模块化接入',
+      { x: 0.82, y: 1.46, w: 11.7, h: 0.28, fontFace: FONT, fontSize: 10.2, bold: true, color: COLORS.blue }
+    );
+    const divisions: Array<[string, string, string]> = [
+      ['QM-GP (Pilot ✓)', '质量检验试点', COLORS.emerald],
+      ['Produksi', '生产制造', COLORS.navy],
+      ['PPIC / Stockpile', '计划与堆场', COLORS.blue],
+      ['Maintenance', '设备维修', COLORS.indigo],
+      ['HSE / K3', '安全环保', COLORS.teal],
+      ['Logistik & Kirim', '物流发运', COLORS.amber],
+      ['HRD & Admin', '人事行政', COLORS.blue],
+      ['IT & Manajemen', '信息与管理层', COLORS.navy],
+    ];
+    divisions.forEach(([dId, dZh, clr], idx) => {
+      const x = 0.8 + idx * 1.48;
+      s.addShape('roundRect', {
+        x,
+        y: 1.88,
+        w: 1.38,
+        h: 0.78,
+        rectRadius: 0.07,
+        fill: { color: clr },
+        line: { color: COLORS.white, width: 0.6 },
+      });
+      s.addText(
+        [
+          { text: dId, options: { fontFace: FONT, fontSize: 8.4, bold: true, color: COLORS.white, breakLine: true } },
+          { text: dZh, options: { fontFace: FONT, fontSize: 7.9, color: COLORS.skyLight } },
+        ],
+        { x: x + 0.04, y: 1.92, w: 1.3, h: 0.7, align: 'center', valign: 'middle' }
+      );
+    });
+
+    // 4 Integration Architecture Pillars
+    const pillars = [
+      {
+        num: '01',
+        color: COLORS.navy,
+        tId: 'Akses Terpusat & SSO',
+        tZh: '统一门户与单点登录',
+        dId: 'Tautkan URL platform ke intranet/portal resmi PT. TTRI dengan login email/ID Card perusahaan untuk seluruh karyawan (Web & PWA HP).',
+        dZh: '挂接至公司内网与官方门户，支持企业邮箱/工牌统一登录，覆盖手机端与桌面端全体员工。',
+      },
+      {
+        num: '02',
+        color: COLORS.blue,
+        tId: 'Isolasi Data per Divisi',
+        tZh: '多部门数据隔离与共享',
+        dId: 'Struktur organizationId & divisionCode memisahkan data tiap departemen secara aman; direksi & auditor lintas divisi dapat melihat ringkasan.',
+        dZh: '通过部门编码与六级 RBAC 保障各部门数据独立安全，高层与审计可跨部门查看汇总看板。',
+      },
+      {
+        num: '03',
+        color: COLORS.emerald,
+        tId: 'Konfigurasi Mandiri',
+        tZh: '零代码灵活配置',
+        dId: 'Setiap divisi dapat menyesuaikan nama unit, lokasi area, jadwal shift, kategori dokumen, logo, latar K3, dan video safety dari menu Settings.',
+        dZh: '各部门可在后台自行配置部门名称、作业区域、班次、文档分类、背景与 K3 安全视频。',
+      },
+      {
+        num: '04',
+        color: COLORS.teal,
+        tId: 'Standar Cloud & API',
+        tZh: '标准云部署与安全运维',
+        dId: 'Build produksi siap jalan di Google Cloud Run / server internal (Node.js + Firestore), dengan GEMINI_API_KEY aman sebagai Secret.',
+        dZh: '基于 Node.js 与 Firestore 标准生产构建，密钥采用 Secret 安全托管，便于 IT 团队长期运维。',
+      },
+    ];
+
+    pillars.forEach((p, i) => {
+      const col = i % 2;
+      const row = Math.floor(i / 2);
+      const x = 0.58 + col * 6.2;
+      const y = 3.12 + row * 1.46;
+      addCard(s, x, y, 5.97, 1.3, p.color);
+      s.addShape('roundRect', {
+        x: x + 0.16,
+        y: y + 0.22,
+        w: 0.46,
+        h: 0.4,
+        rectRadius: 0.06,
+        fill: { color: p.color },
+        line: { color: p.color, width: 0 },
+      });
+      s.addText(p.num, {
+        x: x + 0.16,
+        y: y + 0.22,
+        w: 0.46,
+        h: 0.4,
+        fontFace: FONT,
+        fontSize: 10.5,
+        bold: true,
+        color: COLORS.white,
+        align: 'center',
+        valign: 'middle',
+      });
+      s.addText(
+        [
+          { text: p.tId, options: { fontFace: FONT, fontSize: 10.6, bold: true, color: COLORS.navy, breakLine: true } },
+          { text: p.tZh, options: { fontFace: FONT, fontSize: 8.9, bold: true, color: p.color } },
+        ],
+        { x: x + 0.72, y: y + 0.14, w: 5.05, h: 0.46 }
+      );
+      s.addText(
+        [
+          { text: p.dId, options: { fontFace: FONT, fontSize: 8.4, color: COLORS.slateText, breakLine: true, paraSpaceAfter: 2 } },
+          { text: p.dZh, options: { fontFace: FONT, fontSize: 8.0, color: COLORS.slateZh } },
+        ],
+        { x: x + 0.72, y: y + 0.62, w: 5.05, h: 0.6, lineSpacingMultiple: 1.12 }
+      );
+    });
+
+    // Bottom 3-Phase Rollout Bar
+    s.addShape('roundRect', {
+      x: 0.58,
+      y: 6.1,
+      w: 12.17,
+      h: 0.74,
+      rectRadius: 0.08,
+      fill: { color: COLORS.navy },
+      line: { color: COLORS.sky, width: 0.75 },
+    });
+    s.addText(
+      [
+        {
+          text: 'TAHAP INTEGRASI:   ① Pilot QM-GP Selesai (Siap Uji)   ▶   ② Integrasi Tim IT, Domain & SSO Perusahaan   ▶   ③ Aktivasi Bertahap ke Seluruh Divisi & Karyawan PT. TTRI',
+          options: { fontFace: FONT, fontSize: 9.6, bold: true, color: COLORS.white, breakLine: true, paraSpaceAfter: 2 },
+        },
+        {
+          text: '上线阶段：① QM-GP 试点就绪  ▶  ② IT 团队对接域名与统一认证  ▶  ③ 分批推广覆盖 PT. TTRI 全体部门与员工',
+          options: { fontFace: FONT, fontSize: 8.9, color: COLORS.skyLight },
+        },
+      ],
+      { x: 0.8, y: 6.14, w: 11.72, h: 0.66, align: 'center', valign: 'middle' }
+    );
+  }
+
+  // ==================== SLIDE 13: PENUTUP (DARK MODERN + DUAL LOGOS + 3D HERO CARD) ====================
   {
     const s = pptx.addSlide();
     if (assets.bgDark) {
@@ -1744,7 +1897,7 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     // Top-right Official Dual Logos
     addDualLogoPill(s, assets, 8.78, 0.5, 0.68, true);
 
-    s.addText('09 · LANGKAH SELANJUTNYA & PENUTUP   /   未来规划与结语', {
+    s.addText('10 · LANGKAH SELANJUTNYA & PENUTUP   /   未来规划与结语', {
       x: 0.72,
       y: 0.66,
       w: 7.8,
@@ -1758,12 +1911,12 @@ export function buildInnovationPptx(options: InnovationPptxOptions = {}): PptxGe
     s.addText(
       [
         {
-          text: 'Inovasi Berkelanjutan dari Karyawan\nuntuk Masa Depan Mutu PT. TTRI',
-          options: { fontFace: FONT, fontSize: 23, bold: true, color: COLORS.white, breakLine: true },
+          text: 'Satu Platform Terpadu dari Karyawan\nuntuk Seluruh Divisi & Departemen PT. TTRI',
+          options: { fontFace: FONT, fontSize: 22.5, bold: true, color: COLORS.white, breakLine: true },
         },
         {
-          text: '源自一线员工的持续创新，助力 PT. TTRI 质量管理迈向新高度',
-          options: { fontFace: FONT, fontSize: 14.5, color: COLORS.skyLight },
+          text: '源自一线员工的标准化平台，助力 PT. TTRI 全员高效协同与高质量发展',
+          options: { fontFace: FONT, fontSize: 14.0, color: COLORS.skyLight },
         },
       ],
       { x: 0.72, y: 1.12, w: 7.85, h: 1.48, lineSpacingMultiple: 1.24 }
@@ -1883,6 +2036,6 @@ export async function downloadInnovationPptx(options: InnovationPptxOptions = {}
   const assets = options.assets || (await loadBrowserPptAssets());
   const pptx = buildInnovationPptx({ ...options, assets });
   await pptx.writeFile({
-    fileName: 'Presentasi_Dual_Bahasa_QM-GP_Inovasi_Manajemen_PT_TTRI.pptx',
+    fileName: 'Blueprint_Platform_Terpadu_PT_TTRI_QM-GP_ID_ZH.pptx',
   });
 }

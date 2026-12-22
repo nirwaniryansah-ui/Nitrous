@@ -26,10 +26,11 @@ import type { OfflineQueueItem } from '../lib/offlineSync';
 import { PWAInstallButton } from './PWAInstallButton';
 import {
   DEFAULT_BRAND_TITLE,
-  DEFAULT_DASHBOARD_BG_URL,
   DEFAULT_LOGO_URL,
   type SystemSettings,
 } from '../types/qmgp';
+import bgSidebarK3 from '../assets/images/bg_sidebar_k3_1797903535889.jpg';
+import bgWorkspaceK3 from '../assets/images/bg_workspace_k3_1797903536759.jpg';
 
 export type NavModuleId =
   | 'dashboard'
@@ -112,7 +113,6 @@ export function Layout({
   const rawBrandTitle = settings?.brandTitle || DEFAULT_BRAND_TITLE;
   const brandTitle = brandTitleLabel(rawBrandTitle);
   const logoSrc = settings?.logoUrl || DEFAULT_LOGO_URL;
-  const bgImageUrl = settings?.dashboardBgUrl || DEFAULT_DASHBOARD_BG_URL;
 
   const activeNav = SIDEBAR_MENU.find((m) => m.id === activeModule) || SIDEBAR_MENU[0];
 
@@ -131,25 +131,37 @@ export function Layout({
         />
       )}
 
-      {/* Dark Navy Sidebar */}
+      {/* Dark Navy Sidebar with Subtle Modern Steel & K3 Safety Backdrop */}
       <aside
-        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-[264px] shrink-0 bg-[#102A43] text-slate-100 flex flex-col border-r border-[#1b3a5c] transition-transform duration-200 lg:translate-x-0 ${
+        className={`fixed lg:sticky top-0 left-0 z-50 h-screen w-[264px] shrink-0 overflow-hidden bg-[#102A43] text-slate-100 flex flex-col border-r border-cyan-500/20 shadow-lg transition-transform duration-200 lg:translate-x-0 ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
         }`}
       >
+        {/* Background K3 safety image + deep navy gradient veil for sharp text contrast */}
+        <img
+          src={bgSidebarK3}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover object-center opacity-45"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#091c30]/88 via-[#102A43]/78 to-[#091a2c]/92"
+        />
+
         {/* Brand Identity Header */}
-        <div className="px-5 py-4 border-b border-white/10 flex items-center justify-between">
+        <div className="relative z-10 px-5 py-4 border-b border-cyan-400/20 flex items-center justify-between bg-[#091c30]/35 backdrop-blur-[2px]">
           <div className="flex items-center gap-3 min-w-0">
             <img
               src={logoSrc}
               alt={brandTitle}
-              className="w-10 h-10 rounded-lg object-contain p-1 bg-white border border-white/20 shrink-0"
+              className="w-10 h-10 rounded-lg object-contain p-1 bg-white border border-white/25 shrink-0 shadow-sm"
             />
             <div className="min-w-0">
               <div className="font-display font-bold text-sm tracking-tight text-white truncate">
                 {brandTitle}
               </div>
-              <div className="text-[11px] text-sky-200/80 truncate">
+              <div className="text-[11px] text-cyan-200/90 truncate">
                 {tr('PT. TTRI · Divisi QM-GP', 'PT. TTRI · QM-GP 部门')}
               </div>
             </div>
@@ -165,7 +177,7 @@ export function Layout({
         </div>
 
         {/* Navigation Items */}
-        <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-1">
+        <nav className="relative z-10 flex-1 overflow-y-auto px-3 py-4 space-y-1">
           {SIDEBAR_MENU.map((item) => {
             const Icon = item.icon;
             const isActive = activeModule === item.id;
@@ -175,10 +187,10 @@ export function Layout({
                 key={item.id}
                 type="button"
                 onClick={() => handleSelect(item.id)}
-                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap min-h-[42px] cursor-pointer ${
+                className={`w-full flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-medium transition-all whitespace-nowrap min-h-[42px] cursor-pointer ${
                   isActive
-                    ? 'bg-[#2563A6] text-white shadow-sm'
-                    : 'text-slate-300 hover:bg-white/8 hover:text-white'
+                    ? 'bg-gradient-to-r from-[#2563A6] to-[#0ea5e9]/90 text-white shadow-md ring-1 ring-cyan-300/35'
+                    : 'text-slate-100/90 hover:bg-white/12 hover:text-white'
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -190,7 +202,7 @@ export function Layout({
 
         {/* Mading Digital & Screen Saver Control */}
         {onOpenScreenSaver && (
-          <div className="px-3 py-3 border-t border-white/10 bg-[#0d243b] space-y-2">
+          <div className="relative z-10 px-3 py-3 border-t border-white/10 bg-[#091c30]/75 backdrop-blur-sm space-y-2">
             <button
               type="button"
               onClick={() => {
@@ -211,7 +223,7 @@ export function Layout({
                   id="idle-saver-select"
                   value={idleMinutes}
                   onChange={(e) => onChangeIdleMinutes(Number(e.target.value))}
-                  className="px-2 py-1 rounded bg-[#102A43] border border-white/15 text-[11px] font-medium text-white focus:outline-none cursor-pointer"
+                  className="px-2 py-1 rounded bg-[#102A43] border border-white/20 text-[11px] font-medium text-white focus:outline-none cursor-pointer"
                 >
                   <option value={0}>{tr('Manual', '手动')}</option>
                   <option value={2}>{tr('2 Menit', '2 分钟')}</option>
@@ -224,16 +236,16 @@ export function Layout({
         )}
 
         {/* User Footer Profile */}
-        <div className="p-4 border-t border-white/10 bg-[#0c2136]">
+        <div className="relative z-10 p-4 border-t border-white/10 bg-[#081728]/82 backdrop-blur-sm">
           <div className="mb-3">
             <div className="text-sm font-semibold text-white truncate">
               {profile?.displayName || tr('Personel QM-GP', 'QM-GP 人员')}
             </div>
-            <div className="text-xs text-sky-300 truncate">
+            <div className="text-xs text-cyan-300 truncate">
               {userRoleLabel(profile?.role || 'Quality Inspector')}
             </div>
             {privateInfo?.email && (
-              <div className="text-[11px] text-slate-400 truncate mt-0.5">
+              <div className="text-[11px] text-slate-300/80 truncate mt-0.5">
                 {privateInfo.email}
               </div>
             )}
@@ -252,7 +264,7 @@ export function Layout({
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
         {/* Clean 3-Zone Top Header */}
-        <header className="sticky top-0 z-30 bg-white border-b border-slate-200 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 bg-white/92 backdrop-blur-md border-b border-slate-200/90 px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -350,17 +362,17 @@ export function Layout({
           </div>
         </header>
 
-        {/* Viewport Body with Customizable Atmospheric Plant Backdrop */}
+        {/* Viewport Body with Modern Corporate & K3 Architectural Backdrop */}
         <main className="relative flex-1 overflow-hidden">
           <img
-            src={bgImageUrl}
-            alt="Latar Belakang Area Pemeriksaan Slab Baja PT IMIP"
+            src={bgWorkspaceK3}
+            alt=""
             aria-hidden="true"
-            className="pointer-events-none select-none fixed inset-0 w-full h-full object-cover opacity-20 z-0"
+            className="pointer-events-none select-none fixed inset-0 w-full h-full object-cover opacity-75 z-0"
           />
           <div
             aria-hidden="true"
-            className="pointer-events-none fixed inset-0 bg-[#F3F6FA]/80 z-0"
+            className="pointer-events-none fixed inset-0 bg-gradient-to-br from-[#F3F6FA]/72 via-[#EEF4FA]/68 to-[#E6F1F8]/72 z-0"
           />
           <div className="relative z-10 p-4 sm:p-6 lg:p-8 max-w-[1440px] w-full mx-auto space-y-4">
             {dataLoadError && (

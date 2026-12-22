@@ -32,10 +32,31 @@ export type WeatherCondition = 'Cerah' | 'Mendung' | 'Hujan';
 export type DeliveryCongestion = 'Normal' | 'Padat' | 'Sangat Padat';
 export type InspectionAreaAvailability = 'Cukup' | 'Terbatas' | 'Tidak Tersedia';
 export type OperationalImpact =
+  | 'Tidak Ada Hambatan'
+  | 'Pemeriksaan Terhambat'
+  | 'Inspeksi Terhenti'
   | 'Inspection delayed'
   | 'Inspection postponed'
   | 'Inspection interrupted'
   | 'No impact';
+
+export const ACTIVE_OPERATIONAL_IMPACTS: Array<
+  'Tidak Ada Hambatan' | 'Pemeriksaan Terhambat' | 'Inspeksi Terhenti'
+> = ['Tidak Ada Hambatan', 'Pemeriksaan Terhambat', 'Inspeksi Terhenti'];
+
+export const OPERATIONAL_AREA_LOCATIONS: string[] = ['KM2', 'G7', 'G9', 'G6', 'GMI'];
+
+export function normalizeOperationalImpact(
+  impact: string
+): 'Tidak Ada Hambatan' | 'Pemeriksaan Terhambat' | 'Inspeksi Terhenti' {
+  if (impact === 'Pemeriksaan Terhambat' || impact === 'Inspection delayed' || impact === 'Inspection postponed') {
+    return 'Pemeriksaan Terhambat';
+  }
+  if (impact === 'Inspeksi Terhenti' || impact === 'Inspection interrupted') {
+    return 'Inspeksi Terhenti';
+  }
+  return 'Tidak Ada Hambatan';
+}
 
 export type NcrSeverity = 'Minor' | 'Major' | 'Critical';
 export type NcrStatus = 'Open' | 'In Review' | 'CAPA Required' | 'Verified' | 'Closed';
@@ -646,6 +667,12 @@ export interface StockpileTarget {
   totalIncomingBars: number;
   targetPenerimaanPct: number;
   targetPenerimaanBars: number;
+  shiftPagiBars?: number;
+  shiftSoreBars?: number;
+  shiftMalamBars?: number;
+  targetShiftPagiBars?: number;
+  targetShiftSoreBars?: number;
+  targetShiftMalamBars?: number;
   targetBajaExport?: number;
   targetBajaBalok?: number;
   targetBajaBulat?: number;
@@ -655,6 +682,65 @@ export interface StockpileTarget {
   updatedByName: string;
   createdAt?: unknown;
   updatedAt?: unknown;
+}
+
+export const STOCKPILE_SHIFT_SCHEDULE = [
+  { key: 'pagi', code: 'PAGI', labelId: 'Shift Pagi', labelZh: '早班', hours: '08.00–16.00' },
+  { key: 'sore', code: 'SORE', labelId: 'Shift Sore', labelZh: '中班', hours: '16.00–24.00' },
+  { key: 'malam', code: 'MALAM', labelId: 'Shift Malam', labelZh: '夜班', hours: '24.00–08.00' },
+] as const;
+
+export type WorkShift = 'PAGI' | 'SORE' | 'MALAM';
+
+export function detectShiftFromDateTime(dateTimeStr: string): WorkShift {
+  const match = (dateTimeStr || '').match(/T(\d{2}):(\d{2})/) || (dateTimeStr || '').match(/\s(\d{2}):(\d{2})/);
+  const hour = match ? Number(match[1]) : new Date().getHours();
+  if (hour >= 8 && hour < 16) return 'PAGI';
+  if (hour >= 16 && hour < 24) return 'SORE';
+  return 'MALAM';
+}
+
+export function getShiftMeta(shift: WorkShift) {
+  return (
+    STOCKPILE_SHIFT_SCHEDULE.find((s) => s.code === shift) || STOCKPILE_SHIFT_SCHEDULE[0]
+  );
+}
+
+export function resolveShiftStockpileTarget(
+  stockpile: StockpileTarget | null | undefined,
+  shift: WorkShift
+): { incomingBars: number; targetBars: number; isPerShift: boolean } {
+  if (!stockpile) {
+    return { incomingBars: 0, targetBars: 0, isPerShift: false };
+  }
+  const hasPerShift =
+    typeof stockpile.shiftPagiBars === 'number' ||
+    typeof stockpile.shiftSoreBars === 'number' ||
+    typeof stockpile.shiftMalamBars === 'number';
+  if (hasPerShift) {
+    const incomingBars =
+      shift === 'PAGI'
+        ? stockpile.shiftPagiBars ?? 0
+        : shift === 'SORE'
+        ? stockpile.shiftSoreBars ?? 0
+        : stockpile.shiftMalamBars ?? 0;
+    const savedTarget =
+      shift === 'PAGI'
+        ? stockpile.targetShiftPagiBars
+        : shift === 'SORE'
+        ? stockpile.targetShiftSoreBars
+        : stockpile.targetShiftMalamBars;
+    const targetBars =
+      typeof savedTarget === 'number'
+        ? savedTarget
+        : Math.round(incomingBars * (PENERIMAAN_STOCKPILE_TARGET_PCT / 100) * 100) / 100;
+    return { incomingBars, targetBars, isPerShift: true };
+  }
+  return {
+    incomingBars: stockpile.totalIncomingBars ?? 0,
+    targetBars: stockpile.targetPenerimaanBars ?? 0,
+    isPerShift: false,
+  };
 }
 
 export interface ResolvedDailyTargets {
@@ -713,6 +799,7 @@ export interface InspectionRecord {
   inspectionDate: string;
   category: ProductCategory;
   groupUnit?: InspectionGroupUnit;
+  shift?: WorkShift;
   picData?: InspectionPicData;
   productId?: string;
   productName: string;
@@ -766,11 +853,27 @@ export function getInspectionGroupPicLabel(
   return '-';
 }
 
+export function getInspectionDeputyPicLabel(
+  ins: Pick<InspectionRecord, 'picData'>
+): string {
+  const wpjName = ins.picData?.wakilPenanggungJawabName?.trim();
+  const wpjId = ins.picData?.wakilPenanggungJawabIdCard?.trim();
+  if (wpjName && wpjId) {
+    return `${wpjName} (${wpjId})`;
+  }
+  if (wpjName) {
+    return wpjName;
+  }
+  return '-';
+}
+
 export interface OperationalCondition {
   id?: string;
   organizationId: typeof ORG_ID;
   conditionNumber: string;
   recordedAt: string;
+  shift?: WorkShift;
+  groupUnit?: InspectionGroupUnit;
   location: string;
   weather: WeatherCondition;
   deliveryCongestion: DeliveryCongestion;
@@ -811,6 +914,7 @@ export interface NcrRecord {
   violationCategory?: string;
   employeeIdCard?: string;
   groupUnit?: string;
+  teamMembers?: string;
   inspectionId: string;
   inspectionNumber?: string;
   productName: string;

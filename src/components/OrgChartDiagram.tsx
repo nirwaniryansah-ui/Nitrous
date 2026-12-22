@@ -9,6 +9,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import bgOrgChart from '../assets/images/bg_org_chart_1797903535722.jpg';
 import {
   MAX_ADMIN_STATISTIK,
   MAX_EMPLOYEES_PER_GROUP,
@@ -96,12 +97,12 @@ function ChartNodeCard({
         type="button"
         disabled={!canManage}
         onClick={onAdd}
-        className={`w-full rounded-lg border border-dashed border-slate-300 bg-slate-50/70 text-left transition-colors ${
+        className={`w-full rounded-lg border border-dashed border-slate-300 bg-slate-50/90 text-left transition-colors ${
           size === 'sm' ? 'p-1.5 min-h-[46px]' : 'p-2.5 min-h-[70px]'
         } ${
           canManage
-            ? 'hover:border-[#2563A6] hover:bg-sky-50/50 cursor-pointer'
-            : 'cursor-default opacity-80'
+            ? 'hover:border-[#2563A6] hover:bg-sky-50/70 cursor-pointer'
+            : 'cursor-default opacity-85'
         }`}
       >
         <div className="flex items-center gap-2">
@@ -206,11 +207,11 @@ export function OrgChartDiagram({
   );
 
   return (
-    <div className="border border-slate-200 rounded-xl bg-slate-50/50 overflow-hidden">
+    <div className="border border-[#1d4770]/45 rounded-xl bg-[#102A43] overflow-hidden shadow-md">
       {/* Diagram Title Bar */}
-      <div className="bg-[#102A43] text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
+      <div className="bg-gradient-to-r from-[#0b1f33] via-[#102A43] to-[#17466e] border-b border-cyan-400/35 text-white px-4 py-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
-          <Users className="w-4 h-4 text-sky-300" />
+          <Users className="w-4 h-4 text-cyan-300" />
           <span className="font-display font-bold text-sm">
             {tr(
               'BAGAN STRUKTUR ORGANISASI DIVISI QM-GP · PT. TTRI',
@@ -218,7 +219,7 @@ export function OrgChartDiagram({
             )}
           </span>
         </div>
-        <span className="text-[11px] text-sky-200">
+        <span className="text-[11px] text-cyan-200/90">
           {tr(
             'Menampilkan Foto & Nomor ID Card · Klik kotak untuk tambah/edit',
             '展示员工照片与工牌号 · 点击卡片即可录入或编辑'
@@ -226,20 +227,30 @@ export function OrgChartDiagram({
         </span>
       </div>
 
-      {/* Scrollable Diagram Canvas */}
-      <div className="p-4 sm:p-5 overflow-x-auto">
-        <div className="min-w-[1020px] flex flex-col items-center">
+      {/* Scrollable Diagram Canvas with Modern Industrial Blueprint Backdrop */}
+      <div className="relative overflow-x-auto">
+        <img
+          src={bgOrgChart}
+          alt=""
+          aria-hidden="true"
+          className="pointer-events-none select-none absolute inset-0 w-full h-full object-cover opacity-80"
+        />
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-gradient-to-b from-[#0b2036]/65 via-[#102A43]/60 to-[#0d2842]/75"
+        />
+        <div className="relative z-10 p-4 sm:p-6 min-w-[1020px] flex flex-col items-center">
           {/* LEVEL 1: SUPERVISOR (1 orang) */}
           <div className="w-[300px]">
             <div className="text-center mb-1.5">
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#102A43] text-white text-[10px] font-bold tracking-wide">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#091c30]/90 border border-cyan-400/50 text-cyan-200 text-[10px] font-bold tracking-wide shadow-sm">
                 {tr('SUPERVISOR (1 Orang)', '主管 (1 人)')}
               </span>
             </div>
             <ChartNodeCard
               member={supervisor}
               roleLabel={tr('Supervisor', '主管')}
-              accentClass="bg-[#102A43]"
+              accentClass="bg-gradient-to-r from-[#102A43] to-cyan-500"
               size="lg"
               canManage={canManage}
               onAdd={() => onAddPreset('PIMPINAN', 'Supervisor')}
@@ -248,17 +259,17 @@ export function OrgChartDiagram({
           </div>
 
           {/* Stem down from Supervisor */}
-          <div className="w-0.5 h-6 bg-slate-300" />
+          <div className="w-0.5 h-6 bg-cyan-300/70" />
 
           {/* LEVEL 2: SUPPORT BRANCH (Sekretaris 1 | Admin 3 | Cadangan Keahlian 1) */}
           <div className="w-full relative">
             {/* Horizontal connector across 3 support blocks */}
-            <div className="absolute top-0 left-[14%] right-[18%] h-0.5 bg-slate-300" />
+            <div className="absolute top-0 left-[14%] right-[18%] h-0.5 bg-cyan-300/70" />
             <div className="grid grid-cols-12 gap-3 pt-0">
               {/* Sekretaris (1) */}
               <div className="col-span-3 flex flex-col items-center">
-                <div className="w-0.5 h-4 bg-slate-300" />
-                <div className="w-full border border-slate-200 rounded-xl bg-white p-2.5 space-y-2">
+                <div className="w-0.5 h-4 bg-cyan-300/70" />
+                <div className="w-full border border-white/40 rounded-xl bg-white/95 shadow-lg p-2.5 space-y-2">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
                     <span className="text-[11px] font-bold text-[#102A43]">
                       {tr('SEKRETARIS', '秘书')}
@@ -281,8 +292,8 @@ export function OrgChartDiagram({
 
               {/* Admin (3 orang) */}
               <div className="col-span-6 flex flex-col items-center">
-                <div className="w-0.5 h-4 bg-slate-300" />
-                <div className="w-full border border-slate-200 rounded-xl bg-white p-2.5 space-y-2">
+                <div className="w-0.5 h-4 bg-cyan-300/70" />
+                <div className="w-full border border-white/40 rounded-xl bg-white/95 shadow-lg p-2.5 space-y-2">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
                     <span className="text-[11px] font-bold text-[#102A43]">
                       {tr('ADMIN / STATISTIK', '行政 / 统计员')}
@@ -311,8 +322,8 @@ export function OrgChartDiagram({
 
               {/* Cadangan Keahlian (1 orang) */}
               <div className="col-span-3 flex flex-col items-center">
-                <div className="w-0.5 h-4 bg-slate-300" />
-                <div className="w-full border border-slate-200 rounded-xl bg-white p-2.5 space-y-2">
+                <div className="w-0.5 h-4 bg-cyan-300/70" />
+                <div className="w-full border border-white/40 rounded-xl bg-white/95 shadow-lg p-2.5 space-y-2">
                   <div className="flex items-center justify-between border-b border-slate-100 pb-1.5">
                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-[#102A43]">
                       <Sparkles className="w-3 h-3 text-amber-600" />
@@ -337,11 +348,11 @@ export function OrgChartDiagram({
           </div>
 
           {/* Stem down to Operational Groups */}
-          <div className="w-0.5 h-6 bg-slate-300" />
+          <div className="w-0.5 h-6 bg-cyan-300/70" />
 
           {/* LEVEL 3: GRUP A, GRUP B, GRUP C (PJ + Wakil PJ + 20 Anggota each) */}
           <div className="w-full relative">
-            <div className="absolute top-0 left-[16.5%] right-[16.5%] h-0.5 bg-[#2563A6]/60" />
+            <div className="absolute top-0 left-[16.5%] right-[16.5%] h-0.5 bg-cyan-300/80" />
             <div className="grid grid-cols-3 gap-4">
               {ORG_OPERATIONAL_GROUPS.map((grp) => {
                 const grpMembers = members.filter((m) => m.groupUnit === grp);
@@ -352,12 +363,12 @@ export function OrgChartDiagram({
 
                 return (
                   <div key={grp} className="flex flex-col items-center">
-                    <div className="w-0.5 h-5 bg-[#2563A6]/60" />
+                    <div className="w-0.5 h-5 bg-cyan-300/80" />
 
                     {/* Group Column Container */}
-                    <div className="w-full border border-slate-200 rounded-xl bg-white overflow-hidden">
+                    <div className="w-full border border-white/40 rounded-xl bg-white/95 shadow-lg overflow-hidden">
                       {/* Group Header */}
-                      <div className="bg-[#2563A6] text-white px-3 py-2 flex items-center justify-between">
+                      <div className="bg-gradient-to-r from-[#1e4f86] via-[#2563A6] to-[#0ea5e9] text-white px-3 py-2 flex items-center justify-between">
                         <span className="font-display font-bold text-xs tracking-wide">
                           {groupUnitLabel(grp)}
                         </span>
@@ -440,9 +451,9 @@ export function OrgChartDiagram({
           </div>
 
           {/* LEVEL 4: KARYAWAN MULTITALENTA POOL */}
-          <div className="w-0.5 h-5 bg-slate-300" />
-          <div className="w-full border border-slate-200 rounded-xl bg-white overflow-hidden">
-            <div className="bg-teal-700 text-white px-3.5 py-2 flex items-center justify-between">
+          <div className="w-0.5 h-5 bg-cyan-300/70" />
+          <div className="w-full border border-white/40 rounded-xl bg-white/95 shadow-lg overflow-hidden">
+            <div className="bg-gradient-to-r from-teal-800 to-cyan-700 text-white px-3.5 py-2 flex items-center justify-between">
               <div className="flex items-center gap-2">
                 <Layers className="w-3.5 h-3.5 text-teal-200" />
                 <span className="font-display font-bold text-xs tracking-wide">

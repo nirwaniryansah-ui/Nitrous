@@ -1620,6 +1620,9 @@ export async function saveStockpileTarget(
   params: {
     date: string;
     totalIncomingBars: number;
+    shiftPagiBars?: number;
+    shiftSoreBars?: number;
+    shiftMalamBars?: number;
     targetBajaExport?: number;
     targetBajaBalok?: number;
     targetBajaBulat?: number;
@@ -1631,9 +1634,24 @@ export async function saveStockpileTarget(
   if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
     throw new Error('Format tanggal target harus YYYY-MM-DD.');
   }
-  const totalIncomingBars = Math.max(0, Math.round(Number(params.totalIncomingBars) || 0));
+  const hasShiftInput =
+    params.shiftPagiBars !== undefined ||
+    params.shiftSoreBars !== undefined ||
+    params.shiftMalamBars !== undefined;
+  const clampBars = (v: number | undefined) =>
+    Math.min(10000000, Math.max(0, Math.round(Number(v) || 0)));
+  const shiftPagiBars = clampBars(params.shiftPagiBars);
+  const shiftSoreBars = clampBars(params.shiftSoreBars);
+  const shiftMalamBars = clampBars(params.shiftMalamBars);
+  const totalIncomingBars = hasShiftInput
+    ? clampBars(shiftPagiBars + shiftSoreBars + shiftMalamBars)
+    : clampBars(params.totalIncomingBars);
   const targetPenerimaanPct = PENERIMAAN_STOCKPILE_TARGET_PCT;
-  const targetPenerimaanBars = Math.round(totalIncomingBars * (targetPenerimaanPct / 100) * 100) / 100;
+  const calc45 = (bars: number) => Math.round(bars * (targetPenerimaanPct / 100) * 100) / 100;
+  const targetShiftPagiBars = calc45(shiftPagiBars);
+  const targetShiftSoreBars = calc45(shiftSoreBars);
+  const targetShiftMalamBars = calc45(shiftMalamBars);
+  const targetPenerimaanBars = calc45(totalIncomingBars);
   const clampTarget = (val: number | undefined, fallback: number) =>
     val === undefined ? fallback : Math.min(1000000, Math.max(0, Math.round(Number(val) || 0)));
   const targetBajaExport = clampTarget(params.targetBajaExport, DAILY_INSPECTION_TARGETS.bajaExport);
@@ -1642,6 +1660,17 @@ export async function saveStockpileTarget(
   const notes = sanitizeText(params.notes, 500);
   const id = `stk_${cleanDate}`;
   const path = `stockpile_targets/${id}`;
+
+  const shiftPayload = hasShiftInput
+    ? {
+        shiftPagiBars,
+        shiftSoreBars,
+        shiftMalamBars,
+        targetShiftPagiBars,
+        targetShiftSoreBars,
+        targetShiftMalamBars,
+      }
+    : {};
 
   let existingExists = false;
   try {
@@ -1654,6 +1683,7 @@ export async function saveStockpileTarget(
         totalIncomingBars,
         targetPenerimaanPct,
         targetPenerimaanBars,
+        ...shiftPayload,
         targetBajaExport,
         targetBajaBalok,
         targetBajaBulat,
@@ -1669,6 +1699,7 @@ export async function saveStockpileTarget(
         totalIncomingBars,
         targetPenerimaanPct,
         targetPenerimaanBars,
+        ...shiftPayload,
         targetBajaExport,
         targetBajaBalok,
         targetBajaBulat,
@@ -1690,7 +1721,9 @@ export async function saveStockpileTarget(
         : 'Menginput Target Harian & Stockpile',
       module: 'Quality Inspection',
       targetId: id,
-      details: `Tanggal ${cleanDate}: Stockpile ${totalIncomingBars} btg (45%=${targetPenerimaanBars}) | Export=${targetBajaExport}, Balok=${targetBajaBalok}, Bulat=${targetBajaBulat}`,
+      details: hasShiftInput
+        ? `Tanggal ${cleanDate}: Pagi ${shiftPagiBars} (45%=${targetShiftPagiBars}) | Sore ${shiftSoreBars} (45%=${targetShiftSoreBars}) | Malam ${shiftMalamBars} (45%=${targetShiftMalamBars}) | Total ${totalIncomingBars} btg (45%=${targetPenerimaanBars}) | Export=${targetBajaExport}, Balok=${targetBajaBalok}, Bulat=${targetBajaBulat}`
+        : `Tanggal ${cleanDate}: Stockpile ${totalIncomingBars} btg (45%=${targetPenerimaanBars}) | Export=${targetBajaExport}, Balok=${targetBajaBalok}, Bulat=${targetBajaBulat}`,
     });
 
     return id;

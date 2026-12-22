@@ -6,14 +6,16 @@ import {
   Sparkles,
   X,
 } from 'lucide-react';
-import * as XLSX from 'xlsx';
 import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   PRODUCT_CATEGORIES,
+  detectShiftFromDateTime,
+  getInspectionDeputyPicLabel,
   getInspectionGroupPicLabel,
+  getShiftMeta,
   type CapaRecord,
   type InspectionRecord,
   type NcrRecord,
@@ -95,6 +97,7 @@ export function ReportsAnalyticsView({
   const [inspectorFilter, setInspectorFilter] = useState('ALL');
   const [aiNarrative, setAiNarrative] = useState<string | null>(null);
   const [generatingAi, setGeneratingAi] = useState(false);
+  const [exportingExcel, setExportingExcel] = useState(false);
 
   const inspectorOptions = useMemo(() => {
     const names = new Set<string>();
@@ -122,9 +125,11 @@ export function ReportsAnalyticsView({
       const d = (o.recordedAt || '').slice(0, 10);
       if (dateFrom && d < dateFrom) return false;
       if (dateTo && d > dateTo) return false;
+      if (inspectorFilter !== 'ALL' && o.groupUnit && !inspectorFilter.startsWith(o.groupUnit))
+        return false;
       return true;
     });
-  }, [operationalConditions, dateFrom, dateTo]);
+  }, [operationalConditions, dateFrom, dateTo, inspectorFilter]);
 
   const filteredNcrs = useMemo(() => {
     return ncrs.filter((n) => {
@@ -300,23 +305,31 @@ export function ReportsAnalyticsView({
         columns: [
           tr('Kode', '编号'),
           tr('Waktu', '时间'),
+          tr('Shift', '班次'),
+          tr('Grup', '班组'),
           tr('Lokasi', '区域'),
           tr('Cuaca', '天气'),
           tr('Pengiriman', '发货拥堵'),
           tr('Area', '检验场地'),
-          tr('Dampak', '运行影响'),
-          tr('Delay (mnt)', '延误（分钟）'),
+          tr('Dampak Operasional', '运行影响'),
+          tr('Catatan', '备注'),
         ],
-        rows: filteredOps.map((o) => [
-          o.conditionNumber,
-          (o.recordedAt || '').replace('T', ' ').slice(0, 16),
-          locationLabel(o.location),
-          weatherLabel(o.weather),
-          congestionLabel(o.deliveryCongestion),
-          areaAvailabilityLabel(o.inspectionAreaAvailability),
-          operationalImpactLabel(o.operationalImpact),
-          String(o.delayMinutes),
-        ]),
+        rows: filteredOps.map((o) => {
+          const shiftCode = o.shift || detectShiftFromDateTime(o.recordedAt);
+          const shiftMeta = getShiftMeta(shiftCode);
+          return [
+            o.conditionNumber,
+            (o.recordedAt || '').replace('T', ' ').slice(0, 16),
+            tr(`${shiftMeta.labelId} (${shiftMeta.hours})`, `${shiftMeta.labelZh} (${shiftMeta.hours})`),
+            o.groupUnit ? groupUnitLabel(o.groupUnit) : '-',
+            locationLabel(o.location),
+            weatherLabel(o.weather),
+            congestionLabel(o.deliveryCongestion),
+            areaAvailabilityLabel(o.inspectionAreaAvailability),
+            operationalImpactLabel(o.operationalImpact),
+            o.remarks?.trim() || '-',
+          ];
+        }),
       };
     }
     if (reportType === 'product_analysis') {
@@ -360,6 +373,7 @@ export function ReportsAnalyticsView({
         tr('Total Harian', '当日合计'),
         tr('Cacat (P/S/M)', '缺陷 (重/中/轻)'),
         tr('Penanggung Jawab Grup', '班组负责人'),
+        tr('Wakil PJ', '副负责人'),
         tr('Status', '状态'),
       ],
       rows: filteredInspections.map((i) => [
@@ -380,6 +394,7 @@ export function ReportsAnalyticsView({
           ? `${tr('P', '重')}:${i.defectSummary.tingkatParah} / ${tr('S', '中')}:${i.defectSummary.tingkatSedang} / ${tr('M', '轻')}:${i.defectSummary.tingkatMenengah}`
           : '-',
         getInspectionGroupPicLabel(i),
+        getInspectionDeputyPicLabel(i),
         i.evaluationStatus,
       ]),
     };
@@ -402,16 +417,134 @@ export function ReportsAnalyticsView({
     violationTitle,
   ]);
 
-  const handleExportExcel = () => {
-    const label = REPORT_TYPES.find((r) => r.id === reportType)?.label || 'Laporan';
-    const ws = XLSX.utils.aoa_to_sheet([tableModel.columns, ...tableModel.rows]);
-    const wb = XLSX.utils.book_new();
-    XLSX.utils.book_append_sheet(wb, ws, 'QM-GP Report');
-    XLSX.writeFile(wb, `PT_TTRI_QMGP_${reportType}_${new Date().toISOString().slice(0, 10)}.xlsx`);
+  const handleExportExcel = async () => {
+    setExportingExcel(true);
+    try {
+      const ExcelJSModule = await import('exceljs');
+      const ExcelJS = (ExcelJSModule.default || ExcelJSModule) as typeof import('exceljs');
+      const label = getReportTypeLabel(reportType);
+      const colCount = tableModel.columns.length;
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = profile?.displayName || 'QM-GP PT. TTRI';
+      workbook.created = new Date();
+
+      const sheet = workbook.addWorksheet('QM-GP Report', {
+        views: [{ showGridLines: true, state: 'frozen', ySplit: 3 }],
+      });
+
+      const thinBorder = {
+        top: { style: 'thin' as const, color: { argb: 'FF334155' } },
+        left: { style: 'thin' as const, color: { argb: 'FF334155' } },
+        bottom: { style: 'thin' as const, color: { argb: 'FF334155' } },
+        right: { style: 'thin' as const, color: { argb: 'FF334155' } },
+      };
+
+      // Fixed, consistent column widths (no wild auto-shrinking; Status Target / Alasan & text columns wide enough to read cleanly)
+      const colWidths = tableModel.columns.map((col) => {
+        const lower = col.toLowerCase();
+        if (lower.includes('status target') || lower.includes('原因') || lower.includes('catatan') || lower.includes('备注') || lower.includes('tindakan')) {
+          return 38;
+        }
+        return 20;
+      });
+      colWidths.forEach((w, idx) => {
+        sheet.getColumn(idx + 1).width = w;
+      });
+
+      // Row 1: Single unified table title banner
+      sheet.mergeCells(1, 1, 1, colCount);
+      const titleCell = sheet.getCell(1, 1);
+      titleCell.value = `PROFIL DIVISI QM-GP | PT. TTRI — ${label}`;
+      titleCell.font = { name: 'Calibri', size: 13, bold: true, color: { argb: 'FFFFFFFF' } };
+      titleCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF102A43' } };
+      titleCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
+      sheet.getRow(1).height = 28;
+      for (let c = 1; c <= colCount; c += 1) {
+        sheet.getCell(1, c).border = thinBorder;
+      }
+
+      // Row 2: Metadata summary row inside the same bordered table
+      sheet.mergeCells(2, 1, 2, colCount);
+      const metaCell = sheet.getCell(2, 1);
+      metaCell.value = `${tr('Dicetak oleh', '打印人')}: ${profile?.displayName || 'Staff'} (${profile?.role || '-'})  |  ${tr('Tanggal Ekspor', '导出日期')}: ${new Date().toLocaleString(dateLocale)}  |  ${tr('Total Baris', '总行数')}: ${tableModel.rows.length}`;
+      metaCell.font = { name: 'Calibri', size: 9.5, italic: true, color: { argb: 'FF334155' } };
+      metaCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF1F5F9' } };
+      metaCell.alignment = { vertical: 'middle', horizontal: 'left', indent: 1, wrapText: true };
+      sheet.getRow(2).height = 20;
+      for (let c = 1; c <= colCount; c += 1) {
+        sheet.getCell(2, c).border = thinBorder;
+      }
+
+      // Row 3: Table headers
+      const headerRow = sheet.addRow(tableModel.columns);
+      headerRow.height = 30;
+      headerRow.eachCell({ includeEmpty: true }, (cell) => {
+        cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FFFFFFFF' } };
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
+        cell.alignment = { vertical: 'middle', horizontal: 'center', wrapText: true };
+        cell.border = thinBorder;
+      });
+
+      // Helper to estimate wrapped row height so text like Status Target / Alasan is NEVER clipped
+      const estimateRowHeight = (values: string[]) => {
+        let maxLines = 1;
+        values.forEach((raw, idx) => {
+          const text = String(raw ?? '');
+          const charsPerLine = Math.max(10, Math.floor((colWidths[idx] || 20) * 0.9));
+          const lines = text.split('\n').reduce((sum, part) => {
+            return sum + Math.max(1, Math.ceil(part.length / charsPerLine));
+          }, 0);
+          if (lines > maxLines) maxLines = lines;
+        });
+        return Math.max(24, maxLines * 15 + 10);
+      };
+
+      // Data rows
+      tableModel.rows.forEach((rowValues, rIdx) => {
+        const cleanRow = rowValues.map((v) => String(v ?? ''));
+        const dataRow = sheet.addRow(cleanRow);
+        dataRow.height = estimateRowHeight(cleanRow);
+        const bgColor = rIdx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
+        dataRow.eachCell({ includeEmpty: true }, (cell, colNumber) => {
+          cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
+          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: bgColor } };
+          const headerName = (tableModel.columns[colNumber - 1] || '').toLowerCase();
+          const isLongText =
+            headerName.includes('status target') ||
+            headerName.includes('原因') ||
+            headerName.includes('catatan') ||
+            headerName.includes('备注') ||
+            headerName.includes('tindakan') ||
+            headerName.includes('penanggung') ||
+            headerName.includes('wakil');
+          cell.alignment = {
+            vertical: 'middle',
+            horizontal: isLongText ? 'left' : 'center',
+            wrapText: true,
+          };
+          cell.border = thinBorder;
+        });
+      });
+
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `PT_TTRI_QMGP_${reportType}_${new Date().toISOString().slice(0, 10)}.xlsx`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    } finally {
+      setExportingExcel(false);
+    }
   };
 
   const handleExportPdf = () => {
-    const label = REPORT_TYPES.find((r) => r.id === reportType)?.label || 'Laporan';
+    const label = getReportTypeLabel(reportType);
     const doc = new jsPDF({ orientation: 'landscape' });
     doc.setFontSize(14);
     doc.text(`PROFIL DIVISI QM-GP | PT. TTRI - ${label}`, 14, 16);
@@ -425,7 +558,8 @@ export function ReportsAnalyticsView({
       head: [tableModel.columns],
       body: tableModel.rows,
       startY: 28,
-      styles: { fontSize: 8 },
+      theme: 'grid',
+      styles: { fontSize: 7.5, overflow: 'linebreak', cellPadding: 2.5 },
       headStyles: { fillColor: [16, 42, 67] },
     });
     doc.save(`PT_TTRI_QMGP_${reportType}_${new Date().toISOString().slice(0, 10)}.pdf`);
@@ -494,10 +628,15 @@ export function ReportsAnalyticsView({
           <button
             type="button"
             onClick={handleExportExcel}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-[#102A43] text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+            disabled={exportingExcel}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-[#102A43] text-xs font-semibold hover:bg-slate-50 disabled:opacity-50 cursor-pointer"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-700" />
-            <span>{tr('Ekspor Excel', '导出 Excel')}</span>
+            <span>
+              {exportingExcel
+                ? tr('Mengekspor...', '导出中...')
+                : tr('Ekspor Excel', '导出 Excel')}
+            </span>
           </button>
           <button
             type="button"
@@ -630,20 +769,26 @@ export function ReportsAnalyticsView({
           </div>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full text-left border-collapse text-xs sm:text-sm">
+          <table className="w-full text-left border-collapse text-xs sm:text-sm border border-slate-300">
             <thead>
-              <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
+              <tr className="bg-[#102A43] text-white text-xs font-semibold">
                 {tableModel.columns.map((col) => (
-                  <th key={col} className="py-3 px-4 whitespace-nowrap">
+                  <th
+                    key={col}
+                    className="py-3 px-3.5 whitespace-nowrap border border-slate-400/60"
+                  >
                     {col}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100">
+            <tbody>
               {tableModel.rows.length === 0 ? (
                 <tr>
-                  <td colSpan={tableModel.columns.length} className="py-12 text-center text-slate-500">
+                  <td
+                    colSpan={tableModel.columns.length}
+                    className="py-12 text-center text-slate-500 border border-slate-200"
+                  >
                     {tr(
                       'Tidak ada data laporan untuk filter yang dipilih.',
                       '当前筛选条件下暂无报表数据。'
@@ -652,12 +797,27 @@ export function ReportsAnalyticsView({
                 </tr>
               ) : (
                 tableModel.rows.map((row, idx) => (
-                  <tr key={idx} className="hover:bg-slate-50">
-                    {row.map((cell, cIdx) => (
-                      <td key={cIdx} className="py-2.5 px-4 text-slate-700 tabular-nums">
-                        {cell}
-                      </td>
-                    ))}
+                  <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50/70 hover:bg-sky-50/40' : 'bg-white hover:bg-sky-50/40'}>
+                    {row.map((cell, cIdx) => {
+                      const colName = (tableModel.columns[cIdx] || '').toLowerCase();
+                      const isReasonCol =
+                        colName.includes('status target') ||
+                        colName.includes('原因') ||
+                        colName.includes('catatan') ||
+                        colName.includes('备注');
+                      return (
+                        <td
+                          key={cIdx}
+                          className={`py-2.5 px-3.5 text-slate-700 tabular-nums border border-slate-200 align-middle ${
+                            isReasonCol
+                              ? 'min-w-[220px] max-w-[360px] whitespace-normal break-words leading-relaxed'
+                              : ''
+                          }`}
+                        >
+                          {cell}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))
               )}

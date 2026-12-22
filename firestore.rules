@@ -292,7 +292,7 @@ service cloud.firestore {
             'inspectorName', 'location', 'evaluationStatus', 'createdBy', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'organizationId', 'inspectionNumber', 'inspectionDate', 'category', 'groupUnit', 'picData', 'productId',
+            'organizationId', 'inspectionNumber', 'inspectionDate', 'category', 'groupUnit', 'shift', 'picData', 'productId',
             'productName', 'productionNumber', 'lotNumber', 'heatNumber', 'quantity', 'unit',
             'inspectorId', 'inspectorName', 'location', 'productionReference', 'specRevision',
             'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection', 'dimensionalPoints',
@@ -305,6 +305,7 @@ service cloud.firestore {
           && data.inspectionDate is string && data.inspectionDate.size() >= 4 && data.inspectionDate.size() <= 40
           && isValidCategory(data.category)
           && (!('groupUnit' in data) || data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C'])
+          && (!('shift' in data) || data.shift in ['PAGI', 'SORE', 'MALAM'])
           && (!('picData' in data) || data.picData is map)
           && (!('productId' in data) || (data.productId is string && data.productId.size() <= 128))
           && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
@@ -389,18 +390,20 @@ service cloud.firestore {
             'delayMinutes', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'organizationId', 'conditionNumber', 'recordedAt', 'location', 'weather',
+            'organizationId', 'conditionNumber', 'recordedAt', 'shift', 'groupUnit', 'location', 'weather',
             'deliveryCongestion', 'inspectionAreaAvailability', 'operationalImpact',
             'delayMinutes', 'remarks', 'photoIds', 'clientLocalId', 'recordedBy', 'recordedByName', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
           && data.conditionNumber is string && data.conditionNumber.size() >= 3 && data.conditionNumber.size() <= 60
           && data.recordedAt is string && data.recordedAt.size() >= 4 && data.recordedAt.size() <= 40
+          && (!('shift' in data) || data.shift in ['PAGI', 'SORE', 'MALAM'])
+          && (!('groupUnit' in data) || data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C'])
           && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
           && data.weather in ['Cerah', 'Mendung', 'Hujan']
           && data.deliveryCongestion in ['Normal', 'Padat', 'Sangat Padat']
           && data.inspectionAreaAvailability in ['Cukup', 'Terbatas', 'Tidak Tersedia']
-          && data.operationalImpact in ['Inspection delayed', 'Inspection postponed', 'Inspection interrupted', 'No impact']
+          && data.operationalImpact in ['Pemeriksaan Terhambat', 'Inspeksi Terhenti', 'Tidak Ada Hambatan', 'Inspection delayed', 'Inspection postponed', 'Inspection interrupted', 'No impact']
           && data.delayMinutes is number && data.delayMinutes >= 0 && data.delayMinutes <= 10000
           && (!('remarks' in data) || (data.remarks is string && data.remarks.size() <= 1000))
           && (!('photoIds' in data) || (data.photoIds is list && data.photoIds.size() <= 10 && (data.photoIds.size() == 0 || data.photoIds[0] is string)))
@@ -429,7 +432,7 @@ service cloud.firestore {
           (
             (isOwner(existing().recordedBy) || canEvaluateQuality())
             && incoming().diff(existing()).affectedKeys().hasOnly([
-              'weather', 'deliveryCongestion', 'inspectionAreaAvailability',
+              'shift', 'groupUnit', 'weather', 'deliveryCongestion', 'inspectionAreaAvailability',
               'operationalImpact', 'delayMinutes', 'remarks', 'photoIds', 'updatedAt'
             ])
           )
@@ -476,7 +479,7 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'organizationId', 'ncrNumber', 'reportType', 'violationCategory', 'employeeIdCard', 'groupUnit',
-            'inspectionId', 'inspectionNumber', 'productName',
+            'teamMembers', 'inspectionId', 'inspectionNumber', 'productName',
             'category', 'lotNumber', 'description', 'severity', 'rootCause', 'responsiblePerson',
             'targetDate', 'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds',
             'createdBy', 'createdByName', 'createdAt', 'updatedAt'
@@ -487,6 +490,7 @@ service cloud.firestore {
           && (!('violationCategory' in data) || (data.violationCategory is string && data.violationCategory.size() <= 150))
           && (!('employeeIdCard' in data) || (data.employeeIdCard is string && data.employeeIdCard.size() <= 60))
           && (!('groupUnit' in data) || (data.groupUnit is string && data.groupUnit.size() <= 30))
+          && (!('teamMembers' in data) || (data.teamMembers is string && data.teamMembers.size() <= 1500))
           && data.inspectionId is string && data.inspectionId.size() >= 1 && data.inspectionId.size() <= 128
           && (!('inspectionNumber' in data) || (data.inspectionNumber is string && data.inspectionNumber.size() <= 60))
           && data.productName is string && data.productName.size() >= 1 && data.productName.size() <= 150
@@ -529,7 +533,7 @@ service cloud.firestore {
               (
                 canApproveCapaOrCloseNcr()
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'violationCategory', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate',
+                  'violationCategory', 'teamMembers', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate',
                   'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds', 'updatedAt'
                 ])
               ) ||
@@ -537,7 +541,7 @@ service cloud.firestore {
                 canManageNcrCapa()
                 && incoming().status in ['Open', 'In Review', 'CAPA Required']
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'violationCategory', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate', 'photoIds', 'updatedAt'
+                  'violationCategory', 'teamMembers', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate', 'photoIds', 'updatedAt'
                 ])
               )
             )
@@ -934,7 +938,9 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'organizationId', 'date', 'totalIncomingBars', 'targetPenerimaanPct',
-            'targetPenerimaanBars', 'targetBajaExport', 'targetBajaBalok', 'targetBajaBulat',
+            'targetPenerimaanBars', 'shiftPagiBars', 'shiftSoreBars', 'shiftMalamBars',
+            'targetShiftPagiBars', 'targetShiftSoreBars', 'targetShiftMalamBars',
+            'targetBajaExport', 'targetBajaBalok', 'targetBajaBulat',
             'notes', 'createdBy', 'updatedBy',
             'updatedByName', 'createdAt', 'updatedAt'
           ])
@@ -943,6 +949,12 @@ service cloud.firestore {
           && data.totalIncomingBars is number && data.totalIncomingBars >= 0 && data.totalIncomingBars <= 10000000
           && data.targetPenerimaanPct is number && data.targetPenerimaanPct >= 0 && data.targetPenerimaanPct <= 100
           && data.targetPenerimaanBars is number && data.targetPenerimaanBars >= 0
+          && (!('shiftPagiBars' in data) || (data.shiftPagiBars is number && data.shiftPagiBars >= 0 && data.shiftPagiBars <= 10000000))
+          && (!('shiftSoreBars' in data) || (data.shiftSoreBars is number && data.shiftSoreBars >= 0 && data.shiftSoreBars <= 10000000))
+          && (!('shiftMalamBars' in data) || (data.shiftMalamBars is number && data.shiftMalamBars >= 0 && data.shiftMalamBars <= 10000000))
+          && (!('targetShiftPagiBars' in data) || (data.targetShiftPagiBars is number && data.targetShiftPagiBars >= 0 && data.targetShiftPagiBars <= 10000000))
+          && (!('targetShiftSoreBars' in data) || (data.targetShiftSoreBars is number && data.targetShiftSoreBars >= 0 && data.targetShiftSoreBars <= 10000000))
+          && (!('targetShiftMalamBars' in data) || (data.targetShiftMalamBars is number && data.targetShiftMalamBars >= 0 && data.targetShiftMalamBars <= 10000000))
           && (!('targetBajaExport' in data) || (data.targetBajaExport is number && data.targetBajaExport >= 0 && data.targetBajaExport <= 1000000))
           && (!('targetBajaBalok' in data) || (data.targetBajaBalok is number && data.targetBajaBalok >= 0 && data.targetBajaBalok <= 1000000))
           && (!('targetBajaBulat' in data) || (data.targetBajaBulat is number && data.targetBajaBulat >= 0 && data.targetBajaBulat <= 1000000))

@@ -10,6 +10,7 @@ import {
   Sparkles,
   X,
   Trash2,
+  Users,
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -30,16 +31,24 @@ import {
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { createClientLocalId, enqueueOfflineItem } from '../lib/offlineSync';
 import {
-  DEFAULT_LOCATIONS,
+  ACTIVE_OPERATIONAL_IMPACTS,
+  OPERATIONAL_AREA_LOCATIONS,
+  ORG_OPERATIONAL_GROUPS,
+  STOCKPILE_SHIFT_SCHEDULE,
+  detectShiftFromDateTime,
   formatCodeNumber,
   generateDocId,
+  getShiftMeta,
+  normalizeOperationalImpact,
   sanitizeText,
   type DeliveryCongestion,
   type InspectionAreaAvailability,
+  type InspectionGroupUnit,
   type OperationalCondition,
   type OperationalImpact,
   type QualityDocument,
   type WeatherCondition,
+  type WorkShift,
 } from '../types/qmgp';
 
 interface OperationalMonitoringViewProps {
@@ -51,22 +60,16 @@ interface OperationalMonitoringViewProps {
   onOfflineQueued: () => void;
 }
 
-const OPERATIONAL_AREA_LOCATIONS: string[] = [
-  'PEMERIKSAAN K1',
-  'PEMERIKSAAN K2',
-  'PEMERIKSAAN K3',
-  'PEMERIKSAAN G7',
-  'PEMERIKSAAN G6',
-  'PEMERIKSAAN G9',
-  'PEMERIKSAAN K5',
-  'PEMERIKSAAN K6',
-  'PEMERIKSAAN 3F',
-];
+function getLocalDateTimeValue(): string {
+  const now = new Date();
+  const offset = now.getTimezoneOffset();
+  const local = new Date(now.getTime() - offset * 60000);
+  return local.toISOString().slice(0, 16);
+}
 
 export function OperationalMonitoringView({
   conditions,
   approvedDocs,
-  locations = DEFAULT_LOCATIONS,
   isOnline,
   onRefresh,
   onOfflineQueued,
@@ -90,52 +93,65 @@ export function OperationalMonitoringView({
   const [deleteTarget, setDeleteTarget] = useState<OperationalCondition | null>(null);
   const [deleting, setDeleting] = useState(false);
 
-  const locationOptions = useMemo(
-    () => (locations && locations.length > 0 ? locations : OPERATIONAL_AREA_LOCATIONS),
-    [locations]
-  );
+  const locationOptions = OPERATIONAL_AREA_LOCATIONS;
+
+  // Filters for table view
+  const [shiftFilter, setShiftFilter] = useState<'ALL' | WorkShift>('ALL');
+  const [groupFilter, setGroupFilter] = useState<'ALL' | InspectionGroupUnit>('ALL');
 
   // Form fields
   const [conditionNumber, setConditionNumber] = useState(() => formatCodeNumber('OPS'));
-  const [recordedAt, setRecordedAt] = useState(() => new Date().toISOString().slice(0, 16));
-  const [location, setLocation] = useState(() => locationOptions[0] || OPERATIONAL_AREA_LOCATIONS[0]);
+  const [recordedAt, setRecordedAt] = useState(() => getLocalDateTimeValue());
+  const [shift, setShift] = useState<WorkShift>(() => detectShiftFromDateTime(getLocalDateTimeValue()));
+  const [groupUnit, setGroupUnit] = useState<InspectionGroupUnit>('GRUP A');
+  const [location, setLocation] = useState<string>(OPERATIONAL_AREA_LOCATIONS[0]);
   const [weather, setWeather] = useState<WeatherCondition>('Cerah');
   const [deliveryCongestion, setDeliveryCongestion] = useState<DeliveryCongestion>('Normal');
   const [areaAvailability, setAreaAvailability] = useState<InspectionAreaAvailability>('Cukup');
-  const [operationalImpact, setOperationalImpact] = useState<OperationalImpact>('No impact');
-  const [delayMinutes, setDelayMinutes] = useState('0');
+  const [operationalImpact, setOperationalImpact] = useState<OperationalImpact>('Tidak Ada Hambatan');
   const [remarks, setRemarks] = useState('');
   const [photoFiles, setPhotoFiles] = useState<File[]>([]);
 
   useEffect(() => {
-    if (locationOptions.length > 0 && !locationOptions.includes(location)) {
-      setLocation(locationOptions[0]);
-    }
-  }, [locationOptions, location]);
+    setShift(detectShiftFromDateTime(recordedAt));
+  }, [recordedAt]);
+
+  const activeShiftMeta = useMemo(() => getShiftMeta(shift), [shift]);
+
+  const filteredConditions = useMemo(() => {
+    return conditions.filter((c) => {
+      const cShift = c.shift || detectShiftFromDateTime(c.recordedAt);
+      if (shiftFilter !== 'ALL' && cShift !== shiftFilter) return false;
+      if (groupFilter !== 'ALL' && c.groupUnit !== groupFilter) return false;
+      return true;
+    });
+  }, [conditions, shiftFilter, groupFilter]);
 
   const stats = useMemo(() => {
-    const totalDelay = conditions.reduce((acc, c) => acc + (c.delayMinutes || 0), 0);
-    const affected = conditions.filter((c) => c.operationalImpact !== 'No impact').length;
-    const rainCount = conditions.filter((c) => c.weather === 'Hujan').length;
-    const congestionCount = conditions.filter((c) => c.deliveryCongestion !== 'Normal').length;
-    return { totalDelay, affected, rainCount, congestionCount };
-  }, [conditions]);
+    const totalReports = filteredConditions.length;
+    const affected = filteredConditions.filter(
+      (c) => normalizeOperationalImpact(c.operationalImpact) !== 'Tidak Ada Hambatan'
+    ).length;
+    const rainCount = filteredConditions.filter((c) => c.weather === 'Hujan').length;
+    const congestionCount = filteredConditions.filter((c) => c.deliveryCongestion !== 'Normal').length;
+    return { totalReports, affected, rainCount, congestionCount };
+  }, [filteredConditions]);
 
   const impactChartData = useMemo(() => {
     const map: Record<string, number> = {
-      'Inspection delayed': 0,
-      'Inspection postponed': 0,
-      'Inspection interrupted': 0,
-      'No impact': 0,
+      'Tidak Ada Hambatan': 0,
+      'Pemeriksaan Terhambat': 0,
+      'Inspeksi Terhenti': 0,
     };
-    conditions.forEach((c) => {
-      map[c.operationalImpact] = (map[c.operationalImpact] || 0) + 1;
+    filteredConditions.forEach((c) => {
+      const normalized = normalizeOperationalImpact(c.operationalImpact);
+      map[normalized] = (map[normalized] || 0) + 1;
     });
     return Object.entries(map).map(([dampak, jumlah]) => ({
       dampak: operationalImpactLabel(dampak),
       jumlah,
     }));
-  }, [conditions, operationalImpactLabel]);
+  }, [filteredConditions, operationalImpactLabel]);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -167,12 +183,14 @@ export function OperationalMonitoringView({
         organizationId: 'PT_TTRI_QMGP',
         conditionNumber: sanitizeText(conditionNumber, 60),
         recordedAt: sanitizeText(recordedAt, 40),
+        shift,
+        groupUnit,
         location: sanitizeText(location, 120),
         weather,
         deliveryCongestion,
         inspectionAreaAvailability: areaAvailability,
         operationalImpact,
-        delayMinutes: Math.max(0, Number(delayMinutes) || 0),
+        delayMinutes: 0,
         remarks: sanitizeText(remarks, 1000),
         photoIds: uploadedPhotoIds,
         clientLocalId,
@@ -201,7 +219,6 @@ export function OperationalMonitoringView({
               )
         );
         setConditionNumber(formatCodeNumber('OPS'));
-        setDelayMinutes('0');
         setRemarks('');
         setPhotoFiles([]);
         setShowForm(false);
@@ -216,12 +233,11 @@ export function OperationalMonitoringView({
 
       setSuccessMsg(
         tr(
-          `Kondisi operasional ${payload.conditionNumber} berhasil dicatat.`,
-          `现场运行状况 ${payload.conditionNumber} 已成功记录。`
+          `Kondisi operasional ${payload.conditionNumber} (${activeShiftMeta.labelId} · ${groupUnit}) berhasil dicatat.`,
+          `现场运行状况 ${payload.conditionNumber}（${activeShiftMeta.labelZh} · ${groupUnit}）已成功记录。`
         )
       );
       setConditionNumber(formatCodeNumber('OPS'));
-      setDelayMinutes('0');
       setRemarks('');
       setPhotoFiles([]);
       setShowForm(false);
@@ -251,17 +267,18 @@ export function OperationalMonitoringView({
           userRole: profile?.role,
           documents: approvedDocs.slice(0, 6),
           payload: {
-            totalRecords: conditions.length,
-            totalDelayMinutes: stats.totalDelay,
-            records: conditions.slice(0, 40).map((c) => ({
+            totalRecords: filteredConditions.length,
+            affectedRecords: stats.affected,
+            records: filteredConditions.slice(0, 40).map((c) => ({
               conditionNumber: c.conditionNumber,
               recordedAt: c.recordedAt,
+              shift: c.shift || detectShiftFromDateTime(c.recordedAt),
+              groupUnit: c.groupUnit || '-',
               location: c.location,
               weather: c.weather,
               deliveryCongestion: c.deliveryCongestion,
               inspectionAreaAvailability: c.inspectionAreaAvailability,
-              operationalImpact: c.operationalImpact,
-              delayMinutes: c.delayMinutes,
+              operationalImpact: normalizeOperationalImpact(c.operationalImpact),
               remarks: c.remarks,
             })),
           },
@@ -394,10 +411,10 @@ export function OperationalMonitoringView({
       {/* Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4">
-          <div className="text-xs text-slate-500">{tr('Total Durasi Delay', '累计延误时长')}</div>
+          <div className="text-xs text-slate-500">{tr('Total Laporan Operasi', '运行报告总数')}</div>
           <div className="font-display text-2xl font-bold text-[#102A43] tabular-nums mt-1">
-            {stats.totalDelay}{' '}
-            <span className="text-sm font-normal">{tr('menit', '分钟')}</span>
+            {stats.totalReports}{' '}
+            <span className="text-sm font-normal">{tr('laporan', '条')}</span>
           </div>
         </div>
         <div className="bg-white border border-slate-200 rounded-xl p-4">
@@ -426,6 +443,43 @@ export function OperationalMonitoringView({
           <h3 className="font-display font-bold text-base text-[#102A43]">
             {tr('Formulir Kondisi Operasional Lapangan', '现场运行状况登记表')}
           </h3>
+          {/* Shift & Group Banner */}
+          <div className="p-3.5 rounded-xl bg-sky-50/80 border border-sky-200 flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-xs text-[#102A43]">
+              <Clock className="w-4 h-4 text-[#2563A6] shrink-0" />
+              <div>
+                <div className="font-semibold">
+                  {tr(
+                    `Shift Aktif: ${activeShiftMeta.labelId} (${activeShiftMeta.hours}) · ${groupUnit}`,
+                    `当前班次：${activeShiftMeta.labelZh} (${activeShiftMeta.hours}) · ${groupUnit}`
+                  )}
+                </div>
+                <div className="text-[11px] text-slate-600 mt-0.5">
+                  {tr(
+                    'Shift terdeteksi otomatis dari Tanggal & Waktu. Pilih grup yang masuk pada shift tersebut.',
+                    '班次根据日期与时间自动识别，请选择对应当班班组。'
+                  )}
+                </div>
+              </div>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {STOCKPILE_SHIFT_SCHEDULE.map((s) => (
+                <button
+                  key={s.code}
+                  type="button"
+                  onClick={() => setShift(s.code)}
+                  className={`px-3 py-1.5 rounded-lg text-xs font-semibold border transition-colors cursor-pointer ${
+                    shift === s.code
+                      ? 'bg-[#102A43] text-white border-[#102A43]'
+                      : 'bg-white text-slate-600 border-slate-300 hover:bg-slate-50'
+                  }`}
+                >
+                  {tr(s.labelId.replace('Shift ', ''), s.labelZh)}
+                </button>
+              ))}
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
@@ -454,6 +508,23 @@ export function OperationalMonitoringView({
             </label>
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
+                {tr('Grup Masuk (Sesuai Shift)', '当班班组（按班次）')}
+              </span>
+              <select
+                value={groupUnit}
+                onChange={(e) => setGroupUnit(e.target.value as InspectionGroupUnit)}
+                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px] font-medium"
+              >
+                {ORG_OPERATIONAL_GROUPS.map((g) => (
+                  <option key={g} value={g}>
+                    {g} — {tr(activeShiftMeta.labelId, activeShiftMeta.labelZh)} ({activeShiftMeta.hours})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block">
+              <span className="block text-xs font-medium text-slate-600 mb-1">
                 {tr('Lokasi Area', '作业区域')}
               </span>
               <select
@@ -463,7 +534,7 @@ export function OperationalMonitoringView({
               >
                 {locationOptions.map((loc) => (
                   <option key={loc} value={loc}>
-                    {locationLabel(loc)}
+                    {loc}
                   </option>
                 ))}
               </select>
@@ -523,24 +594,12 @@ export function OperationalMonitoringView({
                 onChange={(e) => setOperationalImpact(e.target.value as OperationalImpact)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
-                <option value="No impact">{operationalImpactLabel('No impact')}</option>
-                <option value="Inspection delayed">{operationalImpactLabel('Inspection delayed')}</option>
-                <option value="Inspection postponed">{operationalImpactLabel('Inspection postponed')}</option>
-                <option value="Inspection interrupted">{operationalImpactLabel('Inspection interrupted')}</option>
+                {ACTIVE_OPERATIONAL_IMPACTS.map((imp) => (
+                  <option key={imp} value={imp}>
+                    {operationalImpactLabel(imp)}
+                  </option>
+                ))}
               </select>
-            </label>
-
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Durasi Keterlambatan (Menit)', '延误时长（分钟）')}
-              </span>
-              <input
-                type="number"
-                min="0"
-                value={delayMinutes}
-                onChange={(e) => setDelayMinutes(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono min-h-[42px]"
-              />
             </label>
 
             <div className="block">
@@ -631,25 +690,57 @@ export function OperationalMonitoringView({
         </div>
 
         <div className="lg:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden">
+          {/* Quick shift & group filters */}
+          <div className="p-3.5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 bg-slate-50/70">
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-[#102A43]">
+              <Users className="w-3.5 h-3.5 text-[#2563A6]" />
+              <span>{tr('Riwayat Per Shift & Grup', '按班次与班组查看记录')}</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={shiftFilter}
+                onChange={(e) => setShiftFilter(e.target.value as 'ALL' | WorkShift)}
+                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="ALL">{tr('Semua Shift', '全部班次')}</option>
+                {STOCKPILE_SHIFT_SCHEDULE.map((s) => (
+                  <option key={s.code} value={s.code}>
+                    {tr(s.labelId, s.labelZh)} ({s.hours})
+                  </option>
+                ))}
+              </select>
+              <select
+                value={groupFilter}
+                onChange={(e) => setGroupFilter(e.target.value as 'ALL' | InspectionGroupUnit)}
+                className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+              >
+                <option value="ALL">{tr('Semua Grup', '全部班组')}</option>
+                {ORG_OPERATIONAL_GROUPS.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-sm">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
-                  <th className="py-3 px-4">{tr('Kode & Waktu', '编号与时间')}</th>
+                  <th className="py-3 px-4">{tr('Kode, Shift & Grup', '编号、班次与班组')}</th>
                   <th className="py-3 px-4">{tr('Lokasi', '区域')}</th>
                   <th className="py-3 px-4">{tr('Cuaca / Area', '天气 / 场地')}</th>
                   <th className="py-3 px-4">{tr('Dampak', '影响')}</th>
-                  <th className="py-3 px-4 text-right">{tr('Delay', '延误')}</th>
                   {permissions.canDeleteRecords && (
                     <th className="py-3 px-4 text-right">{tr('Aksi', '操作')}</th>
                   )}
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {conditions.length === 0 ? (
+                {filteredConditions.length === 0 ? (
                   <tr>
                     <td
-                      colSpan={permissions.canDeleteRecords ? 6 : 5}
+                      colSpan={permissions.canDeleteRecords ? 5 : 4}
                       className="py-12 text-center text-slate-500 text-sm"
                     >
                       {tr(
@@ -659,60 +750,86 @@ export function OperationalMonitoringView({
                     </td>
                   </tr>
                 ) : (
-                  conditions.map((c) => (
-                    <tr key={c.id} className="hover:bg-slate-50">
-                      <td className="py-3 px-4">
-                        <div className="font-mono text-xs font-semibold text-[#102A43]">
-                          {c.conditionNumber}
-                        </div>
-                        <div className="text-[11px] font-mono text-slate-500">
-                          {(c.recordedAt || '').replace('T', ' ').slice(0, 16)}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-xs text-slate-700">{locationLabel(c.location)}</td>
-                      <td className="py-3 px-4 text-xs text-slate-700">
-                        <div className="flex items-center gap-1.5 font-medium">
-                          {c.weather === 'Cerah' ? (
-                            <Sun className="w-3.5 h-3.5 text-amber-500" />
-                          ) : c.weather === 'Mendung' ? (
-                            <Cloud className="w-3.5 h-3.5 text-slate-500" />
-                          ) : (
-                            <CloudRain className="w-3.5 h-3.5 text-blue-600" />
-                          )}
-                          <span>{weatherLabel(c.weather)}</span>
-                          <span>·</span>
-                          <Truck className="w-3.5 h-3.5 text-slate-500" />
-                          <span>{congestionLabel(c.deliveryCongestion)}</span>
-                        </div>
-                        <div className="text-[11px] text-slate-500 mt-0.5">
-                          {tr('Area Inspeksi', '检验区')}: {areaAvailabilityLabel(c.inspectionAreaAvailability)}
-                        </div>
-                      </td>
-                      <td className="py-3 px-4 text-xs font-medium text-slate-800">
-                        {operationalImpactLabel(c.operationalImpact)}
-                      </td>
-                      <td className="py-3 px-4 text-right font-mono tabular-nums text-xs">
-                        <span className="inline-flex items-center gap-1">
-                          <Clock className="w-3 h-3 text-slate-400" />
-                          {c.delayMinutes} {tr('mnt', '分钟')}
-                        </span>
-                      </td>
-                      {permissions.canDeleteRecords && (
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          {c.id && (
-                            <button
-                              type="button"
-                              onClick={() => setDeleteTarget(c)}
-                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                              <span>{tr('Hapus', '删除')}</span>
-                            </button>
+                  filteredConditions.map((c) => {
+                    const rowShift = c.shift || detectShiftFromDateTime(c.recordedAt);
+                    const rowShiftMeta = getShiftMeta(rowShift);
+                    const normalizedImpact = normalizeOperationalImpact(c.operationalImpact);
+                    const impactBadgeClass =
+                      normalizedImpact === 'Inspeksi Terhenti'
+                        ? 'bg-red-50 text-red-700 border-red-200'
+                        : normalizedImpact === 'Pemeriksaan Terhambat'
+                        ? 'bg-amber-50 text-amber-800 border-amber-200'
+                        : 'bg-emerald-50 text-emerald-700 border-emerald-200';
+                    return (
+                      <tr key={c.id} className="hover:bg-slate-50">
+                        <td className="py-3 px-4">
+                          <div className="font-mono text-xs font-semibold text-[#102A43]">
+                            {c.conditionNumber}
+                          </div>
+                          <div className="text-[11px] font-mono text-slate-500">
+                            {(c.recordedAt || '').replace('T', ' ').slice(0, 16)}
+                          </div>
+                          <div className="mt-1 flex flex-wrap items-center gap-1">
+                            <span className="inline-block px-1.5 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-semibold text-[#102A43]">
+                              {tr(rowShiftMeta.labelId, rowShiftMeta.labelZh)}
+                            </span>
+                            {c.groupUnit && (
+                              <span className="inline-block px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700">
+                                {c.groupUnit}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs font-semibold text-slate-700">
+                          {locationLabel(c.location)}
+                        </td>
+                        <td className="py-3 px-4 text-xs text-slate-700">
+                          <div className="flex items-center gap-1.5 font-medium">
+                            {c.weather === 'Cerah' ? (
+                              <Sun className="w-3.5 h-3.5 text-amber-500" />
+                            ) : c.weather === 'Mendung' ? (
+                              <Cloud className="w-3.5 h-3.5 text-slate-500" />
+                            ) : (
+                              <CloudRain className="w-3.5 h-3.5 text-blue-600" />
+                            )}
+                            <span>{weatherLabel(c.weather)}</span>
+                            <span>·</span>
+                            <Truck className="w-3.5 h-3.5 text-slate-500" />
+                            <span>{congestionLabel(c.deliveryCongestion)}</span>
+                          </div>
+                          <div className="text-[11px] text-slate-500 mt-0.5">
+                            {tr('Area Inspeksi', '检验区')}: {areaAvailabilityLabel(c.inspectionAreaAvailability)}
+                          </div>
+                        </td>
+                        <td className="py-3 px-4 text-xs">
+                          <span
+                            className={`inline-block px-2 py-1 rounded-md border font-semibold ${impactBadgeClass}`}
+                          >
+                            {operationalImpactLabel(normalizedImpact)}
+                          </span>
+                          {c.remarks && (
+                            <div className="text-[11px] text-slate-500 mt-1 line-clamp-2">
+                              {c.remarks}
+                            </div>
                           )}
                         </td>
-                      )}
-                    </tr>
-                  ))
+                        {permissions.canDeleteRecords && (
+                          <td className="py-3 px-4 text-right whitespace-nowrap">
+                            {c.id && (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(c)}
+                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                <span>{tr('Hapus', '删除')}</span>
+                              </button>
+                            )}
+                          </td>
+                        )}
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>

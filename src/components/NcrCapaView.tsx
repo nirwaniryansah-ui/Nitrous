@@ -11,6 +11,8 @@ import {
   Award,
   AlertTriangle,
   MapPin,
+  User,
+  Users,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -111,10 +113,14 @@ export function NcrManagementView({
 
   const [reportNumber, setReportNumber] = useState(() => formatCodeNumber(codePrefix));
   const [reportType, setReportType] = useState<NcrReportType>(lockedType || 'Pelanggaran');
+  const [recipientScope, setRecipientScope] = useState<'INDIVIDU' | 'TIM'>('INDIVIDU');
   const [selectedMemberId, setSelectedMemberId] = useState('');
+  const [selectedTeamMemberIds, setSelectedTeamMemberIds] = useState<string[]>([]);
+  const [teamMemberSearch, setTeamMemberSearch] = useState('');
   const [employeeName, setEmployeeName] = useState('');
   const [employeeIdCard, setEmployeeIdCard] = useState('');
   const [groupUnit, setGroupUnit] = useState<string>('GRUP A');
+  const [awardLevel, setAwardLevel] = useState<'DIVISI' | 'DEPARTEMEN' | 'KAWASAN'>('DIVISI');
   const [reportTitle, setReportTitle] = useState(
     prefillInspection && mode !== 'prestasi' ? prefillInspection.productName || '' : ''
   );
@@ -168,6 +174,75 @@ export function NcrManagementView({
     }
   };
 
+  const handleSelectRecipientScope = (nextScope: 'INDIVIDU' | 'TIM') => {
+    setRecipientScope(nextScope);
+    if (nextScope === 'TIM') {
+      setSelectedMemberId('');
+      setEmployeeIdCard('TIM');
+      if (!employeeName.trim() || orgMembers.some((m) => m.fullName === employeeName)) {
+        setEmployeeName(
+          groupUnit === 'PIMPINAN'
+            ? 'Tim Pimpinan & Admin Statistik'
+            : `Tim ${groupUnit}`
+        );
+      }
+    } else {
+      setSelectedTeamMemberIds([]);
+      setTeamMemberSearch('');
+      if (employeeIdCard === 'TIM') {
+        setEmployeeIdCard('');
+      }
+      if (employeeName.startsWith('Tim ')) {
+        setEmployeeName('');
+      }
+    }
+  };
+
+  const selectedTeamMemberObjects = useMemo(() => {
+    const idSet = new Set(selectedTeamMemberIds);
+    return orgMembers.filter((m) => m.id && idSet.has(m.id));
+  }, [orgMembers, selectedTeamMemberIds]);
+
+  const filteredTeamMemberCandidates = useMemo(() => {
+    const q = teamMemberSearch.trim().toLowerCase();
+    return orgMembers.filter((m) => {
+      if (!q) return true;
+      return (
+        m.fullName.toLowerCase().includes(q) ||
+        m.idCardNumber.toLowerCase().includes(q) ||
+        m.groupUnit.toLowerCase().includes(q) ||
+        m.position.toLowerCase().includes(q)
+      );
+    });
+  }, [orgMembers, teamMemberSearch]);
+
+  const toggleTeamMember = (memberId?: string) => {
+    if (!memberId) return;
+    setSelectedTeamMemberIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
+  };
+
+  const selectAllMembersInCurrentUnit = () => {
+    const matches =
+      groupUnit === 'DIVISI QM-GP'
+        ? orgMembers
+        : orgMembers.filter((m) => m.groupUnit === groupUnit);
+    const ids = matches.map((m) => m.id).filter(Boolean) as string[];
+    setSelectedTeamMemberIds((prev) => Array.from(new Set([...prev, ...ids])));
+  };
+
+  const awardLevelLabel = (val?: string) => {
+    const upper = String(val || '').toUpperCase();
+    if (upper === 'DIVISI' || upper === 'DIVIS') return tr('Divisi', '部门组级');
+    if (upper === 'DEPARTEMEN') return tr('Departemen', '部级');
+    if (upper === 'KAWASAN') return tr('Kawasan', '园区级');
+    return val || '-';
+  };
+
+  const isAwardLevelValue = (val?: string) =>
+    ['DIVISI', 'DIVIS', 'DEPARTEMEN', 'KAWASAN'].includes(String(val || '').toUpperCase());
+
   const handleAiDraftReport = async () => {
     setAiDraftLoading(true);
     setErrorMsg(null);
@@ -185,11 +260,25 @@ export function NcrManagementView({
           documents: approvedDocs.slice(0, 5),
           payload: prefillInspection || {
             jenisLaporan: reportType,
-            karyawan: employeeName,
+            kategoriPenerima:
+              recipientScope === 'TIM'
+                ? reportType === 'Prestasi'
+                  ? 'Prestasi Tim'
+                  : 'Pelanggaran Tim'
+                : reportType === 'Prestasi'
+                ? 'Prestasi Karyawan'
+                : 'Pelanggaran Karyawan',
+            ...(reportType === 'Prestasi'
+              ? { tingkatPenghargaan: awardLevel }
+              : { lokasiKejadian: incidentLocation }),
+            penerima: employeeName,
             idCard: employeeIdCard,
+            anggotaTim:
+              recipientScope === 'TIM' && selectedTeamMemberObjects.length > 0
+                ? selectedTeamMemberObjects.map((m) => `${m.fullName} (${m.idCardNumber})`).join(', ')
+                : undefined,
             grup: groupUnit,
             judul: reportTitle,
-            lokasiKejadian: incidentLocation,
             uraianAwal: description,
           },
         }),
@@ -226,18 +315,36 @@ export function NcrManagementView({
         if (up.id) photoIds.push(up.id);
       }
 
+      const isTeamMode = recipientScope === 'TIM';
+      const finalIdCard = isTeamMode ? 'TIM' : employeeIdCard.trim();
+      const finalInspectionNumber =
+        reportType === 'Prestasi' ? awardLevel : incidentLocation;
+      const formattedTeamMembers =
+        isTeamMode && selectedTeamMemberObjects.length > 0
+          ? sanitizeText(
+              selectedTeamMemberObjects
+                .map((m) => `${m.fullName} (${m.idCardNumber})`)
+                .join(', '),
+              1500
+            )
+          : '';
+
       await createNcr(
         {
           organizationId: 'PT_TTRI_QMGP',
           ncrNumber: sanitizeText(reportNumber, 60),
           reportType,
-          ...(employeeIdCard.trim() ? { employeeIdCard: sanitizeText(employeeIdCard, 60) } : {}),
+          ...(finalIdCard ? { employeeIdCard: sanitizeText(finalIdCard, 60) } : {}),
           ...(groupUnit ? { groupUnit: sanitizeText(groupUnit, 30) } : {}),
-          inspectionId: sanitizeText(prefillInspection?.id || selectedMemberId || 'MANUAL', 128),
-          inspectionNumber: sanitizeText(incidentLocation, 60),
+          ...(formattedTeamMembers ? { teamMembers: formattedTeamMembers } : {}),
+          inspectionId: sanitizeText(
+            isTeamMode ? 'TIM' : prefillInspection?.id || selectedMemberId || 'MANUAL',
+            128
+          ),
+          inspectionNumber: sanitizeText(finalInspectionNumber, 60),
           productName: sanitizeText(reportTitle, 150),
           category: prefillInspection?.category || 'BAJA LEBAR',
-          lotNumber: sanitizeText(employeeIdCard || groupUnit, 60),
+          lotNumber: sanitizeText(finalIdCard || groupUnit, 60),
           description: sanitizeText(description, 2000),
           severity,
           rootCause: sanitizeText(rootCause, 2000),
@@ -252,9 +359,13 @@ export function NcrManagementView({
       );
 
       setReportNumber(formatCodeNumber(codePrefix));
+      setRecipientScope('INDIVIDU');
       setSelectedMemberId('');
+      setSelectedTeamMemberIds([]);
+      setTeamMemberSearch('');
       setEmployeeName('');
       setEmployeeIdCard('');
+      setAwardLevel('DIVISI');
       setReportTitle('');
       setIncidentLocation('');
       setDescription('');
@@ -339,6 +450,7 @@ export function NcrManagementView({
         (n.inspectionNumber || '').toLowerCase().includes(q) ||
         (n.employeeIdCard || n.lotNumber || '').toLowerCase().includes(q) ||
         (n.groupUnit || '').toLowerCase().includes(q) ||
+        (n.teamMembers || '').toLowerCase().includes(q) ||
         n.responsiblePerson.toLowerCase().includes(q) ||
         n.description.toLowerCase().includes(q)
       );
@@ -571,6 +683,84 @@ export function NcrManagementView({
             </div>
           )}
 
+          {/* Recipient / Subject Scope Toggle (for BOTH Prestasi & Pelanggaran) */}
+          <div
+            className={`p-3 rounded-xl border flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 ${
+              reportType === 'Prestasi'
+                ? 'bg-emerald-50/70 border-emerald-200'
+                : 'bg-red-50/70 border-red-200'
+            }`}
+          >
+            <div className="text-xs">
+              <div
+                className={`font-bold ${
+                  reportType === 'Prestasi' ? 'text-emerald-900' : 'text-red-900'
+                }`}
+              >
+                {reportType === 'Prestasi'
+                  ? tr('Kategori Penerima Prestasi', '表彰对象类别')
+                  : tr('Kategori Pihak Terkait Pelanggaran', '违规对象类别')}
+              </div>
+              <div
+                className={`text-[11px] ${
+                  reportType === 'Prestasi' ? 'text-emerald-800' : 'text-red-800'
+                }`}
+              >
+                {reportType === 'Prestasi'
+                  ? tr(
+                      'Pilih prestasi perorangan (karyawan) atau penghargaan untuk satu tim/grup kerja.',
+                      '请选择个人（员工）表彰或团队/班组表彰。'
+                    )
+                  : tr(
+                      'Pilih pelanggaran perorangan (karyawan) atau temuan untuk satu tim/grup kerja.',
+                      '请选择个人（员工）违规或团队/班组违规。'
+                    )}
+              </div>
+            </div>
+            <div
+              className={`inline-flex p-1 rounded-lg bg-white border shrink-0 ${
+                reportType === 'Prestasi' ? 'border-emerald-200' : 'border-red-200'
+              }`}
+            >
+              <button
+                type="button"
+                onClick={() => handleSelectRecipientScope('INDIVIDU')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  recipientScope === 'INDIVIDU'
+                    ? reportType === 'Prestasi'
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-red-700 text-white'
+                    : reportType === 'Prestasi'
+                    ? 'text-slate-600 hover:text-emerald-800'
+                    : 'text-slate-600 hover:text-red-800'
+                }`}
+              >
+                <User className="w-3.5 h-3.5" />
+                <span>{tr('Karyawan / Individu', '个人员工')}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSelectRecipientScope('TIM')}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-semibold transition-colors cursor-pointer ${
+                  recipientScope === 'TIM'
+                    ? reportType === 'Prestasi'
+                      ? 'bg-emerald-700 text-white'
+                      : 'bg-red-700 text-white'
+                    : reportType === 'Prestasi'
+                    ? 'text-slate-600 hover:text-emerald-800'
+                    : 'text-slate-600 hover:text-red-800'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>
+                  {reportType === 'Prestasi'
+                    ? tr('Prestasi Tim', '团队表彰')
+                    : tr('Pelanggaran Tim', '团队违规')}
+                </span>
+              </button>
+            </div>
+          </div>
+
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
@@ -586,52 +776,213 @@ export function NcrManagementView({
               />
             </label>
 
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Pilih dari Struktur Organisasi QM-GP', '从 QM-GP 组织架构中选择')}
-              </span>
-              <select
-                value={selectedMemberId}
-                onChange={(e) => handleSelectOrgMember(e.target.value)}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
-              >
-                <option value="">
-                  {tr('-- Pilih Karyawan (atau isi manual) --', '-- 选择员工（或手动填写）--')}
-                </option>
-                {orgMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName} · {m.idCardNumber} ({groupUnitLabel(m.groupUnit)} / {orgPositionLabel(m.position)})
+            {recipientScope === 'TIM' ? (
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">
+                  {tr('Pilih Tim / Unit Kerja QM-GP', '选择 QM-GP 团队 / 班组')}
+                </span>
+                <select
+                  value={groupUnit}
+                  onChange={(e) => {
+                    const nextUnit = e.target.value;
+                    setGroupUnit(nextUnit);
+                    setEmployeeName(
+                      nextUnit === 'PIMPINAN'
+                        ? 'Tim Pimpinan & Admin Statistik'
+                        : `Tim ${nextUnit}`
+                    );
+                  }}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
+                >
+                  <option value="DIVISI QM-GP">{tr('Tim Divisi QM-GP', 'QM-GP 部门团队')}</option>
+                  {ORG_GROUP_UNITS.map((u) => (
+                    <option key={u} value={u}>
+                      {u === 'PIMPINAN'
+                        ? tr('Tim Pimpinan & Admin Statistik', '管理层与统计行政团队')
+                        : `${tr('Tim', '团队')} ${groupUnitLabel(u)}`}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">
+                  {tr('Pilih dari Struktur Organisasi QM-GP', '从 QM-GP 组织架构中选择')}
+                </span>
+                <select
+                  value={selectedMemberId}
+                  onChange={(e) => handleSelectOrgMember(e.target.value)}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
+                >
+                  <option value="">
+                    {tr('-- Pilih Karyawan (atau isi manual) --', '-- 选择员工（或手动填写）--')}
                   </option>
-                ))}
-              </select>
-            </label>
+                  {orgMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.fullName} · {m.idCardNumber} ({groupUnitLabel(m.groupUnit)} / {orgPositionLabel(m.position)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Nama Karyawan / Personel *', '员工姓名 *')}
+                {recipientScope === 'TIM'
+                  ? tr('Nama Tim / Kelompok *', '团队 / 班组名称 *')
+                  : tr('Nama Karyawan / Personel *', '员工姓名 *')}
               </span>
               <input
                 type="text"
                 value={employeeName}
                 onChange={(e) => setEmployeeName(e.target.value)}
-                placeholder={tr('Nama lengkap karyawan', '请输入员工全名')}
+                placeholder={
+                  recipientScope === 'TIM'
+                    ? tr('Contoh: Tim Inspeksi Grup C', '示例：C 组检验团队')
+                    : tr('Nama lengkap karyawan', '请输入员工全名')
+                }
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
                 required
               />
             </label>
 
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Nomor ID Card Karyawan', '员工工牌号')}
-              </span>
-              <input
-                type="text"
-                value={employeeIdCard}
-                onChange={(e) => setEmployeeIdCard(e.target.value)}
-                placeholder={tr('Contoh: TTRI-QM-014', '示例：TTRI-QM-014')}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono min-h-[42px]"
-              />
-            </label>
+            {recipientScope === 'TIM' ? (
+              <div className="sm:col-span-2 lg:col-span-3 space-y-2 p-3.5 rounded-xl border border-slate-200 bg-slate-50/70">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span className="block text-xs font-semibold text-[#102A43]">
+                      {tr(
+                        'Identitas Penerima — Pilih Karyawan & ID Card dari Database QM-GP',
+                        '对象身份 — 从 QM-GP 数据库选择员工与工牌号'
+                      )}
+                    </span>
+                    <span className="block text-[11px] text-slate-500">
+                      {selectedTeamMemberObjects.length > 0
+                        ? tr(
+                            `${selectedTeamMemberObjects.length} karyawan dipilih (beserta nomor ID Card).`,
+                            `已选择 ${selectedTeamMemberObjects.length} 名员工（含工牌号）。`
+                          )
+                        : tr(
+                            'Opsional: pilih satu atau lebih karyawan dari database, atau biarkan kosong untuk mencakup seluruh anggota unit.',
+                            '可选：从数据库选择一名或多名员工，或留空以涵盖全体成员。'
+                          )}
+                    </span>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={selectAllMembersInCurrentUnit}
+                      className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white border border-slate-300 text-[#102A43] hover:bg-slate-100 cursor-pointer"
+                    >
+                      {tr('Pilih Semua Unit', '全选当前单位')}
+                    </button>
+                    {selectedTeamMemberIds.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => setSelectedTeamMemberIds([])}
+                        className="px-2.5 py-1 rounded-md text-[11px] font-semibold bg-white border border-red-200 text-red-700 hover:bg-red-50 cursor-pointer"
+                      >
+                        {tr('Bersihkan', '清空')}
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Selected Employee Chips */}
+                {selectedTeamMemberObjects.length > 0 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selectedTeamMemberObjects.map((m) => (
+                      <span
+                        key={m.id}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold border ${
+                          reportType === 'Prestasi'
+                            ? 'bg-emerald-50 border-emerald-200 text-emerald-900'
+                            : 'bg-red-50 border-red-200 text-red-900'
+                        }`}
+                      >
+                        <span>{m.fullName}</span>
+                        <span className="font-mono opacity-80">({m.idCardNumber})</span>
+                        <button
+                          type="button"
+                          onClick={() => toggleTeamMember(m.id)}
+                          className="hover:opacity-70 cursor-pointer"
+                          aria-label={tr('Hapus karyawan', '移除员工')}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {/* Search + Checkbox List */}
+                <div className="relative">
+                  <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                  <input
+                    type="text"
+                    value={teamMemberSearch}
+                    onChange={(e) => setTeamMemberSearch(e.target.value)}
+                    placeholder={tr(
+                      'Cari nama karyawan, nomor ID Card, atau grup...',
+                      '搜索员工姓名、工牌号或班组...'
+                    )}
+                    className="w-full pl-8 pr-3 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
+                  />
+                </div>
+                <div className="max-h-44 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1.5 pr-1">
+                  {filteredTeamMemberCandidates.length === 0 ? (
+                    <div className="col-span-full py-4 text-center text-xs text-slate-500">
+                      {tr(
+                        'Tidak ada karyawan ditemukan di database.',
+                        '数据库中未找到匹配的员工。'
+                      )}
+                    </div>
+                  ) : (
+                    filteredTeamMemberCandidates.map((m) => {
+                      const checked = Boolean(m.id && selectedTeamMemberIds.includes(m.id));
+                      return (
+                        <label
+                          key={m.id}
+                          className={`flex items-start gap-2 p-2 rounded-lg border text-xs cursor-pointer transition-colors ${
+                            checked
+                              ? reportType === 'Prestasi'
+                                ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+                                : 'bg-red-50 border-red-300 text-red-950'
+                              : 'bg-white border-slate-200 text-slate-700 hover:bg-slate-50'
+                          }`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleTeamMember(m.id)}
+                            className="mt-0.5 rounded border-slate-300 cursor-pointer"
+                          />
+                          <div className="min-w-0 leading-tight">
+                            <div className="font-semibold truncate">{m.fullName}</div>
+                            <div className="font-mono text-[10px] text-slate-500 mt-0.5 truncate">
+                              {m.idCardNumber} · {groupUnitLabel(m.groupUnit)}
+                            </div>
+                          </div>
+                        </label>
+                      );
+                    })
+                  )}
+                </div>
+              </div>
+            ) : (
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">
+                  {tr('Nomor ID Card Karyawan', '员工工牌号')}
+                </span>
+                <input
+                  type="text"
+                  value={employeeIdCard}
+                  onChange={(e) => setEmployeeIdCard(e.target.value)}
+                  placeholder={tr('Contoh: TTRI-QM-014', '示例：TTRI-QM-014')}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg font-mono min-h-[42px]"
+                />
+              </label>
+            )}
 
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
@@ -642,6 +993,9 @@ export function NcrManagementView({
                 onChange={(e) => setGroupUnit(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
               >
+                {recipientScope === 'TIM' && (
+                  <option value="DIVISI QM-GP">{tr('Divisi QM-GP', 'QM-GP 部门')}</option>
+                )}
                 {ORG_GROUP_UNITS.map((u) => (
                   <option key={u} value={u}>
                     {u === 'PIMPINAN' ? tr('Pimpinan & Admin Statistik', '管理层与统计行政') : groupUnitLabel(u)}
@@ -650,22 +1004,42 @@ export function NcrManagementView({
               </select>
             </label>
 
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Lokasi Kejadian *', '发生地点 *')}
-              </span>
-              <input
-                type="text"
-                value={incidentLocation}
-                onChange={(e) => setIncidentLocation(e.target.value)}
-                placeholder={tr(
-                  'Isi lokasi kejadian (mis. Area Slab G6 / K3 / 3F)',
-                  '填写发生地点（如 G6 钢坯区 / K3 / 3F）'
-                )}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
-                required
-              />
-            </label>
+            {reportType === 'Prestasi' ? (
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">
+                  {tr('Tingkat Penghargaan *', '获奖级别 *')}
+                </span>
+                <select
+                  value={awardLevel}
+                  onChange={(e) =>
+                    setAwardLevel(e.target.value as 'DIVISI' | 'DEPARTEMEN' | 'KAWASAN')
+                  }
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white min-h-[42px] font-medium text-[#102A43]"
+                  required
+                >
+                  <option value="DIVISI">{tr('Divisi', '部门组级 (Divisi)')}</option>
+                  <option value="DEPARTEMEN">{tr('Departemen', '部级 (Departemen)')}</option>
+                  <option value="KAWASAN">{tr('Kawasan', '园区级 (Kawasan)')}</option>
+                </select>
+              </label>
+            ) : (
+              <label className="block">
+                <span className="block text-xs font-medium text-slate-600 mb-1">
+                  {tr('Lokasi Kejadian *', '发生地点 *')}
+                </span>
+                <input
+                  type="text"
+                  value={incidentLocation}
+                  onChange={(e) => setIncidentLocation(e.target.value)}
+                  placeholder={tr(
+                    'Isi lokasi kejadian (mis. Area Slab G6 / K3 / 3F)',
+                    '填写发生地点（如 G6 钢坯区 / K3 / 3F）'
+                  )}
+                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
+                  required
+                />
+              </label>
+            )}
 
             <label className="block sm:col-span-2">
               <span className="block text-xs font-medium text-slate-600 mb-1">
@@ -892,21 +1266,58 @@ export function NcrManagementView({
                           </span>
                         </td>
                       )}
-                      <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
-                        <div className="font-semibold text-[#102A43]">{n.responsiblePerson}</div>
-                        <div className="font-mono text-slate-500">
-                          {idCard}
+                      <td className="py-3 px-4 text-xs text-slate-700">
+                        <div className="font-semibold text-[#102A43] inline-flex items-center gap-1.5 whitespace-nowrap">
+                          {idCard === 'TIM' && (
+                            <Users
+                              className={`w-3.5 h-3.5 shrink-0 ${
+                                isPrestasi ? 'text-emerald-700' : 'text-red-700'
+                              }`}
+                            />
+                          )}
+                          <span>{n.responsiblePerson}</span>
+                        </div>
+                        <div className="font-mono text-slate-500 whitespace-nowrap">
+                          {idCard === 'TIM'
+                            ? isPrestasi
+                              ? tr('Prestasi Tim', '团队表彰')
+                              : tr('Pelanggaran Tim', '团队违规')
+                            : idCard}
                           {n.groupUnit ? ` · ${groupUnitLabel(n.groupUnit)}` : ''}
                         </div>
+                        {n.teamMembers && (
+                          <div className="text-[11px] text-slate-600 mt-1 max-w-xs whitespace-normal break-words leading-snug">
+                            <span className="font-semibold">{tr('Anggota', '成员')}:</span>{' '}
+                            {n.teamMembers}
+                          </div>
+                        )}
                       </td>
                       <td className="py-3 px-4">
                         <div className="font-medium text-[#102A43]">{n.productName}</div>
                         {n.inspectionNumber && (
-                          <div className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563A6] mt-0.5">
-                            <MapPin className="w-3 h-3" />
-                            <span>
-                              {tr('Lokasi', '地点')}: {locationLabel(n.inspectionNumber)}
-                            </span>
+                          <div
+                            className={`inline-flex items-center gap-1 text-[11px] font-medium mt-0.5 ${
+                              isPrestasi && isAwardLevelValue(n.inspectionNumber)
+                                ? 'text-emerald-700'
+                                : 'text-[#2563A6]'
+                            }`}
+                          >
+                            {isPrestasi && isAwardLevelValue(n.inspectionNumber) ? (
+                              <>
+                                <Award className="w-3 h-3" />
+                                <span>
+                                  {tr('Tingkat Penghargaan', '获奖级别')}:{' '}
+                                  {awardLevelLabel(n.inspectionNumber)}
+                                </span>
+                              </>
+                            ) : (
+                              <>
+                                <MapPin className="w-3 h-3" />
+                                <span>
+                                  {tr('Lokasi', '地点')}: {locationLabel(n.inspectionNumber)}
+                                </span>
+                              </>
+                            )}
                           </div>
                         )}
                         <div className="text-xs text-slate-500 truncate max-w-md">{n.description}</div>
