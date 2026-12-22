@@ -359,24 +359,24 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           isAdmin() ||
-          (
-            canEvaluateQuality()
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'evaluationStatus', 'evaluationNotes', 'evaluatedBy', 'evaluatedByName', 'evaluatedAt',
-              'groupUnit', 'picData', 'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection',
-              'dimensionalPoints', 'weightInspection', 'additionalTesting', 'physicalCondition', 'photoIds', 'updatedAt'
-            ])
-          ) ||
-          (
-            canInspect()
-            && existing().evaluationStatus in ['PENDING', 'HOLD']
-            && incoming().evaluationStatus in ['PENDING', 'HOLD']
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'groupUnit', 'picData', 'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection',
-              'dimensionalPoints', 'weightInspection', 'additionalTesting', 'physicalCondition',
-              'photoIds', 'evaluationStatus', 'evaluationNotes', 'updatedAt'
-            ])
-          )
+              (
+                canEvaluateQuality()
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'evaluationStatus', 'evaluationNotes', 'evaluatedBy', 'evaluatedByName', 'evaluatedAt',
+                  'groupUnit', 'shift', 'picData', 'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection',
+                  'dimensionalPoints', 'weightInspection', 'additionalTesting', 'physicalCondition', 'photoIds', 'updatedAt'
+                ])
+              ) ||
+              (
+                canInspect()
+                && existing().evaluationStatus in ['PENDING', 'HOLD']
+                && incoming().evaluationStatus in ['PENDING', 'HOLD']
+                && incoming().diff(existing()).affectedKeys().hasOnly([
+                  'groupUnit', 'shift', 'picData', 'dailyInspection', 'defectSummary', 'targetEvaluation', 'visualInspection',
+                  'dimensionalPoints', 'weightInspection', 'additionalTesting', 'physicalCondition',
+                  'photoIds', 'evaluationStatus', 'evaluationNotes', 'updatedAt'
+                ])
+              )
         );
       allow delete: if isValidId(inspectionId) && isAdmin();
     }
