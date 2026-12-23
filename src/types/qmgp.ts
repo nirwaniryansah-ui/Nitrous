@@ -3,19 +3,97 @@ export const DIVISION_CODE = 'QM-GP' as const;
 
 export type UserRole =
   | 'Administrator'
-  | 'QM-GP Manager'
-  | 'Quality Supervisor'
-  | 'Quality Inspector'
-  | 'Quality Analyst'
-  | 'Auditor';
+  | 'Penguji Billet'
+  | 'Penanggung Jawab'
+  | 'Wakil Penanggung Jawab'
+  | 'Supervisor';
 
 export const USER_ROLES: UserRole[] = [
   'Administrator',
-  'QM-GP Manager',
-  'Quality Supervisor',
-  'Quality Inspector',
-  'Quality Analyst',
-  'Auditor',
+  'Penguji Billet',
+  'Penanggung Jawab',
+  'Wakil Penanggung Jawab',
+  'Supervisor',
+];
+
+export const DEFAULT_NEW_USER_ROLE: UserRole = 'Penguji Billet';
+
+export function normalizeUserRole(raw?: string | null): UserRole {
+  if (raw === 'Administrator') return 'Administrator';
+  if (raw === 'Supervisor' || raw === 'Quality Supervisor' || raw === 'QM-GP Manager') {
+    return 'Supervisor';
+  }
+  if (raw === 'Penanggung Jawab') return 'Penanggung Jawab';
+  if (raw === 'Wakil Penanggung Jawab') return 'Wakil Penanggung Jawab';
+  return 'Penguji Billet';
+}
+
+export interface UserRoleDescription {
+  role: UserRole;
+  badgeClass: string;
+  titleId: string;
+  titleZh: string;
+  descId: string;
+  descZh: string;
+  canFillForms: boolean;
+}
+
+export const USER_ROLE_DESCRIPTIONS: UserRoleDescription[] = [
+  {
+    role: 'Administrator',
+    badgeClass: 'bg-[#102A43] text-white border-[#102A43]',
+    titleId: 'Administrator (Akses Penuh)',
+    titleZh: '系统管理员（完全权限）',
+    descId:
+      'Mengelola seluruh sistem, mengubah peran & status akun pengguna, mengatur target harian/stockpile, struktur organisasi, galeri/mading, menghapus data, serta mengisi dan mengevaluasi semua laporan.',
+    descZh:
+      '拥有系统完全权限：可调整用户角色与状态、配置每日目标与料场数据、维护组织架构与展示板、删除记录，并可填写与审批所有报告。',
+    canFillForms: true,
+  },
+  {
+    role: 'Supervisor',
+    badgeClass: 'bg-sky-50 text-[#2563A6] border-sky-200',
+    titleId: 'Supervisor (Pengawas & Evaluasi)',
+    titleZh: '主管（监督与评估）',
+    descId:
+      'Memantau dashboard, laporan & analitik, log aktivitas, dokumen mutu, serta memverifikasi/mengevaluasi hasil inspeksi, penutupan pelanggaran, dan efektivitas CAPA. Tidak dapat mengubah hak akses pengguna atau mengisi formulir input harian.',
+    descZh:
+      '负责查看看板、报表分析、活动日志、受控文件，并执行检验评估、违规结案与 CAPA 有效性审批。不可修改用户角色或直接填写日常表单。',
+    canFillForms: false,
+  },
+  {
+    role: 'Penanggung Jawab',
+    badgeClass: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+    titleId: 'Penanggung Jawab (Input & Pelaporan)',
+    titleZh: '负责人（数据填报）',
+    descId:
+      'Berwenang mengisi dan mengirim Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut (CAPA), Inspeksi Kualitas Harian, dan Catat Kondisi Operasi Harian sesuai grup kerja.',
+    descZh:
+      '有权填写并提交违规报告、表彰记录、整改跟进评估 (CAPA)、每日质量检验及每日运行状况记录。',
+    canFillForms: true,
+  },
+  {
+    role: 'Wakil Penanggung Jawab',
+    badgeClass: 'bg-teal-50 text-teal-800 border-teal-200',
+    titleId: 'Wakil Penanggung Jawab (Pendamping Input)',
+    titleZh: '副负责人（协同填报）',
+    descId:
+      'Mendampingi Penanggung Jawab dalam mengisi dan mengirim Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut (CAPA), Inspeksi Kualitas Harian, dan Catat Kondisi Operasi Harian.',
+    descZh:
+      '协助负责人填写并提交违规报告、表彰记录、整改跟进评估 (CAPA)、每日质量检验及每日运行状况记录。',
+    canFillForms: true,
+  },
+  {
+    role: 'Penguji Billet',
+    badgeClass: 'bg-slate-100 text-slate-700 border-slate-300',
+    titleId: 'Penguji Billet (Peran Bawaan / Lihat Saja)',
+    titleZh: '钢坯检验员（默认角色 / 只读浏览）',
+    descId:
+      'Peran otomatis bagi setiap pengguna baru yang masuk. Dapat melihat profil divisi, struktur organisasi, dokumen terbit, galeri/screen saver, dan laporan analitik. Tidak dapat mengubah data atau mengisi formulir laporan hingga hak akses ditingkatkan oleh Administrator.',
+    descZh:
+      '所有新登录用户的默认角色。可浏览部门概览、组织架构、已发布文件、相册屏保与报表分析；在管理员升级权限前不可填写报告表单或更改数据。',
+    canFillForms: false,
+  },
 ];
 
 export type ProductCategory = 'BAJA LEBAR' | 'BAJA BALOK' | 'BAJA BULAT';
@@ -449,10 +527,10 @@ export interface GmgpDocLog {
   createdAt?: unknown;
 }
 
-export function resolveDefaultGmgpDocRole(systemRole?: UserRole | null): GmgpDocAccessRole {
-  if (systemRole === 'Administrator') return 'Administrator';
-  if (systemRole === 'QM-GP Manager') return 'Approver';
-  if (systemRole === 'Quality Supervisor') return 'Pengelola Dokumen';
+export function resolveDefaultGmgpDocRole(systemRole?: UserRole | string | null): GmgpDocAccessRole {
+  const role = normalizeUserRole(systemRole);
+  if (role === 'Administrator') return 'Administrator';
+  if (role === 'Supervisor') return 'Approver';
   return 'Viewer';
 }
 
@@ -1346,12 +1424,12 @@ export const VIOLATION_CATEGORIES: ViolationCategoryOption[] = [
 ];
 
 export const DEFAULT_AUTHORITY_MATRIX: AuthorityMatrixConfig = {
-  bajaLebarApproverRoles: ['Administrator', 'QM-GP Manager', 'Quality Supervisor'],
-  bajaBalokApproverRoles: ['Administrator', 'QM-GP Manager', 'Quality Supervisor'],
-  bajaBulatApproverRoles: ['Administrator', 'QM-GP Manager', 'Quality Supervisor'],
-  ncrCloserRoles: ['Administrator', 'QM-GP Manager', 'Quality Supervisor'],
-  capaApproverRoles: ['Administrator', 'QM-GP Manager', 'Quality Supervisor'],
-  documentPublisherRoles: ['Administrator', 'QM-GP Manager', 'Quality Supervisor'],
+  bajaLebarApproverRoles: ['Administrator', 'Supervisor'],
+  bajaBalokApproverRoles: ['Administrator', 'Supervisor'],
+  bajaBulatApproverRoles: ['Administrator', 'Supervisor'],
+  ncrCloserRoles: ['Administrator', 'Supervisor'],
+  capaApproverRoles: ['Administrator', 'Supervisor'],
+  documentPublisherRoles: ['Administrator', 'Supervisor'],
 };
 
 export const DEFAULT_LOCATIONS: string[] = [

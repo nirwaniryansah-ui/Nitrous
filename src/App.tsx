@@ -122,11 +122,19 @@ function MainWorkspace() {
   const [safetyVideoManagerOpen, setSafetyVideoManagerOpen] = useState(false);
   const [idleScreenSaverMinutes, setIdleScreenSaverMinutes] = useState<number>(() => {
     try {
-      const raw = localStorage.getItem('qmgp_idle_screensaver_min_v1');
+      const raw = localStorage.getItem('qmgp_idle_screensaver_min_v2');
+      if (raw === null) return 1;
       const val = Number(raw);
-      return [0, 2, 5, 10].includes(val) ? val : 0;
+      return [0, 1, 2, 5, 10].includes(val) ? val : 1;
     } catch {
-      return 0;
+      return 1;
+    }
+  });
+  const [sidebarMinimized, setSidebarMinimized] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('qmgp_sidebar_minimized_v1') === 'true';
+    } catch {
+      return false;
     }
   });
 
@@ -137,10 +145,22 @@ function MainWorkspace() {
   const handleChangeIdleMinutes = useCallback((mins: number) => {
     setIdleScreenSaverMinutes(mins);
     try {
-      localStorage.setItem('qmgp_idle_screensaver_min_v1', String(mins));
+      localStorage.setItem('qmgp_idle_screensaver_min_v2', String(mins));
     } catch {
       // ignore storage quota errors
     }
+  }, []);
+
+  const handleToggleSidebarMinimized = useCallback((next?: boolean) => {
+    setSidebarMinimized((prev) => {
+      const value = typeof next === 'boolean' ? next : !prev;
+      try {
+        localStorage.setItem('qmgp_sidebar_minimized_v1', String(value));
+      } catch {
+        // ignore storage quota errors
+      }
+      return value;
+    });
   }, []);
 
   const loadAllData = useCallback(async () => {
@@ -343,6 +363,7 @@ function MainWorkspace() {
     const resetTimer = () => {
       if (timeoutId) window.clearTimeout(timeoutId);
       timeoutId = window.setTimeout(() => {
+        handleToggleSidebarMinimized(true);
         setScreenSaverOpen(true);
       }, idleScreenSaverMinutes * 60 * 1000);
     };
@@ -361,7 +382,7 @@ function MainWorkspace() {
       if (timeoutId) window.clearTimeout(timeoutId);
       events.forEach((evt) => window.removeEventListener(evt, resetTimer));
     };
-  }, [authReady, user, profile, idleScreenSaverMinutes, screenSaverOpen]);
+  }, [authReady, user, profile, idleScreenSaverMinutes, screenSaverOpen, handleToggleSidebarMinimized]);
 
   if (!authReady) {
     return (
@@ -437,6 +458,8 @@ function MainWorkspace() {
       onOpenScreenSaver={() => setScreenSaverOpen(true)}
       idleMinutes={idleScreenSaverMinutes}
       onChangeIdleMinutes={handleChangeIdleMinutes}
+      sidebarMinimized={sidebarMinimized}
+      onToggleSidebarMinimized={() => handleToggleSidebarMinimized()}
     >
       <Suspense fallback={<ModuleFallback />}>
         {activeModule === 'dashboard' && (

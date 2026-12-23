@@ -253,11 +253,16 @@ const DOC_LOG_ACTION_ZH: Record<GmgpDocLogAction, string> = {
 
 const USER_ROLE_LABELS: Record<string, string> = {
   Administrator: '系统管理员',
-  'QM-GP Manager': 'QM-GP 经理',
-  'Quality Supervisor': '质量主管',
-  'Quality Inspector': '质量检验员',
-  'Quality Analyst': '质量分析员',
-  Auditor: '审计员',
+  'Penguji Billet': '钢坯检验员',
+  'Penanggung Jawab': '负责人',
+  'Wakil Penanggung Jawab': '副负责人',
+  Supervisor: '主管',
+  // Legacy label fallbacks for existing records
+  'QM-GP Manager': '主管',
+  'Quality Supervisor': '主管',
+  'Quality Inspector': '钢坯检验员',
+  'Quality Analyst': '钢坯检验员',
+  Auditor: '钢坯检验员',
 };
 
 const NCR_STATUS_LABELS: Record<string, { id: string; zh: string }> = {

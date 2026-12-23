@@ -354,7 +354,7 @@ export function OperationalMonitoringView({
                 : tr('Analisis AI Keterlambatan', 'AI 延误分析')}
             </span>
           </button>
-          {permissions.canRecordOperational && (
+          {permissions.canRecordOperational ? (
             <button
               type="button"
               onClick={() => setShowForm(!showForm)}
@@ -367,6 +367,13 @@ export function OperationalMonitoringView({
                   : tr('Catat Kondisi', '记录现场状况')}
               </span>
             </button>
+          ) : (
+            <div className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium flex items-center">
+              {tr(
+                'Input hanya untuk Admin, Penanggung Jawab & Wakil PJ',
+                '仅管理员、负责人及副负责人可填报'
+              )}
+            </div>
           )}
         </div>
       </div>

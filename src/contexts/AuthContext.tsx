@@ -16,7 +16,9 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  DEFAULT_NEW_USER_ROLE,
   DIVISION_CODE,
+  normalizeUserRole,
   type UserPrivateInfo,
   type UserProfile,
   type UserRole,
@@ -41,8 +43,30 @@ export interface RolePermissions {
   canDeleteRecords: boolean;
 }
 
-export function getPermissionsForRole(role: UserRole | null): RolePermissions {
-  switch (role) {
+export function getPermissionsForRole(role: UserRole | string | null): RolePermissions {
+  if (!role) {
+    return {
+      canViewDashboard: false,
+      canCreateInspection: false,
+      canEvaluateInspection: false,
+      canRecordOperational: false,
+      canCreateNcr: false,
+      canCloseNcr: false,
+      canManageCapa: false,
+      canApproveCapa: false,
+      canManageAudit: false,
+      canPublishDocuments: false,
+      canUseAiAssistant: false,
+      canExportReports: false,
+      canManageUsers: false,
+      canManageSettings: false,
+      canViewActivityLogs: false,
+      canDeleteRecords: false,
+    };
+  }
+
+  const normalized = normalizeUserRole(role);
+  switch (normalized) {
     case 'Administrator':
       return {
         canViewDashboard: true,
@@ -62,15 +86,15 @@ export function getPermissionsForRole(role: UserRole | null): RolePermissions {
         canViewActivityLogs: true,
         canDeleteRecords: true,
       };
-    case 'QM-GP Manager':
+    case 'Supervisor':
       return {
         canViewDashboard: true,
-        canCreateInspection: true,
+        canCreateInspection: false,
         canEvaluateInspection: true,
-        canRecordOperational: true,
-        canCreateNcr: true,
+        canRecordOperational: false,
+        canCreateNcr: false,
         canCloseNcr: true,
-        canManageCapa: true,
+        canManageCapa: false,
         canApproveCapa: true,
         canManageAudit: true,
         canPublishDocuments: true,
@@ -81,26 +105,8 @@ export function getPermissionsForRole(role: UserRole | null): RolePermissions {
         canViewActivityLogs: true,
         canDeleteRecords: false,
       };
-    case 'Quality Supervisor':
-      return {
-        canViewDashboard: true,
-        canCreateInspection: true,
-        canEvaluateInspection: true,
-        canRecordOperational: true,
-        canCreateNcr: true,
-        canCloseNcr: true,
-        canManageCapa: true,
-        canApproveCapa: true,
-        canManageAudit: false,
-        canPublishDocuments: true,
-        canUseAiAssistant: true,
-        canExportReports: true,
-        canManageUsers: false,
-        canManageSettings: false,
-        canViewActivityLogs: true,
-        canDeleteRecords: false,
-      };
-    case 'Quality Inspector':
+    case 'Penanggung Jawab':
+    case 'Wakil Penanggung Jawab':
       return {
         canViewDashboard: true,
         canCreateInspection: true,
@@ -119,47 +125,10 @@ export function getPermissionsForRole(role: UserRole | null): RolePermissions {
         canViewActivityLogs: false,
         canDeleteRecords: false,
       };
-    case 'Quality Analyst':
-      return {
-        canViewDashboard: true,
-        canCreateInspection: false,
-        canEvaluateInspection: false,
-        canRecordOperational: false,
-        canCreateNcr: false,
-        canCloseNcr: false,
-        canManageCapa: false,
-        canApproveCapa: false,
-        canManageAudit: false,
-        canPublishDocuments: false,
-        canUseAiAssistant: true,
-        canExportReports: true,
-        canManageUsers: false,
-        canManageSettings: false,
-        canViewActivityLogs: false,
-        canDeleteRecords: false,
-      };
-    case 'Auditor':
-      return {
-        canViewDashboard: true,
-        canCreateInspection: false,
-        canEvaluateInspection: false,
-        canRecordOperational: false,
-        canCreateNcr: false,
-        canCloseNcr: false,
-        canManageCapa: false,
-        canApproveCapa: false,
-        canManageAudit: true,
-        canPublishDocuments: false,
-        canUseAiAssistant: true,
-        canExportReports: true,
-        canManageUsers: false,
-        canManageSettings: false,
-        canViewActivityLogs: false,
-        canDeleteRecords: false,
-      };
+    case 'Penguji Billet':
     default:
       return {
-        canViewDashboard: false,
+        canViewDashboard: true,
         canCreateInspection: false,
         canEvaluateInspection: false,
         canRecordOperational: false,
@@ -169,8 +138,8 @@ export function getPermissionsForRole(role: UserRole | null): RolePermissions {
         canApproveCapa: false,
         canManageAudit: false,
         canPublishDocuments: false,
-        canUseAiAssistant: false,
-        canExportReports: false,
+        canUseAiAssistant: true,
+        canExportReports: true,
         canManageUsers: false,
         canManageSettings: false,
         canViewActivityLogs: false,
@@ -220,7 +189,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const newProfile: UserProfile = {
           uid,
           displayName: firebaseUser.displayName?.trim() || firebaseUser.email?.split('@')[0] || 'Personel QM-GP',
-          role: isBootAdmin ? 'Administrator' : 'Quality Inspector',
+          role: isBootAdmin ? 'Administrator' : DEFAULT_NEW_USER_ROLE,
           division: DIVISION_CODE,
           status: 'Active',
         };
@@ -244,7 +213,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             status: 'Active',
           };
         } else {
-          resolvedProfile = existingData;
+          resolvedProfile = {
+            ...existingData,
+            role: normalizeUserRole(existingData.role),
+          };
         }
       }
 

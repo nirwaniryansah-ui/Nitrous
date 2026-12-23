@@ -62,31 +62,31 @@ service cloud.firestore {
     }
 
     function isManagerOrSupervisorOrAdmin() {
-      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canInspect() {
-      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor', 'Quality Inspector']);
+      return isAdmin() || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
     }
 
     function canEvaluateQuality() {
-      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canManageNcrCapa() {
-      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor', 'Quality Inspector']);
+      return isAdmin() || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
     }
 
     function canApproveCapaOrCloseNcr() {
-      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canManageDocuments() {
-      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Quality Supervisor']);
+      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canAudit() {
-      return isAdmin() || (isActiveUser() && userRole() in ['QM-GP Manager', 'Auditor']);
+      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Auditor']);
     }
 
     function hasGmgpDocAccessDoc() {
@@ -98,11 +98,9 @@ service cloud.firestore {
         ? 'Administrator'
         : hasGmgpDocAccessDoc()
           ? get(/databases/$(database)/documents/gmgp_doc_access/$(request.auth.uid)).data.docRole
-          : userRole() == 'QM-GP Manager'
+          : userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']
             ? 'Approver'
-            : userRole() == 'Quality Supervisor'
-              ? 'Pengelola Dokumen'
-              : 'Viewer';
+            : 'Viewer';
     }
 
     function isValidOrg(data) {
@@ -114,7 +112,7 @@ service cloud.firestore {
     }
 
     function isValidRole(role) {
-      return role in ['Administrator', 'QM-GP Manager', 'Quality Supervisor', 'Quality Inspector', 'Quality Analyst', 'Auditor'];
+      return role in ['Administrator', 'Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Supervisor'];
     }
 
     // --- Collection Rules (Validation Helpers Scoped Per Match Block) ---
@@ -126,7 +124,7 @@ service cloud.firestore {
           && data.keys().hasOnly(['uid', 'displayName', 'role', 'division', 'status', 'createdAt', 'updatedAt'])
           && isValidId(data.uid)
           && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
-          && isValidRole(data.role)
+          && data.role is string && data.role.size() >= 1 && data.role.size() <= 60
           && data.division is string && data.division == 'QM-GP'
           && data.status in ['Active', 'Suspended']
           && data.createdAt is timestamp
@@ -138,12 +136,13 @@ service cloud.firestore {
       allow create: if isValidId(userId)
         && isVerified()
         && isValidUserPublic(incoming())
+        && isValidRole(incoming().role)
         && incoming().uid == userId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
           (isBootstrappedAdmin() && incoming().uid == request.auth.uid) ||
-          (isOwner(userId) && incoming().role == 'Quality Inspector' && incoming().status == 'Active') ||
+          (isOwner(userId) && incoming().role == 'Penguji Billet' && incoming().status == 'Active') ||
           isAdmin()
         );
       allow update: if isValidId(userId)
@@ -152,7 +151,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          (isAdmin() && isValidRole(incoming().role)) ||
           (
             isOwner(userId)
             && incoming().role == existing().role
@@ -430,7 +429,7 @@ service cloud.firestore {
         && (
           isAdmin() ||
           (
-            (isOwner(existing().recordedBy) || canEvaluateQuality())
+            ((isOwner(existing().recordedBy) && canInspect()) || canEvaluateQuality())
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'shift', 'groupUnit', 'weather', 'deliveryCongestion', 'inspectionAreaAvailability',
               'operationalImpact', 'delayMinutes', 'remarks', 'photoIds', 'updatedAt'

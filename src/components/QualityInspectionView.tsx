@@ -122,6 +122,7 @@ export function QualityInspectionView({
   const [wakilPenanggungJawabIdCard, setWakilPenanggungJawabIdCard] = useState('');
   const [penerimaan, setPenerimaan] = useState('0');
   const [bajaExport, setBajaExport] = useState('0');
+  const [jumlahPemeriksaan, setJumlahPemeriksaan] = useState('0');
   const [evaluateExportTarget, setEvaluateExportTarget] = useState(false);
   const [shortfallReason, setShortfallReason] = useState('');
   const [dailyNotes, setDailyNotes] = useState('');
@@ -155,10 +156,13 @@ export function QualityInspectionView({
   const [evaluationNotes, setEvaluationNotes] = useState('');
 
   const totalHarian = useMemo(() => {
-    const p = Math.max(0, Number(penerimaan) || 0);
-    const e = Math.max(0, Number(bajaExport) || 0);
-    return p + e;
-  }, [penerimaan, bajaExport]);
+    if (category === 'BAJA LEBAR') {
+      const p = Math.max(0, Number(penerimaan) || 0);
+      const e = Math.max(0, Number(bajaExport) || 0);
+      return p + e;
+    }
+    return Math.max(0, Number(jumlahPemeriksaan) || 0);
+  }, [category, penerimaan, bajaExport, jumlahPemeriksaan]);
 
   const shiftMeta = useMemo(() => getShiftMeta(shift), [shift]);
 
@@ -181,8 +185,9 @@ export function QualityInspectionView({
     const shiftStockpile = resolveShiftStockpileTarget(stockpile, shift);
     const shiftTargets = resolveShiftInspectionTargets(stockpile, shift);
     const resolvedTargets = resolveDailyTargets(stockpile);
-    const pInput = Math.max(0, Number(penerimaan) || 0);
-    const eInput = Math.max(0, Number(bajaExport) || 0);
+    const isBajaLebar = category === 'BAJA LEBAR';
+    const pInput = isBajaLebar ? Math.max(0, Number(penerimaan) || 0) : 0;
+    const eInput = isBajaLebar ? Math.max(0, Number(bajaExport) || 0) : 0;
 
     let prevPenerimaan = 0;
     let prevExport = 0;
@@ -217,7 +222,7 @@ export function QualityInspectionView({
 
     let penerimaanSharePct: number | undefined;
     let penerimaanTargetPct: number | undefined;
-    if (shiftStockpile.incomingBars > 0 && shiftStockpile.targetBars > 0) {
+    if (isBajaLebar && shiftStockpile.incomingBars > 0 && shiftStockpile.targetBars > 0) {
       penerimaanSharePct = Math.round((accPenerimaan / shiftStockpile.incomingBars) * 1000) / 10;
       penerimaanTargetPct = Math.round((accPenerimaan / shiftStockpile.targetBars) * 1000) / 10;
       if (accPenerimaan < shiftStockpile.targetBars) {
@@ -235,7 +240,7 @@ export function QualityInspectionView({
 
     const expGroupTarget = shiftTargets.bajaExport;
     let bajaExportPct: number | undefined;
-    const shouldCheckExport = (eInput > 0 || evaluateExportTarget) && expGroupTarget > 0;
+    const shouldCheckExport = isBajaLebar && (eInput > 0 || evaluateExportTarget) && expGroupTarget > 0;
     if (shouldCheckExport) {
       bajaExportPct = Math.round((accExport / expGroupTarget) * 1000) / 10;
       if (accExport < expGroupTarget) {
@@ -389,6 +394,7 @@ export function QualityInspectionView({
     setWakilPenanggungJawabIdCard('');
     setPenerimaan('0');
     setBajaExport('0');
+    setJumlahPemeriksaan('0');
     setEvaluateExportTarget(false);
     setShortfallReason('');
     setDailyNotes('');
@@ -437,9 +443,12 @@ export function QualityInspectionView({
 
     const generatedInspectionNumber = formatCodeNumber('INS');
 
-    const penerimaanVal = Math.max(0, Number(penerimaan) || 0);
-    const bajaExportVal = Math.max(0, Number(bajaExport) || 0);
-    const totalHarianVal = penerimaanVal + bajaExportVal;
+    const isBajaLebar = category === 'BAJA LEBAR';
+    const penerimaanVal = isBajaLebar ? Math.max(0, Number(penerimaan) || 0) : 0;
+    const bajaExportVal = isBajaLebar ? Math.max(0, Number(bajaExport) || 0) : 0;
+    const totalHarianVal = isBajaLebar
+      ? penerimaanVal + bajaExportVal
+      : Math.max(0, Number(jumlahPemeriksaan) || 0);
 
     const parahVal = Math.max(0, Number(tingkatParah) || 0);
     const sedangVal = Math.max(0, Number(tingkatSedang) || 0);
@@ -458,7 +467,8 @@ export function QualityInspectionView({
       ...(liveTargetEval.targetMet
         ? {}
         : { shortfallReason: sanitizeText(shortfallReason, 1000) }),
-      ...(liveTargetEval.shiftStockpile.incomingBars > 0 &&
+      ...(isBajaLebar &&
+      liveTargetEval.shiftStockpile.incomingBars > 0 &&
       liveTargetEval.shiftStockpile.targetBars > 0
         ? {
             stockpileTotalBars: liveTargetEval.shiftStockpile.incomingBars,
@@ -775,7 +785,7 @@ export function QualityInspectionView({
             )}
           </p>
         </div>
-        {permissions.canCreateInspection && (
+        {permissions.canCreateInspection ? (
           <button
             type="button"
             onClick={() => {
@@ -795,6 +805,13 @@ export function QualityInspectionView({
                 : tr('Buat Inspeksi Harian', '新建每日检验')}
             </span>
           </button>
+        ) : (
+          <div className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium">
+            {tr(
+              'Input hanya untuk Admin, Penanggung Jawab & Wakil PJ',
+              '仅管理员、负责人及副负责人可填报'
+            )}
+          </div>
         )}
       </div>
 
@@ -1092,66 +1109,95 @@ export function QualityInspectionView({
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <Field
-                label={tr(
-                  `1. Penerimaan ${shiftMeta.labelId} (Target 45% Stockpile) *`,
-                  `1. ${shiftMeta.labelZh}入库检验（目标：料场 45%）*`
-                )}
-              >
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={penerimaan}
-                  onChange={(e) => setPenerimaan(e.target.value)}
-                  className="input-field font-mono tabular-nums"
-                  required
-                />
-              </Field>
-              <Field
-                label={tr(
-                  liveTargetEval.shiftTargets.isPerShift
-                    ? `2. Baja Export ${shiftMeta.labelId} (Target: ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg) *`
-                    : `2. Baja Export (Jatah ${groupUnit}: ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg/grup) *`,
-                  liveTargetEval.shiftTargets.isPerShift
-                    ? `2. 出口钢材 ${shiftMeta.labelZh}（目标：${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支）*`
-                    : `2. 出口钢材（${groupUnitLabel(groupUnit)} 目标：${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支/组）*`
-                )}
-              >
-                <input
-                  type="number"
-                  min="0"
-                  step="any"
-                  value={bajaExport}
-                  onChange={(e) => setBajaExport(e.target.value)}
-                  className="input-field font-mono tabular-nums"
-                  required
-                />
-              </Field>
-            </div>
+            {category === 'BAJA LEBAR' ? (
+              <>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <Field
+                    label={tr(
+                      `1. Penerimaan ${shiftMeta.labelId} (Target 45% Stockpile) *`,
+                      `1. ${shiftMeta.labelZh}入库检验（目标：料场 45%）*`
+                    )}
+                  >
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={penerimaan}
+                      onChange={(e) => setPenerimaan(e.target.value)}
+                      className="input-field font-mono tabular-nums"
+                      required
+                    />
+                  </Field>
+                  <Field
+                    label={tr(
+                      liveTargetEval.shiftTargets.isPerShift
+                        ? `2. Baja Export ${shiftMeta.labelId} (Target: ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg) *`
+                        : `2. Baja Export (Jatah ${groupUnit}: ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg/grup) *`,
+                      liveTargetEval.shiftTargets.isPerShift
+                        ? `2. 出口钢材 ${shiftMeta.labelZh}（目标：${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支）*`
+                        : `2. 出口钢材（${groupUnitLabel(groupUnit)} 目标：${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支/组）*`
+                    )}
+                  >
+                    <input
+                      type="number"
+                      min="0"
+                      step="any"
+                      value={bajaExport}
+                      onChange={(e) => setBajaExport(e.target.value)}
+                      className="input-field font-mono tabular-nums"
+                      required
+                    />
+                  </Field>
+                </div>
 
-            <div className="flex flex-wrap items-center gap-3 pt-1">
-              <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={evaluateExportTarget || (Number(bajaExport) || 0) > 0}
-                  onChange={(e) => setEvaluateExportTarget(e.target.checked)}
-                  disabled={(Number(bajaExport) || 0) > 0}
-                  className="rounded border-slate-300 text-[#2563A6]"
-                />
-                <span>
-                  {tr(
-                    liveTargetEval.shiftTargets.isPerShift
-                      ? `Hitung evaluasi target Baja Export ${groupUnit} · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg dari total harian ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg)`
-                      : `Hitung evaluasi target Baja Export ${groupUnit} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg/grup dari total ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg ÷ 3 grup)`,
-                    liveTargetEval.shiftTargets.isPerShift
-                      ? `计入 ${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}出口钢材目标考核（班次目标 ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支 / 当日总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支）`
-                      : `计入 ${groupUnitLabel(groupUnit)} 出口钢材目标考核（总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支 ÷ 3 组 = ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支/组）`
+                <div className="flex flex-wrap items-center gap-3 pt-1">
+                  <label className="inline-flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={evaluateExportTarget || (Number(bajaExport) || 0) > 0}
+                      onChange={(e) => setEvaluateExportTarget(e.target.checked)}
+                      disabled={(Number(bajaExport) || 0) > 0}
+                      className="rounded border-slate-300 text-[#2563A6]"
+                    />
+                    <span>
+                      {tr(
+                        liveTargetEval.shiftTargets.isPerShift
+                          ? `Hitung evaluasi target Baja Export ${groupUnit} · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg dari total harian ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg)`
+                          : `Hitung evaluasi target Baja Export ${groupUnit} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg/grup dari total ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} btg ÷ 3 grup)`,
+                        liveTargetEval.shiftTargets.isPerShift
+                          ? `计入 ${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}出口钢材目标考核（班次目标 ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支 / 当日总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支）`
+                          : `计入 ${groupUnitLabel(groupUnit)} 出口钢材目标考核（总目标 ${liveTargetEval.resolvedTargets.bajaExportTotal.toLocaleString(dateLocale)} 支 ÷ 3 组 = ${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支/组）`
+                      )}
+                    </span>
+                  </label>
+                </div>
+              </>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <Field
+                  label={tr(
+                    `Jumlah Pemeriksaan ${category} · ${shiftMeta.labelId} (Target: ${(category === 'BAJA BALOK'
+                      ? liveTargetEval.shiftTargets.bajaBalok
+                      : liveTargetEval.shiftTargets.bajaBulat
+                    ).toLocaleString(dateLocale)} btg) *`,
+                    `${category === 'BAJA BALOK' ? '型钢' : '圆钢'}检验数量 · ${shiftMeta.labelZh}（目标：${(category === 'BAJA BALOK'
+                      ? liveTargetEval.shiftTargets.bajaBalok
+                      : liveTargetEval.shiftTargets.bajaBulat
+                    ).toLocaleString(dateLocale)} 支）*`
                   )}
-                </span>
-              </label>
-            </div>
+                >
+                  <input
+                    type="number"
+                    min="0"
+                    step="any"
+                    value={jumlahPemeriksaan}
+                    onChange={(e) => setJumlahPemeriksaan(e.target.value)}
+                    className="input-field font-mono tabular-nums"
+                    required
+                  />
+                </Field>
+              </div>
+            )}
 
             {/* Live Target Evaluation Preview Panel */}
             <div
@@ -1168,8 +1214,8 @@ export function QualityInspectionView({
                       <CheckCircle2 className="w-4 h-4 text-emerald-700" />
                       <span className="text-emerald-900">
                         {tr(
-                          `Evaluasi Target ${groupUnit} · ${shiftMeta.labelId} (${inspectionDate.slice(0, 10)}): Tercapai`,
-                          `${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}目标评估（${inspectionDate.slice(0, 10)}）：已达标`
+                          `Evaluasi Target ${category} · ${groupUnit} · ${shiftMeta.labelId} (${inspectionDate.slice(0, 10)}): Tercapai`,
+                          `${category === 'BAJA LEBAR' ? '宽钢' : category === 'BAJA BALOK' ? '型钢' : '圆钢'}目标评估 · ${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}（${inspectionDate.slice(0, 10)}）：已达标`
                         )}
                       </span>
                     </>
@@ -1178,14 +1224,14 @@ export function QualityInspectionView({
                       <AlertTriangle className="w-4 h-4 text-red-700" />
                       <span className="text-red-900">
                         {tr(
-                          `Peringatan: ${groupUnit} (${shiftMeta.labelId}) Belum Mencapai Target${liveTargetEval.hasBelowHalfTarget ? ' (Ada Kategori < 50% Setengah Target!)' : ''}`,
-                          `预警：${groupUnitLabel(groupUnit)}（${shiftMeta.labelZh}）未达成目标${liveTargetEval.hasBelowHalfTarget ? '（存在低于一半目标 <50% 的类别！）' : ''}`
+                          `Peringatan: Target ${category} ${groupUnit} (${shiftMeta.labelId}) Belum Tercapai${liveTargetEval.hasBelowHalfTarget ? ' (< 50% Setengah Target!)' : ''}`,
+                          `预警：${category === 'BAJA LEBAR' ? '宽钢' : category === 'BAJA BALOK' ? '型钢' : '圆钢'}目标未达成 · ${groupUnitLabel(groupUnit)}（${shiftMeta.labelZh}）${liveTargetEval.hasBelowHalfTarget ? '（低于一半目标 <50%！）' : ''}`
                         )}
                       </span>
                     </>
                   )}
                 </div>
-                {liveTargetEval.shiftStockpile.incomingBars <= 0 && (
+                {category === 'BAJA LEBAR' && liveTargetEval.shiftStockpile.incomingBars <= 0 && (
                   <span className="text-[11px] text-amber-800 bg-amber-100 px-2 py-0.5 rounded font-medium">
                     {tr(
                       `Data stockpile ${shiftMeta.labelId} (${inspectionDate.slice(0, 10)}) belum diinput Admin`,
@@ -1195,47 +1241,55 @@ export function QualityInspectionView({
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5 text-xs">
-                <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
-                  <div className="text-[11px] text-slate-500">
-                    {tr(
-                      `Penerimaan ${groupUnit} · ${shiftMeta.labelId} (45%)`,
-                      `${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}入库（45%）`
-                    )}
-                  </div>
-                  <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
-                    {liveTargetEval.accPenerimaan.toLocaleString(dateLocale)}
-                    {liveTargetEval.shiftStockpile.incomingBars > 0 && liveTargetEval.shiftStockpile.targetBars > 0
-                      ? ` / ${liveTargetEval.shiftStockpile.targetBars.toLocaleString(dateLocale)} ${tr('btg', '支')} (${liveTargetEval.penerimaanTargetPct}%)`
-                      : ` ${tr('btg', '支')}`}
-                  </div>
-                </div>
-                <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
-                  <div className="text-[11px] text-slate-500">
-                    {tr(
-                      liveTargetEval.shiftTargets.isPerShift
-                        ? `Baja Export · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg)`
-                        : `Baja Export ${groupUnit} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}/grup)`,
-                      liveTargetEval.shiftTargets.isPerShift
-                        ? `出口钢材 · ${shiftMeta.labelZh}（${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支）`
-                        : `${groupUnitLabel(groupUnit)} 出口钢材（${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}/组）`
-                    )}
-                  </div>
-                  <div
-                    className={`font-mono font-bold mt-0.5 tabular-nums ${
-                      liveTargetEval.bajaExportPct !== undefined && liveTargetEval.bajaExportPct < 100
-                        ? 'text-red-700'
-                        : 'text-[#102A43]'
-                    }`}
-                  >
-                    {liveTargetEval.accExport.toLocaleString(dateLocale)} /{' '}
-                    {liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}{' '}
-                    {tr('btg', '支')}
-                    {liveTargetEval.bajaExportPct !== undefined
-                      ? ` (${liveTargetEval.bajaExportPct}%)`
-                      : ''}
-                  </div>
-                </div>
+              <div
+                className={`grid grid-cols-1 ${
+                  category === 'BAJA LEBAR' ? 'sm:grid-cols-2' : 'sm:grid-cols-1 max-w-sm'
+                } gap-2.5 text-xs`}
+              >
+                {category === 'BAJA LEBAR' && (
+                  <>
+                    <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
+                      <div className="text-[11px] text-slate-500">
+                        {tr(
+                          `Penerimaan ${groupUnit} · ${shiftMeta.labelId} (45%)`,
+                          `${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}入库（45%）`
+                        )}
+                      </div>
+                      <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
+                        {liveTargetEval.accPenerimaan.toLocaleString(dateLocale)}
+                        {liveTargetEval.shiftStockpile.incomingBars > 0 && liveTargetEval.shiftStockpile.targetBars > 0
+                          ? ` / ${liveTargetEval.shiftStockpile.targetBars.toLocaleString(dateLocale)} ${tr('btg', '支')} (${liveTargetEval.penerimaanTargetPct}%)`
+                          : ` ${tr('btg', '支')}`}
+                      </div>
+                    </div>
+                    <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
+                      <div className="text-[11px] text-slate-500">
+                        {tr(
+                          liveTargetEval.shiftTargets.isPerShift
+                            ? `Baja Export · ${shiftMeta.labelId} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} btg)`
+                            : `Baja Export ${groupUnit} (${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}/grup)`,
+                          liveTargetEval.shiftTargets.isPerShift
+                            ? `出口钢材 · ${shiftMeta.labelZh}（${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)} 支）`
+                            : `${groupUnitLabel(groupUnit)} 出口钢材（${liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}/组）`
+                        )}
+                      </div>
+                      <div
+                        className={`font-mono font-bold mt-0.5 tabular-nums ${
+                          liveTargetEval.bajaExportPct !== undefined && liveTargetEval.bajaExportPct < 100
+                            ? 'text-red-700'
+                            : 'text-[#102A43]'
+                        }`}
+                      >
+                        {liveTargetEval.accExport.toLocaleString(dateLocale)} /{' '}
+                        {liveTargetEval.shiftTargets.bajaExport.toLocaleString(dateLocale)}{' '}
+                        {tr('btg', '支')}
+                        {liveTargetEval.bajaExportPct !== undefined
+                          ? ` (${liveTargetEval.bajaExportPct}%)`
+                          : ''}
+                      </div>
+                    </div>
+                  </>
+                )}
                 {category === 'BAJA BALOK' && (
                   <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                     <div className="text-[11px] text-slate-500">

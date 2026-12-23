@@ -25,7 +25,9 @@ import {
   DEFAULT_AUTHORITY_MATRIX,
   DEFAULT_LOCATIONS,
   PRODUCT_CATEGORIES,
+  USER_ROLE_DESCRIPTIONS,
   USER_ROLES,
+  normalizeUserRole,
   sanitizeText,
   type ActivityLog,
   type ApprovalRecord,
@@ -116,8 +118,8 @@ export function UserManagementView() {
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {tr(
-              'Pengaturan 6 peran resmi Divisi QM-GP yang diberlakukan di tingkat aplikasi dan aturan keamanan Cloud Firestore',
-              '管理 QM-GP 部门的 6 个官方角色（在应用层及 Cloud Firestore 安全规则中同时生效）'
+              'Pengaturan 5 peran resmi Divisi QM-GP yang diberlakukan di aplikasi dan aturan keamanan Cloud Firestore. Hanya Administrator yang dapat mengubah hak akses.',
+              '管理 QM-GP 部门的 5 个官方角色（在应用层及 Cloud Firestore 安全规则中同时生效）。仅系统管理员可调整权限。'
             )}
           </p>
         </div>
@@ -155,22 +157,78 @@ export function UserManagementView() {
             {tr('Alur Penggunaan Perusahaan:', '企业使用流程：')}
           </span>{' '}
           {tr(
-            'Bagikan tautan di atas kepada karyawan Divisi QM-GP. Karyawan yang masuk pertama kali dengan akun Google terverifikasi otomatis terdaftar aktif sebagai ',
-            '将上方链接分享给 QM-GP 部门员工。员工首次使用已验证的 Google 账号登录后将自动注册并启用为 '
+            'Karyawan yang baru masuk dengan akun Google terverifikasi otomatis berstatus aktif sebagai ',
+            '新员工使用已验证的 Google 账号登录后将自动注册并启用为 '
           )}
-          <span className="font-semibold">{userRoleLabel('Quality Inspector')}</span>
+          <span className="font-semibold">{userRoleLabel('Penguji Billet')}</span>
           {tr(
-            ', dan Administrator dapat mengubah perannya ke ',
-            '，管理员可在下表中将其角色调整为 '
+            '. Hanya Administrator yang dapat mengubah peran pengguna ke ',
+            '。仅系统管理员可将其角色调整为 '
           )}
-          <span className="font-semibold">{userRoleLabel('QM-GP Manager')}</span>,{' '}
-          <span className="font-semibold">{userRoleLabel('Quality Supervisor')}</span>,{' '}
-          <span className="font-semibold">{userRoleLabel('Quality Analyst')}</span>
+          <span className="font-semibold">{userRoleLabel('Penanggung Jawab')}</span>,{' '}
+          <span className="font-semibold">{userRoleLabel('Wakil Penanggung Jawab')}</span>,{' '}
+          <span className="font-semibold">{userRoleLabel('Supervisor')}</span>
           {tr(', atau ', ' 或 ')}
-          <span className="font-semibold">{userRoleLabel('Auditor')}</span>
+          <span className="font-semibold">{userRoleLabel('Administrator')}</span>
           {tr(' melalui tabel di bawah.', '。')}
         </div>
       )}
+
+      {/* Keterangan Masing-Masing Peran dalam Platform */}
+      <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="font-display font-bold text-sm text-[#102A43] flex items-center gap-2">
+              <Shield className="w-4 h-4 text-[#2563A6]" />
+              <span>
+                {tr(
+                  'Keterangan Peran & Hak Akses dalam Platform PT. TTRI (QM-GP)',
+                  'PT. TTRI (QM-GP) 平台各角色说明与权限边界'
+                )}
+              </span>
+            </h3>
+            <p className="text-[11px] text-slate-500 mt-0.5">
+              {tr(
+                'Pengisian Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut, Buat Inspeksi Harian, dan Catat Kondisi hanya diizinkan untuk Administrator, Penanggung Jawab, dan Wakil Penanggung Jawab.',
+                '违规报告、表彰记录、整改跟进评估、新建每日检验与记录现场状况仅限系统管理员、负责人与副负责人填写。'
+              )}
+            </p>
+          </div>
+        </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-3">
+          {USER_ROLE_DESCRIPTIONS.map((item) => (
+            <div
+              key={item.role}
+              className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/70 flex flex-col gap-2"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span
+                  className={`inline-flex items-center px-2 py-0.5 rounded border text-[11px] font-bold ${item.badgeClass}`}
+                >
+                  {userRoleLabel(item.role)}
+                </span>
+                <span
+                  className={`text-[10px] font-semibold px-1.5 py-0.5 rounded ${
+                    item.canFillForms
+                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                      : 'bg-slate-200/70 text-slate-600'
+                  }`}
+                >
+                  {item.canFillForms
+                    ? tr('Bisa Isi Laporan', '可填报表单')
+                    : tr('Tidak Isi Input Harian', '不可填报日常表单')}
+                </span>
+              </div>
+              <div className="text-xs font-semibold text-[#102A43]">
+                {tr(item.titleId, item.titleZh)}
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                {tr(item.descId, item.descZh)}
+              </p>
+            </div>
+          ))}
+        </div>
+      </div>
 
       {feedback && (
         <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-sm">
@@ -260,11 +318,12 @@ function UserRow({
   ) => Promise<void>;
 }) {
   const { tr, userRoleLabel } = useLanguage();
-  const [role, setRole] = useState<UserRole>(user.role);
+  const normalizedRole = normalizeUserRole(user.role);
+  const [role, setRole] = useState<UserRole>(normalizedRole);
   const [status, setStatus] = useState<'Active' | 'Suspended'>(user.status);
 
   useEffect(() => {
-    setRole(user.role);
+    setRole(normalizeUserRole(user.role));
     setStatus(user.status);
   }, [user.role, user.status]);
 
@@ -1791,8 +1850,8 @@ export function SettingsView({
             </h3>
             <p className="text-xs text-slate-500 mt-1">
               {tr(
-                'Menentukan kebijakan referensi peran yang berwenang mengesahkan evaluasi produk, menutup laporan pelanggaran, dan menerbitkan dokumen terkendali. Penegakan izin keamanan server tetap mengunci pengesahan hanya untuk Administrator, QM-GP Manager, dan Quality Supervisor.',
-                '用于配置负责产品评估批准、违规结案和受控文件发布的参考角色。服务器安全规则仍仅允许管理员、QM-GP 经理和质量主管执行审批。'
+                'Menentukan kebijakan referensi peran yang berwenang mengesahkan evaluasi produk, menutup laporan pelanggaran, dan menerbitkan dokumen terkendali. Penegakan izin keamanan server mengunci pengesahan hanya untuk Administrator dan Supervisor.',
+                '用于配置负责产品评估批准、违规结案和受控文件发布的参考角色。服务器安全规则仅允许系统管理员与主管执行审批。'
               )}
             </p>
           </div>
@@ -1826,7 +1885,7 @@ export function SettingsView({
               <div key={row.key} className="p-4 rounded-lg border border-slate-200 bg-slate-50 space-y-2">
                 <div className="font-semibold text-[#102A43]">{row.label}</div>
                 <div className="flex flex-wrap gap-2">
-                  {(['Administrator', 'QM-GP Manager', 'Quality Supervisor'] as UserRole[]).map((r) => {
+                  {(['Administrator', 'Supervisor'] as UserRole[]).map((r) => {
                     const checked = matrix[row.key].includes(r);
                     return (
                       <label key={r} className="inline-flex items-center gap-1.5 cursor-pointer">

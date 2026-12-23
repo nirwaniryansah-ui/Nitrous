@@ -507,7 +507,7 @@ export function NcrManagementView({
             <p className="text-xs text-slate-500 mt-0.5">{headerSubtitle}</p>
           </div>
         </div>
-        {permissions.canCreateNcr && (
+        {permissions.canCreateNcr ? (
           <button
             type="button"
             onClick={() => {
@@ -530,6 +530,13 @@ export function NcrManagementView({
             {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
             <span>{showForm ? tr('Tutup Formulir', '关闭表单') : newButtonLabel}</span>
           </button>
+        ) : (
+          <div className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium shrink-0">
+            {tr(
+              'Input hanya untuk Admin, Penanggung Jawab & Wakil PJ',
+              '仅管理员、负责人及副负责人可填报'
+            )}
+          </div>
         )}
       </div>
 
@@ -1706,7 +1713,7 @@ export function CapaManagementView({
             )}
           </p>
         </div>
-        {permissions.canManageCapa && (
+        {permissions.canManageCapa ? (
           <button
             type="button"
             onClick={() => {
@@ -1726,6 +1733,13 @@ export function CapaManagementView({
                 : tr('Buat Evaluasi Tindak Lanjut', '新建整改评估')}
             </span>
           </button>
+        ) : (
+          <div className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium shrink-0">
+            {tr(
+              'Input hanya untuk Admin, Penanggung Jawab & Wakil PJ',
+              '仅管理员、负责人及副负责人可填报'
+            )}
+          </div>
         )}
       </div>
 
