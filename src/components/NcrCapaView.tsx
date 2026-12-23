@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Search,
@@ -13,6 +13,12 @@ import {
   MapPin,
   User,
   Users,
+  Link2,
+  Image as ImageIcon,
+  ShieldAlert,
+  Clock,
+  IdCard,
+  Upload,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -33,6 +39,7 @@ import {
   sanitizeText,
   type CapaRecord,
   type CapaStatus,
+  type InspectionPhoto,
   type InspectionRecord,
   type NcrRecord,
   type NcrReportType,
@@ -42,10 +49,68 @@ import {
   type QualityDocument,
 } from '../types/qmgp';
 
+interface PendingPhotoItem {
+  file: File;
+  preview: string;
+}
+
+function PhotoLightboxModal({
+  title,
+  items,
+  onClose,
+}: {
+  title: string;
+  items: InspectionPhoto[];
+  onClose: () => void;
+}) {
+  if (items.length === 0) return null;
+  return (
+    <div
+      className="fixed inset-0 z-[70] bg-slate-950/80 flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl border border-slate-200 max-w-4xl w-full max-h-[90vh] overflow-y-auto p-5 space-y-4"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+          <h3 className="font-display font-bold text-base text-[#102A43]">{title}</h3>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          {items.map((p) => (
+            <div key={p.id} className="rounded-xl border border-slate-200 overflow-hidden bg-slate-50">
+              <img
+                src={p.storageUrl}
+                alt={p.caption || p.fileName}
+                className="w-full max-h-80 object-contain bg-slate-900"
+              />
+              <div className="p-2.5 text-xs space-y-0.5">
+                <div className="font-semibold text-[#102A43] truncate">{p.caption || p.fileName}</div>
+                <div className="text-[11px] text-slate-500">
+                  {p.uploadedByName} · {(p.uploadedAt || '').slice(0, 16).replace('T', ' ')}
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 // ==================== LAPORAN PRESTASI & PELANGGARAN KARYAWAN ====================
 interface NcrManagementViewProps {
   mode?: 'all' | 'prestasi' | 'pelanggaran';
   ncrs: NcrRecord[];
+  capas?: CapaRecord[];
+  photos?: InspectionPhoto[];
   orgMembers: OrgMember[];
   approvedDocs: QualityDocument[];
   prefillInspection?: InspectionRecord | null;
@@ -57,6 +122,8 @@ interface NcrManagementViewProps {
 export function NcrManagementView({
   mode = 'all',
   ncrs,
+  capas = [],
+  photos = [],
   orgMembers,
   approvedDocs,
   prefillInspection,
@@ -99,7 +166,10 @@ export function NcrManagementView({
               ? 'Laporan Pelanggaran Karyawan'
               : 'Prestasi & Pelanggaran Karyawan',
           details: `Hapus ${deleteTargetNcr.ncrNumber} (${deleteTargetNcr.responsiblePerson} · ${deleteTargetNcr.productName}) — ${reason}`,
-          photoIds: deleteTargetNcr.photoIds,
+          photoIds: [
+            ...(deleteTargetNcr.photoIds || []),
+            ...(deleteTargetNcr.sanctionPhotoIds || []),
+          ],
         }
       );
       setDeleteTargetNcr(null);
@@ -132,10 +202,85 @@ export function NcrManagementView({
   const [rootCause, setRootCause] = useState('');
   const [eventDate, setEventDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [evidenceFiles, setEvidenceFiles] = useState<File[]>([]);
+  const [sanctionFiles, setSanctionFiles] = useState<PendingPhotoItem[]>([]);
+  const sanctionFilesRef = useRef<PendingPhotoItem[]>([]);
+  sanctionFilesRef.current = sanctionFiles;
 
   const [verifyModalNcr, setVerifyModalNcr] = useState<NcrRecord | null>(null);
   const [verifyStatus, setVerifyStatus] = useState<NcrStatus>('Verified');
   const [verifyNotes, setVerifyNotes] = useState('');
+  const [verifySanctionFiles, setVerifySanctionFiles] = useState<PendingPhotoItem[]>([]);
+  const verifySanctionFilesRef = useRef<PendingPhotoItem[]>([]);
+  verifySanctionFilesRef.current = verifySanctionFiles;
+
+  const [lightboxData, setLightboxData] = useState<{ title: string; items: InspectionPhoto[] } | null>(null);
+
+  useEffect(() => {
+    return () => {
+      sanctionFilesRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
+      verifySanctionFilesRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
+    };
+  }, []);
+
+  const photoMap = useMemo(() => {
+    const map = new Map<string, InspectionPhoto>();
+    photos.forEach((p) => {
+      if (p.id) map.set(p.id, p);
+    });
+    return map;
+  }, [photos]);
+
+  const linkedCapaByNcrId = useMemo(() => {
+    const map = new Map<string, CapaRecord>();
+    capas.forEach((c) => {
+      if (c.ncrId && c.ncrId !== 'MANUAL') {
+        map.set(c.ncrId, c);
+      }
+    });
+    return map;
+  }, [capas]);
+
+  const handleSanctionFilesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    setSanctionFiles((prev) => {
+      const remain = Math.max(0, 4 - prev.length);
+      const next = files.slice(0, remain).map((file) => ({
+        file,
+        preview: URL.createObjectURL(file),
+      }));
+      return [...prev, ...next];
+    });
+    e.target.value = '';
+  };
+
+  const removeSanctionFile = (index: number) => {
+    setSanctionFiles((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.preview);
+      return prev.filter((_, i) => i !== index);
+    });
+  };
+
+  const handleVerifySanctionFilesSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    setVerifySanctionFiles((prev) => {
+      const remain = Math.max(0, 4 - prev.length);
+      const next = files.slice(0, remain).map((file) => ({
+        file,
+        preview: URL.createObjectURL(file),
+      }));
+      return [...prev, ...next];
+    });
+    e.target.value = '';
+  };
+
+  const removeVerifySanctionFile = (index: number) => {
+    setVerifySanctionFiles((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.preview);
+      return prev.filter((_, i) => i !== index);
+    });
+  };
 
   useEffect(() => {
     setTypeFilter(lockedType || 'ALL');
@@ -315,6 +460,21 @@ export function NcrManagementView({
         if (up.id) photoIds.push(up.id);
       }
 
+      const sanctionPhotoIds: string[] = [];
+      if (reportType === 'Pelanggaran') {
+        for (const item of sanctionFiles.slice(0, 4)) {
+          const up = await uploadEvidencePhoto({
+            file: item.file,
+            entityType: 'NCR',
+            entityId: tempId,
+            caption: `[Sanksi Indisipliner] ${reportNumber}`,
+            userId: profile.uid,
+            userName: profile.displayName,
+          });
+          if (up.id) sanctionPhotoIds.push(up.id);
+        }
+      }
+
       const isTeamMode = recipientScope === 'TIM';
       const finalIdCard = isTeamMode ? 'TIM' : employeeIdCard.trim();
       const finalInspectionNumber =
@@ -352,6 +512,7 @@ export function NcrManagementView({
           targetDate: eventDate,
           status: reportType === 'Pelanggaran' ? 'CAPA Required' : 'Open',
           photoIds,
+          ...(sanctionPhotoIds.length > 0 ? { sanctionPhotoIds } : {}),
           createdBy: profile.uid,
           createdByName: profile.displayName,
         },
@@ -371,6 +532,8 @@ export function NcrManagementView({
       setDescription('');
       setRootCause('');
       setEvidenceFiles([]);
+      sanctionFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+      setSanctionFiles([]);
       setShowForm(false);
       onClearPrefill();
       await onRefresh();
@@ -393,14 +556,30 @@ export function NcrManagementView({
     setSubmitting(true);
     setErrorMsg(null);
     try {
+      const mergedSanctionIds = [...(verifyModalNcr.sanctionPhotoIds || [])];
+      for (const item of verifySanctionFiles.slice(0, 4)) {
+        const up = await uploadEvidencePhoto({
+          file: item.file,
+          entityType: 'NCR',
+          entityId: verifyModalNcr.id,
+          caption: `[Sanksi Indisipliner] ${verifyModalNcr.ncrNumber}`,
+          userId: profile.uid,
+          userName: profile.displayName,
+        });
+        if (up.id) mergedSanctionIds.push(up.id);
+      }
+
       await updateNcrStatus({
         ncrId: verifyModalNcr.id,
         ncrNumber: verifyModalNcr.ncrNumber,
         previousStatus: verifyModalNcr.status,
         newStatus: verifyStatus,
         verificationNotes: verifyNotes,
+        ...(verifySanctionFiles.length > 0 ? { sanctionPhotoIds: mergedSanctionIds } : {}),
         actor: { uid: profile.uid, name: profile.displayName, role: profile.role },
       });
+      verifySanctionFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+      setVerifySanctionFiles([]);
       setVerifyModalNcr(null);
       setVerifyNotes('');
       await onRefresh();
@@ -1104,15 +1283,15 @@ export function NcrManagementView({
               />
             </label>
 
-            <label className="block sm:col-span-2">
+            <label className="block sm:col-span-2 lg:col-span-1">
               <span className="block text-xs font-medium text-slate-600 mb-1">
                 {tr('Foto Bukti Lapangan', '现场照片佐证')}
               </span>
-              <label className="flex items-center gap-2 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 cursor-pointer min-h-[42px]">
-                <Camera className="w-4 h-4 text-slate-500" />
-                <span>
+              <label className="flex items-center gap-2 px-3 py-2 text-xs border border-slate-300 rounded-lg bg-slate-50 cursor-pointer min-h-[42px] hover:bg-slate-100">
+                <Camera className="w-4 h-4 text-slate-500 shrink-0" />
+                <span className="truncate">
                   {evidenceFiles.length > 0
-                    ? tr(`${evidenceFiles.length} file dipilih`, `已选择 ${evidenceFiles.length} 张照片`)
+                    ? tr(`${evidenceFiles.length} foto dipilih`, `已选择 ${evidenceFiles.length} 张照片`)
                     : tr('Unggah foto bukti', '上传佐证照片')}
                 </span>
                 <input
@@ -1124,6 +1303,55 @@ export function NcrManagementView({
                 />
               </label>
             </label>
+
+            {reportType === 'Pelanggaran' && (
+              <div className="block sm:col-span-2 lg:col-span-2">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-red-800 mb-1">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>{tr('Upload Foto Sanksi Indisipliner (Maks. 4 Foto)', '上传违纪处分照片（最多 4 张）')}</span>
+                </span>
+                <label className="flex items-center gap-2 px-3 py-2 text-xs border border-dashed border-red-300 rounded-lg bg-red-50/60 text-red-800 cursor-pointer min-h-[42px] hover:bg-red-50">
+                  <Upload className="w-4 h-4 text-red-600 shrink-0" />
+                  <span>
+                    {sanctionFiles.length > 0
+                      ? tr(`${sanctionFiles.length}/4 foto sanksi dipilih`, `已选择 ${sanctionFiles.length}/4 张处分照片`)
+                      : tr('Klik untuk unggah foto surat teguran / sanksi indisipliner', '点击上传警告单 / 违纪处分照片')}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={sanctionFiles.length >= 4}
+                    onChange={handleSanctionFilesSelect}
+                    className="hidden"
+                  />
+                </label>
+                {sanctionFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2 mt-2">
+                    {sanctionFiles.map((item, idx) => (
+                      <div
+                        key={item.preview}
+                        className="relative w-16 h-16 rounded-lg overflow-hidden border border-red-200 bg-white group"
+                      >
+                        <img
+                          src={item.preview}
+                          alt={`Sanksi ${idx + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeSanctionFile(idx)}
+                          className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-red-700 text-white hover:bg-red-800 cursor-pointer"
+                          aria-label={tr('Hapus foto sanksi', '移除处分照片')}
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <label className="block">
@@ -1328,6 +1556,54 @@ export function NcrManagementView({
                           </div>
                         )}
                         <div className="text-xs text-slate-500 truncate max-w-md">{n.description}</div>
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          {(n.photoIds?.length || 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const items = (n.photoIds || [])
+                                  .map((pid) => photoMap.get(pid))
+                                  .filter(Boolean) as InspectionPhoto[];
+                                if (items.length > 0) {
+                                  setLightboxData({
+                                    title: `${tr('Foto Bukti', '佐证照片')} · ${n.ncrNumber}`,
+                                    items,
+                                  });
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                            >
+                              <ImageIcon className="w-3 h-3" />
+                              <span>{tr('Bukti', '佐证')} ({n.photoIds?.length})</span>
+                            </button>
+                          )}
+                          {(n.sanctionPhotoIds?.length || 0) > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const items = (n.sanctionPhotoIds || [])
+                                  .map((pid) => photoMap.get(pid))
+                                  .filter(Boolean) as InspectionPhoto[];
+                                if (items.length > 0) {
+                                  setLightboxData({
+                                    title: `${tr('Foto Sanksi Indisipliner', '违纪处分照片')} · ${n.ncrNumber}`,
+                                    items,
+                                  });
+                                }
+                              }}
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                            >
+                              <ShieldAlert className="w-3 h-3" />
+                              <span>{tr('Foto Sanksi', '处分照片')} ({n.sanctionPhotoIds?.length})</span>
+                            </button>
+                          )}
+                          {!isPrestasi && n.id && linkedCapaByNcrId.has(n.id) && (
+                            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[10px] font-semibold text-emerald-700">
+                              <Link2 className="w-3 h-3" />
+                              <span>{tr('Tersinkron ke Evaluasi', '已同步至整改评估')}</span>
+                            </span>
+                          )}
+                        </div>
                       </td>
                       <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
                         <span
@@ -1439,10 +1715,54 @@ export function NcrManagementView({
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </label>
+            {verifyModalNcr.reportType !== 'Prestasi' && (
+              <div className="space-y-1.5">
+                <span className="flex items-center gap-1.5 text-xs font-semibold text-red-800">
+                  <ShieldAlert className="w-3.5 h-3.5" />
+                  <span>{tr('Tambah Foto Sanksi Indisipliner (Opsional)', '补充违纪处分照片（可选）')}</span>
+                </span>
+                <label className="flex items-center gap-2 px-3 py-2 text-xs border border-dashed border-red-300 rounded-lg bg-red-50/50 text-red-800 cursor-pointer">
+                  <Upload className="w-4 h-4 shrink-0" />
+                  <span>
+                    {verifySanctionFiles.length > 0
+                      ? tr(`${verifySanctionFiles.length}/4 foto sanksi siap diunggah`, `已选择 ${verifySanctionFiles.length}/4 张处分照片`)
+                      : tr('Unggah foto sanksi indisipliner', '上传违纪处分照片')}
+                  </span>
+                  <input
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    disabled={verifySanctionFiles.length >= 4}
+                    onChange={handleVerifySanctionFilesSelect}
+                    className="hidden"
+                  />
+                </label>
+                {verifySanctionFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {verifySanctionFiles.map((item, idx) => (
+                      <div key={item.preview} className="relative w-14 h-14 rounded-lg overflow-hidden border border-red-200">
+                        <img src={item.preview} alt={`Sanksi ${idx + 1}`} className="w-full h-full object-cover" />
+                        <button
+                          type="button"
+                          onClick={() => removeVerifySanctionFile(idx)}
+                          className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-red-700 text-white cursor-pointer"
+                        >
+                          <X className="w-2.5 h-2.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setVerifyModalNcr(null)}
+                onClick={() => {
+                  verifySanctionFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+                  setVerifySanctionFiles([]);
+                  setVerifyModalNcr(null);
+                }}
                 className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
               >
                 {tr('Batal', '取消')}
@@ -1478,6 +1798,14 @@ export function NcrManagementView({
         onCancel={() => setDeleteTargetNcr(null)}
         onConfirm={handleConfirmDeleteNcr}
       />
+
+      {lightboxData && (
+        <PhotoLightboxModal
+          title={lightboxData.title}
+          items={lightboxData.items}
+          onClose={() => setLightboxData(null)}
+        />
+      )}
     </div>
   );
 }
@@ -1486,6 +1814,8 @@ export function NcrManagementView({
 interface CapaManagementViewProps {
   capas: CapaRecord[];
   ncrs: NcrRecord[];
+  orgMembers?: OrgMember[];
+  photos?: InspectionPhoto[];
   approvedDocs: QualityDocument[];
   prefillNcr?: NcrRecord | null;
   onClearPrefill: () => void;
@@ -1494,16 +1824,30 @@ interface CapaManagementViewProps {
 
 const GRUP_OPTIONS = ['GRUP A', 'GRUP B', 'GRUP C', 'PIMPINAN & STAT'];
 
+function mapGroupUnitToCapaGroup(rawUnit?: string | null): string {
+  if (!rawUnit) return 'GRUP A';
+  if (rawUnit === 'PIMPINAN' || rawUnit === 'PIMPINAN & STAT') return 'PIMPINAN & STAT';
+  if (GRUP_OPTIONS.includes(rawUnit)) return rawUnit;
+  return 'GRUP A';
+}
+
+function mapCapaGroupToOrgUnit(capaGroup: string): string {
+  return capaGroup === 'PIMPINAN & STAT' ? 'PIMPINAN' : capaGroup;
+}
+
 export function CapaManagementView({
   capas,
   ncrs,
+  orgMembers = [],
+  photos = [],
   approvedDocs,
   prefillNcr,
   onClearPrefill,
   onRefresh,
 }: CapaManagementViewProps) {
   const { profile, permissions, getIdToken } = useAuth();
-  const { tr, capaStatusLabel, violationTitle, violationDesc, groupUnitLabel } = useLanguage();
+  const { tr, capaStatusLabel, violationTitle, violationDesc, groupUnitLabel, orgPositionLabel } =
+    useLanguage();
   const [showForm, setShowForm] = useState(Boolean(prefillNcr));
   const [submitting, setSubmitting] = useState(false);
   const [aiLoading, setAiLoading] = useState(false);
@@ -1511,12 +1855,93 @@ export function CapaManagementView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deleteTargetCapa, setDeleteTargetCapa] = useState<CapaRecord | null>(null);
   const [deletingCapa, setDeletingCapa] = useState(false);
+  const [lightboxData, setLightboxData] = useState<{ title: string; items: InspectionPhoto[] } | null>(
+    null
+  );
+
+  const photoMap = useMemo(() => {
+    const map = new Map<string, InspectionPhoto>();
+    photos.forEach((p) => {
+      if (p.id) map.set(p.id, p);
+    });
+    return map;
+  }, [photos]);
+
+  // All violation reports (Pelanggaran) from Laporan Pelanggaran Karyawan
+  const violationReports = useMemo(
+    () => ncrs.filter((n) => n.reportType !== 'Prestasi'),
+    [ncrs]
+  );
+
+  const ncrById = useMemo(() => {
+    const map = new Map<string, NcrRecord>();
+    ncrs.forEach((n) => {
+      if (n.id) map.set(n.id, n);
+    });
+    return map;
+  }, [ncrs]);
+
+  const linkedNcrIds = useMemo(() => {
+    const set = new Set<string>();
+    capas.forEach((c) => {
+      if (c.ncrId && c.ncrId !== 'MANUAL') set.add(c.ncrId);
+    });
+    return set;
+  }, [capas]);
+
+  const unlinkedViolations = useMemo(
+    () => violationReports.filter((n) => n.id && !linkedNcrIds.has(n.id) && n.status !== 'Closed'),
+    [violationReports, linkedNcrIds]
+  );
+
+  // Leadership lookup helpers
+  const allPjCandidates = useMemo(
+    () =>
+      orgMembers.filter((m) =>
+        ['Penanggung Jawab', 'Foreman', 'Supervisor'].includes(m.position)
+      ),
+    [orgMembers]
+  );
+
+  const allWpjCandidates = useMemo(
+    () =>
+      orgMembers.filter((m) =>
+        ['Wakil Penanggung Jawab', 'Wakil Foreman', 'Admin Statistik', 'Admin'].includes(
+          m.position
+        )
+      ),
+    [orgMembers]
+  );
+
+  const findLeadershipForGroup = (grp: string) => {
+    const orgUnit = mapCapaGroupToOrgUnit(grp);
+    const members = orgMembers.filter((m) => m.groupUnit === orgUnit);
+    if (orgUnit === 'PIMPINAN') {
+      const pj =
+        members.find((m) => m.position === 'Foreman') ||
+        members.find((m) => m.position === 'Supervisor') ||
+        null;
+      const wpj =
+        members.find((m) => m.position === 'Wakil Foreman') ||
+        members.find((m) => m.position === 'Admin Statistik') ||
+        members.find((m) => m.position === 'Admin') ||
+        null;
+      return { pj, wpj };
+    }
+    const pj = members.find((m) => m.position === 'Penanggung Jawab') || null;
+    const wpj = members.find((m) => m.position === 'Wakil Penanggung Jawab') || null;
+    return { pj, wpj };
+  };
 
   const handleConfirmDeleteCapa = async (reason: string) => {
     if (!deleteTargetCapa?.id || !profile || !permissions.canDeleteRecords) return;
     setDeletingCapa(true);
     setErrorMsg(null);
     try {
+      const ownPhotoIds = [
+        ...(deleteTargetCapa.evaluationPhotoIds || []),
+        ...(deleteTargetCapa.sanctionPhotoIds || []),
+      ].filter((pid) => photoMap.get(pid)?.entityType === 'CAPA');
       await deleteCollectionRecord(
         'capa_records',
         deleteTargetCapa.id,
@@ -1524,6 +1949,7 @@ export function CapaManagementView({
         {
           module: 'Evaluasi Tindak Lanjut Pelanggaran',
           details: `Hapus ${deleteTargetCapa.capaNumber} (Terkait ${deleteTargetCapa.violationCategory || deleteTargetCapa.ncrNumber}) — ${reason}`,
+          photoIds: ownPhotoIds,
         }
       );
       setDeleteTargetCapa(null);
@@ -1538,11 +1964,7 @@ export function CapaManagementView({
   };
 
   const [selectedGroup, setSelectedGroup] = useState(
-    prefillNcr?.groupUnit === 'PIMPINAN'
-      ? 'PIMPINAN & STAT'
-      : prefillNcr?.groupUnit && GRUP_OPTIONS.includes(prefillNcr.groupUnit)
-      ? prefillNcr.groupUnit
-      : 'GRUP A'
+    prefillNcr ? mapGroupUnitToCapaGroup(prefillNcr.groupUnit) : 'GRUP A'
   );
   const [violationCategory, setViolationCategory] = useState<string>(
     prefillNcr?.violationCategory || ''
@@ -1552,40 +1974,190 @@ export function CapaManagementView({
   const [fieldCauseManual, setFieldCauseManual] = useState('');
   const [correctiveAction, setCorrectiveAction] = useState('');
   const [preventiveAction, setPreventiveAction] = useState('');
+
+  // PJ & Wakil PJ state (synced with orgMembers per group)
   const [picName, setPicName] = useState('');
+  const [picIdCard, setPicIdCard] = useState('');
+  const [wakilPicName, setWakilPicName] = useState('');
+  const [wakilPicIdCard, setWakilPicIdCard] = useState('');
+
+  // Employee selection state (strictly filtered by selectedGroup)
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [selectedMultiEmployeeIds, setSelectedMultiEmployeeIds] = useState<string[]>([]);
+  const [employeeName, setEmployeeName] = useState('');
+  const [employeeIdCard, setEmployeeIdCard] = useState('');
+
+  // Waktu Evaluasi (renamed from Batas Waktu Evaluasi)
   const [deadline, setDeadline] = useState(() =>
-    new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10)
+    new Date().toISOString().slice(0, 10)
   );
 
+  // Evaluation documentation & disciplinary sanction photos
+  const [evalPhotoFiles, setEvalPhotoFiles] = useState<PendingPhotoItem[]>([]);
+  const [sanctionPhotoFiles, setSanctionPhotoFiles] = useState<PendingPhotoItem[]>([]);
+  const evalFilesRef = useRef<PendingPhotoItem[]>([]);
+  const sanctionFilesRef = useRef<PendingPhotoItem[]>([]);
+  evalFilesRef.current = evalPhotoFiles;
+  sanctionFilesRef.current = sanctionPhotoFiles;
+
+  // Verify / Update modal state
   const [selectedCapa, setSelectedCapa] = useState<CapaRecord | null>(null);
   const [verifyEffectiveness, setVerifyEffectiveness] = useState('');
   const [verifyStatus, setVerifyStatus] = useState<CapaStatus>('Verification');
+  const [verifyEvalFiles, setVerifyEvalFiles] = useState<PendingPhotoItem[]>([]);
+  const [verifySanctionFiles, setVerifySanctionFiles] = useState<PendingPhotoItem[]>([]);
+  const verifyEvalRef = useRef<PendingPhotoItem[]>([]);
+  const verifySanctionRef = useRef<PendingPhotoItem[]>([]);
+  verifyEvalRef.current = verifyEvalFiles;
+  verifySanctionRef.current = verifySanctionFiles;
+
+  useEffect(() => {
+    return () => {
+      evalFilesRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
+      sanctionFilesRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
+      verifyEvalRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
+      verifySanctionRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
+    };
+  }, []);
+
+  const groupEmployees = useMemo(() => {
+    const orgUnit = mapCapaGroupToOrgUnit(selectedGroup);
+    return orgMembers
+      .filter((m) => m.groupUnit === orgUnit)
+      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }, [orgMembers, selectedGroup]);
+
+  const linkedNcr = useMemo(
+    () => (ncrId && ncrId !== 'MANUAL' ? ncrById.get(ncrId) || null : null),
+    [ncrId, ncrById]
+  );
+
+  // Sync PJ & Wakil PJ defaults whenever selectedGroup or orgMembers changes
+  const applyGroupLeadership = (grp: string, overwrite = true) => {
+    const { pj, wpj } = findLeadershipForGroup(grp);
+    if (overwrite || !picName) {
+      setPicName(pj ? pj.fullName : '');
+      setPicIdCard(pj ? pj.idCardNumber : '');
+    }
+    if (overwrite || !wakilPicName) {
+      setWakilPicName(wpj ? wpj.fullName : '');
+      setWakilPicIdCard(wpj ? wpj.idCardNumber : '');
+    }
+  };
+
+  useEffect(() => {
+    if (orgMembers.length > 0 && !picName && !wakilPicName) {
+      applyGroupLeadership(selectedGroup, true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [orgMembers]);
+
+  const handleGroupChange = (nextGroup: string) => {
+    setSelectedGroup(nextGroup);
+    applyGroupLeadership(nextGroup, true);
+    setSelectedEmployeeId('');
+    setSelectedMultiEmployeeIds([]);
+    if (!linkedNcr || mapGroupUnitToCapaGroup(linkedNcr.groupUnit) !== nextGroup) {
+      setEmployeeName('');
+      setEmployeeIdCard('');
+    }
+  };
+
+  const applyViolationReportSync = (ncr: NcrRecord | null) => {
+    if (!ncr) {
+      setNcrId('');
+      setNcrNumber('');
+      return;
+    }
+    const nextGroup = mapGroupUnitToCapaGroup(ncr.groupUnit);
+    setNcrId(ncr.id || '');
+    setNcrNumber(ncr.ncrNumber || '');
+    setSelectedGroup(nextGroup);
+    applyGroupLeadership(nextGroup, true);
+    if (ncr.violationCategory) {
+      setViolationCategory(ncr.violationCategory);
+    }
+    setEmployeeName(ncr.responsiblePerson || '');
+    setEmployeeIdCard(ncr.employeeIdCard || ncr.lotNumber || '');
+
+    // Match employee in orgMembers of that group if possible
+    const matched = orgMembers.find(
+      (m) =>
+        (ncr.employeeIdCard && m.idCardNumber === ncr.employeeIdCard) ||
+        m.fullName.toLowerCase() === (ncr.responsiblePerson || '').toLowerCase()
+    );
+    setSelectedEmployeeId(matched?.id || '');
+    setSelectedMultiEmployeeIds([]);
+
+    if (!fieldCauseManual.trim()) {
+      setFieldCauseManual(
+        ncr.rootCause?.trim() || ncr.description?.trim() || ''
+      );
+    }
+    setShowForm(true);
+  };
 
   useEffect(() => {
     if (prefillNcr) {
-      setShowForm(true);
-      setNcrId(prefillNcr.id || '');
-      setNcrNumber(prefillNcr.ncrNumber || '');
-      if (prefillNcr.groupUnit === 'PIMPINAN') {
-        setSelectedGroup('PIMPINAN & STAT');
-      } else if (prefillNcr.groupUnit && GRUP_OPTIONS.includes(prefillNcr.groupUnit)) {
-        setSelectedGroup(prefillNcr.groupUnit);
-      }
-      if (prefillNcr.violationCategory) {
-        setViolationCategory(prefillNcr.violationCategory);
-      }
-      if (prefillNcr.rootCause) {
-        setFieldCauseManual(prefillNcr.rootCause);
-      }
+      applyViolationReportSync(prefillNcr);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillNcr]);
+
+  const handleSelectSingleEmployee = (memberId: string) => {
+    setSelectedEmployeeId(memberId);
+    const m = groupEmployees.find((item) => item.id === memberId);
+    if (m) {
+      setEmployeeName(m.fullName);
+      setEmployeeIdCard(m.idCardNumber);
+    }
+  };
+
+  const toggleMultiEmployee = (memberId?: string) => {
+    if (!memberId) return;
+    setSelectedMultiEmployeeIds((prev) =>
+      prev.includes(memberId) ? prev.filter((id) => id !== memberId) : [...prev, memberId]
+    );
+  };
+
+  const selectedMultiEmployeeObjects = useMemo(() => {
+    const idSet = new Set(selectedMultiEmployeeIds);
+    return groupEmployees.filter((m) => m.id && idSet.has(m.id));
+  }, [groupEmployees, selectedMultiEmployeeIds]);
+
+  const appendPendingPhotos = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    setter: React.Dispatch<React.SetStateAction<PendingPhotoItem[]>>,
+    maxCount = 4
+  ) => {
+    const files = Array.from(e.target.files || []);
+    setter((prev) => {
+      const remain = Math.max(0, maxCount - prev.length);
+      const next = files.slice(0, remain).map((file) => ({
+        file,
+        preview: URL.createObjectURL(file),
+      }));
+      return [...prev, ...next];
+    });
+    e.target.value = '';
+  };
+
+  const removePendingPhoto = (
+    index: number,
+    setter: React.Dispatch<React.SetStateAction<PendingPhotoItem[]>>
+  ) => {
+    setter((prev) => {
+      const target = prev[index];
+      if (target) URL.revokeObjectURL(target.preview);
+      return prev.filter((_, i) => i !== index);
+    });
+  };
 
   const handleSelectViolationPoint = (value: string) => {
     setViolationCategory(value);
   };
 
   const handleAiAnalyze = async () => {
-    const linkedNcr = ncrs.find((n) => n.id === ncrId);
     setAiLoading(true);
     setErrorMsg(null);
     try {
@@ -1602,6 +2174,11 @@ export function CapaManagementView({
           documents: approvedDocs.slice(0, 5),
           payload: linkedNcr || {
             grup: selectedGroup,
+            penanggungJawab: picName ? `${picName}${picIdCard ? ` (${picIdCard})` : ''}` : '-',
+            wakilPenanggungJawab: wakilPicName
+              ? `${wakilPicName}${wakilPicIdCard ? ` (${wakilPicIdCard})` : ''}`
+              : '-',
+            karyawan: employeeName ? `${employeeName}${employeeIdCard ? ` (${employeeIdCard})` : ''}` : '-',
             temuanPelanggaranTerkait: violationCategory,
             faktorPenyebabLapangan: fieldCauseManual,
           },
@@ -1617,6 +2194,24 @@ export function CapaManagementView({
     }
   };
 
+  const resetForm = () => {
+    setFieldCauseManual('');
+    setCorrectiveAction('');
+    setPreventiveAction('');
+    setViolationCategory('');
+    setNcrId('');
+    setNcrNumber('');
+    setSelectedEmployeeId('');
+    setSelectedMultiEmployeeIds([]);
+    setEmployeeName('');
+    setEmployeeIdCard('');
+    evalPhotoFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+    sanctionPhotoFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+    setEvalPhotoFiles([]);
+    setSanctionPhotoFiles([]);
+    applyGroupLeadership(selectedGroup, true);
+  };
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile) return;
@@ -1629,11 +2224,62 @@ export function CapaManagementView({
       );
       return;
     }
+    if (!picName.trim()) {
+      setErrorMsg(
+        tr(
+          'Nama Penanggung Jawab (PJ) wajib diisi.',
+          '请填写负责人 (PJ) 姓名。'
+        )
+      );
+      return;
+    }
+
     setSubmitting(true);
     setErrorMsg(null);
     try {
+      const tempCapaId = generateDocId('cap');
+      const evaluationPhotoIds: string[] = [];
+      for (const item of evalPhotoFiles.slice(0, 4)) {
+        const up = await uploadEvidencePhoto({
+          file: item.file,
+          entityType: 'CAPA',
+          entityId: tempCapaId,
+          caption: `[Dokumentasi Evaluasi] ${selectedGroup}${ncrNumber ? ` · ${ncrNumber}` : ''}`,
+          userId: profile.uid,
+          userName: profile.displayName,
+        });
+        if (up.id) evaluationPhotoIds.push(up.id);
+      }
+
+      const uploadedSanctionIds: string[] = [];
+      for (const item of sanctionPhotoFiles.slice(0, 4)) {
+        const up = await uploadEvidencePhoto({
+          file: item.file,
+          entityType: 'CAPA',
+          entityId: tempCapaId,
+          caption: `[Sanksi Indisipliner] ${selectedGroup}${employeeName ? ` · ${employeeName}` : ''}`,
+          userId: profile.uid,
+          userName: profile.displayName,
+        });
+        if (up.id) uploadedSanctionIds.push(up.id);
+      }
+
+      // Sync existing sanction photos from linked Laporan Pelanggaran
+      const mergedSanctionIds = Array.from(
+        new Set([...(linkedNcr?.sanctionPhotoIds || []), ...uploadedSanctionIds])
+      ).slice(0, 10);
+
       const resolvedNcrId = ncrId || 'MANUAL';
       const resolvedNcrNumber = sanitizeText(ncrNumber || violationCategory, 60);
+      const formattedTeamMembers =
+        selectedMultiEmployeeObjects.length > 0
+          ? sanitizeText(
+              selectedMultiEmployeeObjects
+                .map((m) => `${m.fullName} (${m.idCardNumber})`)
+                .join(', '),
+              1500
+            )
+          : sanitizeText(linkedNcr?.teamMembers || '', 1500);
 
       await createCapa(
         {
@@ -1646,20 +2292,23 @@ export function CapaManagementView({
           correctiveAction: sanitizeText(correctiveAction, 2000),
           preventiveAction: sanitizeText(preventiveAction, 2000),
           picName: sanitizeText(picName, 120),
+          ...(picIdCard.trim() ? { picIdCard: sanitizeText(picIdCard, 60) } : {}),
+          ...(wakilPicName.trim() ? { wakilPicName: sanitizeText(wakilPicName, 120) } : {}),
+          ...(wakilPicIdCard.trim() ? { wakilPicIdCard: sanitizeText(wakilPicIdCard, 60) } : {}),
+          ...(employeeName.trim() ? { employeeName: sanitizeText(employeeName, 150) } : {}),
+          ...(employeeIdCard.trim() ? { employeeIdCard: sanitizeText(employeeIdCard, 60) } : {}),
+          ...(formattedTeamMembers ? { teamMembers: formattedTeamMembers } : {}),
           deadline,
+          ...(evaluationPhotoIds.length > 0 ? { evaluationPhotoIds } : {}),
+          ...(mergedSanctionIds.length > 0 ? { sanctionPhotoIds: mergedSanctionIds } : {}),
           status: 'In Progress',
           createdBy: profile.uid,
           createdByName: profile.displayName,
         },
         { uid: profile.uid, name: profile.displayName, role: profile.role }
       );
-      setFieldCauseManual('');
-      setCorrectiveAction('');
-      setPreventiveAction('');
-      setPicName('');
-      setViolationCategory('');
-      setNcrId('');
-      setNcrNumber('');
+
+      resetForm();
       setShowForm(false);
       onClearPrefill();
       await onRefresh();
@@ -1675,15 +2324,49 @@ export function CapaManagementView({
     setSubmitting(true);
     setErrorMsg(null);
     try {
+      const mergedEvalIds = [...(selectedCapa.evaluationPhotoIds || [])];
+      for (const item of verifyEvalFiles.slice(0, 4)) {
+        const up = await uploadEvidencePhoto({
+          file: item.file,
+          entityType: 'CAPA',
+          entityId: selectedCapa.id,
+          caption: `[Dokumentasi Evaluasi] ${selectedCapa.capaNumber}`,
+          userId: profile.uid,
+          userName: profile.displayName,
+        });
+        if (up.id) mergedEvalIds.push(up.id);
+      }
+
+      const mergedSanctionIds = [...(selectedCapa.sanctionPhotoIds || [])];
+      for (const item of verifySanctionFiles.slice(0, 4)) {
+        const up = await uploadEvidencePhoto({
+          file: item.file,
+          entityType: 'CAPA',
+          entityId: selectedCapa.id,
+          caption: `[Sanksi Indisipliner] ${selectedCapa.capaNumber}`,
+          userId: profile.uid,
+          userName: profile.displayName,
+        });
+        if (up.id) mergedSanctionIds.push(up.id);
+      }
+
       await updateCapa(
         selectedCapa.id,
         selectedCapa.capaNumber,
         {
           status: verifyStatus,
           effectivenessResult: sanitizeText(verifyEffectiveness, 2000),
+          ...(verifyEvalFiles.length > 0 ? { evaluationPhotoIds: mergedEvalIds.slice(0, 10) } : {}),
+          ...(verifySanctionFiles.length > 0
+            ? { sanctionPhotoIds: mergedSanctionIds.slice(0, 10) }
+            : {}),
         },
         { uid: profile.uid, name: profile.displayName, role: profile.role }
       );
+      verifyEvalFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+      verifySanctionFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+      setVerifyEvalFiles([]);
+      setVerifySanctionFiles([]);
       setSelectedCapa(null);
       await onRefresh();
     } catch (err: any) {
@@ -1693,6 +2376,15 @@ export function CapaManagementView({
       );
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const openPhotoGroup = (title: string, ids?: string[]) => {
+    const items = (ids || [])
+      .map((pid) => photoMap.get(pid))
+      .filter(Boolean) as InspectionPhoto[];
+    if (items.length > 0) {
+      setLightboxData({ title, items });
     }
   };
 
@@ -1708,8 +2400,8 @@ export function CapaManagementView({
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {tr(
-              'Klasifikasi 8 kategori temuan pelanggaran terkait, faktor penyebab lapangan, tindakan pembinaan langsung, pencegahan berulang, dan evaluasi efektivitas',
-              '包含 8 类相关违规事项分类、现场原因分析、即时纠正措施、预防再发及有效性评估'
+              'Tersinkron dengan Laporan Pelanggaran Karyawan, PJ & Wakil PJ setiap grup beserta ID Card, waktu evaluasi, serta dokumentasi foto evaluasi & sanksi indisipliner',
+              '与员工违规报告同步，自动关联各组负责人/副负责人及工牌号、评估时间、评估照片与违纪处分照片'
             )}
           </p>
         </div>
@@ -1721,6 +2413,7 @@ export function CapaManagementView({
                 setShowForm(false);
                 onClearPrefill();
               } else {
+                applyGroupLeadership(selectedGroup, !picName && !wakilPicName);
                 setShowForm(true);
               }
             }}
@@ -1742,6 +2435,69 @@ export function CapaManagementView({
           </div>
         )}
       </div>
+
+      {/* Synchronized Unlinked Field Violations Strip */}
+      {unlinkedViolations.length > 0 && (
+        <div className="bg-amber-50/80 border border-amber-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 text-xs font-bold text-amber-900">
+              <Link2 className="w-4 h-4 text-amber-700" />
+              <span>
+                {tr(
+                  `Sinkronisasi Data: ${unlinkedViolations.length} Laporan Pelanggaran Karyawan Belum Dievaluasi`,
+                  `数据同步：尚有 ${unlinkedViolations.length} 条员工违规报告待跟进评估`
+                )}
+              </span>
+            </div>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            {unlinkedViolations.slice(0, 6).map((v) => (
+              <div
+                key={v.id}
+                className="bg-white border border-amber-200/80 rounded-lg p-3 flex flex-col justify-between gap-2"
+              >
+                <div className="space-y-0.5 min-w-0">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-mono text-[11px] font-bold text-[#102A43] truncate">
+                      {v.ncrNumber}
+                    </span>
+                    <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 shrink-0">
+                      {v.groupUnit ? groupUnitLabel(v.groupUnit) : '-'}
+                    </span>
+                  </div>
+                  <div className="text-xs font-semibold text-slate-800 truncate">
+                    {v.responsiblePerson}{' '}
+                    {v.employeeIdCard && v.employeeIdCard !== 'TIM' && (
+                      <span className="font-mono text-[11px] text-slate-500">
+                        ({v.employeeIdCard})
+                      </span>
+                    )}
+                  </div>
+                  <div className="text-[11px] text-slate-600 truncate">{v.productName}</div>
+                  <div className="flex items-center gap-2 text-[10px] text-slate-500 font-mono">
+                    <span>{v.targetDate}</span>
+                    {(v.sanctionPhotoIds?.length || 0) > 0 && (
+                      <span className="text-red-700 font-semibold">
+                        · {tr('Foto Sanksi', '处分照')} ({v.sanctionPhotoIds?.length})
+                      </span>
+                    )}
+                  </div>
+                </div>
+                {permissions.canManageCapa && (
+                  <button
+                    type="button"
+                    onClick={() => applyViolationReportSync(v)}
+                    className="w-full inline-flex items-center justify-center gap-1.5 px-2.5 py-1.5 rounded-md bg-[#102A43] text-white text-[11px] font-semibold hover:bg-[#1a3a5c] cursor-pointer"
+                  >
+                    <Link2 className="w-3 h-3" />
+                    <span>{tr('Sinkronkan ke Formulir', '同步至评估表单')}</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {errorMsg && (
         <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-900 text-sm">
@@ -1785,6 +2541,7 @@ export function CapaManagementView({
             </div>
           )}
 
+          {/* Row 1: GRUB, Synced Laporan Pelanggaran, Kategori 8 Poin, Waktu Evaluasi */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
@@ -1792,7 +2549,7 @@ export function CapaManagementView({
               </span>
               <select
                 value={selectedGroup}
-                onChange={(e) => setSelectedGroup(e.target.value)}
+                onChange={(e) => handleGroupChange(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white font-semibold min-h-[42px]"
                 required
               >
@@ -1805,8 +2562,33 @@ export function CapaManagementView({
             </label>
 
             <label className="block">
+              <span className="flex items-center gap-1 text-xs font-medium text-slate-600 mb-1">
+                <Link2 className="w-3.5 h-3.5 text-[#2563A6]" />
+                <span>{tr('Sinkron Laporan Pelanggaran', '同步员工违规报告')}</span>
+              </span>
+              <select
+                value={ncrId}
+                onChange={(e) => {
+                  const chosen = violationReports.find((n) => n.id === e.target.value) || null;
+                  applyViolationReportSync(chosen);
+                }}
+                className="w-full px-3 py-2 text-sm border border-sky-300 rounded-lg bg-sky-50/40 min-h-[42px]"
+              >
+                <option value="">
+                  {tr('-- Pilih Laporan Pelanggaran (Opsional) --', '-- 选择关联违规报告（可选）--')}
+                </option>
+                {violationReports.map((n) => (
+                  <option key={n.id} value={n.id}>
+                    {n.ncrNumber} · {n.responsiblePerson}
+                    {n.employeeIdCard ? ` (${n.employeeIdCard})` : ''} — {n.groupUnit || '-'} ({n.targetDate})
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label className="block">
               <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Referensi Laporan Karyawan *', '员工报告参考（违规类别）*')}
+                {tr('Referensi Laporan Karyawan (8 Poin) *', '违规类别（8 项参考）*')}
               </span>
               <select
                 value={violationCategory}
@@ -1823,30 +2605,12 @@ export function CapaManagementView({
                   </option>
                 ))}
               </select>
-              {ncrNumber && ncrId && ncrId !== 'MANUAL' && (
-                <span className="block text-[11px] font-mono text-[#2563A6] mt-1">
-                  {tr('Terkait laporan', '关联报告')}: {ncrNumber}
-                </span>
-              )}
             </label>
 
             <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Penanggung Jawab / Pembina (PIC) *', '跟进负责人 (PIC) *')}
-              </span>
-              <input
-                type="text"
-                value={picName}
-                onChange={(e) => setPicName(e.target.value)}
-                placeholder={tr('Nama Foreman / PJ Grup', '填写班组长 / 负责人姓名')}
-                className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
-                required
-              />
-            </label>
-
-            <label className="block">
-              <span className="block text-xs font-medium text-slate-600 mb-1">
-                {tr('Batas Waktu Evaluasi *', '评估截止日期 *')}
+              <span className="flex items-center gap-1 text-xs font-medium text-slate-600 mb-1">
+                <Clock className="w-3.5 h-3.5 text-[#102A43]" />
+                <span>{tr('Waktu Evaluasi *', '评估时间 *')}</span>
               </span>
               <input
                 type="date"
@@ -1858,6 +2622,350 @@ export function CapaManagementView({
             </label>
           </div>
 
+          {/* Synced Violation Report Preview Card */}
+          {linkedNcr && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50/70 p-4 space-y-2.5 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 font-bold text-[#102A43]">
+                  <Link2 className="w-4 h-4 text-[#2563A6]" />
+                  <span>
+                    {tr('Tersinkron dengan Laporan Pelanggaran:', '已同步违规报告：')}{' '}
+                    <span className="font-mono text-[#2563A6]">{linkedNcr.ncrNumber}</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNcrId('');
+                    setNcrNumber('');
+                  }}
+                  className="text-[11px] font-semibold text-slate-600 hover:text-red-700 cursor-pointer"
+                >
+                  {tr('Lepas Tautan', '取消关联')}
+                </button>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-slate-700">
+                <div>
+                  <span className="text-slate-500">{tr('Karyawan / Tim', '员工/团队')}:</span>{' '}
+                  <span className="font-semibold">{linkedNcr.responsiblePerson}</span>{' '}
+                  {linkedNcr.employeeIdCard && (
+                    <span className="font-mono text-[11px]">({linkedNcr.employeeIdCard})</span>
+                  )}
+                </div>
+                <div>
+                  <span className="text-slate-500">{tr('Lokasi', '地点')}:</span>{' '}
+                  <span className="font-semibold">{linkedNcr.inspectionNumber || '-'}</span>
+                </div>
+                <div>
+                  <span className="text-slate-500">{tr('Tanggal Kejadian', '发生日期')}:</span>{' '}
+                  <span className="font-mono font-semibold">{linkedNcr.targetDate}</span>
+                </div>
+              </div>
+              <div className="text-slate-700">
+                <span className="font-semibold text-[#102A43]">{linkedNcr.productName}</span> —{' '}
+                {linkedNcr.description}
+              </div>
+              {((linkedNcr.photoIds?.length || 0) > 0 || (linkedNcr.sanctionPhotoIds?.length || 0) > 0) && (
+                <div className="flex flex-wrap gap-2 pt-1">
+                  {(linkedNcr.photoIds?.length || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoGroup(
+                          `${tr('Foto Bukti Laporan', '报告佐证照片')} · ${linkedNcr.ncrNumber}`,
+                          linkedNcr.photoIds
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-white border border-slate-300 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 cursor-pointer"
+                    >
+                      <ImageIcon className="w-3.5 h-3.5" />
+                      <span>
+                        {tr('Lihat Foto Bukti', '查看佐证照片')} ({linkedNcr.photoIds?.length})
+                      </span>
+                    </button>
+                  )}
+                  {(linkedNcr.sanctionPhotoIds?.length || 0) > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        openPhotoGroup(
+                          `${tr('Foto Sanksi Indisipliner', '违纪处分照片')} · ${linkedNcr.ncrNumber}`,
+                          linkedNcr.sanctionPhotoIds
+                        )
+                      }
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-red-50 border border-red-200 text-[11px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                    >
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>
+                        {tr('Lihat Foto Sanksi', '查看处分照片')} ({linkedNcr.sanctionPhotoIds?.length})
+                      </span>
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PJ & Wakil PJ Setiap Grup beserta Nomor ID Card */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#102A43]">
+                <IdCard className="w-4 h-4 text-[#2563A6]" />
+                <span>
+                  {tr(
+                    `Penanggung Jawab & Wakil Penanggung Jawab (${selectedGroup === 'PIMPINAN & STAT' ? 'PIMPINAN & STAT' : selectedGroup})`,
+                    `负责人与副负责人（${selectedGroup === 'PIMPINAN & STAT' ? '管理层与统计行政' : groupUnitLabel(selectedGroup)}）`
+                  )}
+                </span>
+              </div>
+              <span className="text-[11px] text-slate-500">
+                {tr(
+                  'Otomatis diambil dari Struktur Organisasi setiap grup beserta Nomor ID',
+                  '自动从各组组织架构读取姓名与工牌号'
+                )}
+              </span>
+            </div>
+
+            {/* Quick PJ/WPJ Directory Strip for ALL Groups */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2">
+              {GRUP_OPTIONS.map((grp) => {
+                const { pj, wpj } = findLeadershipForGroup(grp);
+                const isActive = grp === selectedGroup;
+                return (
+                  <button
+                    key={grp}
+                    type="button"
+                    onClick={() => handleGroupChange(grp)}
+                    className={`text-left p-2.5 rounded-lg border text-[11px] transition-colors cursor-pointer ${
+                      isActive
+                        ? 'bg-[#102A43] text-white border-[#102A43]'
+                        : 'bg-white text-slate-700 border-slate-200 hover:border-[#2563A6]'
+                    }`}
+                  >
+                    <div className={`font-bold ${isActive ? 'text-sky-200' : 'text-[#2563A6]'}`}>
+                      {grp === 'PIMPINAN & STAT' ? tr('PIMPINAN & STAT', '管理层与统计') : groupUnitLabel(grp)}
+                    </div>
+                    <div className="truncate mt-0.5">
+                      <span className="opacity-75">PJ:</span>{' '}
+                      <span className="font-semibold">{pj ? pj.fullName : '-'}</span>
+                      {pj?.idCardNumber ? (
+                        <span className="font-mono opacity-80"> ({pj.idCardNumber})</span>
+                      ) : null}
+                    </div>
+                    <div className="truncate">
+                      <span className="opacity-75">{tr('Wakil', '副')}:</span>{' '}
+                      <span className="font-semibold">{wpj ? wpj.fullName : '-'}</span>
+                      {wpj?.idCardNumber ? (
+                        <span className="font-mono opacity-80"> ({wpj.idCardNumber})</span>
+                      ) : null}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 pt-1">
+              {/* 1. Penanggung Jawab (PJ) */}
+              <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#102A43]">
+                    {tr('1. Penanggung Jawab (PJ) / Pembina *', '1. 负责人 (PJ) *')}
+                  </span>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const m = allPjCandidates.find((x) => x.id === e.target.value);
+                      if (m) {
+                        setPicName(m.fullName);
+                        setPicIdCard(m.idCardNumber);
+                      }
+                    }}
+                    className="text-[11px] px-2 py-1 border border-slate-300 rounded-md bg-slate-50 max-w-[230px]"
+                  >
+                    <option value="">{tr('Pilih PJ semua grup...', '选择各组负责人...')}</option>
+                    {allPjCandidates.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {groupUnitLabel(m.groupUnit)} · {m.fullName} ({m.idCardNumber})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={picName}
+                    onChange={(e) => setPicName(e.target.value)}
+                    placeholder={tr('Nama Penanggung Jawab', '负责人姓名')}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg min-h-[38px]"
+                    required
+                  />
+                  <input
+                    type="text"
+                    value={picIdCard}
+                    onChange={(e) => setPicIdCard(e.target.value)}
+                    placeholder={tr('Nomor ID Card PJ', '负责人工牌号')}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono min-h-[38px]"
+                  />
+                </div>
+              </div>
+
+              {/* 2. Wakil Penanggung Jawab (WPJ) */}
+              <div className="p-3 rounded-lg bg-white border border-slate-200 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-[#102A43]">
+                    {tr('2. Wakil Penanggung Jawab (WPJ)', '2. 副负责人 (WPJ)')}
+                  </span>
+                  <select
+                    value=""
+                    onChange={(e) => {
+                      const m = allWpjCandidates.find((x) => x.id === e.target.value);
+                      if (m) {
+                        setWakilPicName(m.fullName);
+                        setWakilPicIdCard(m.idCardNumber);
+                      }
+                    }}
+                    className="text-[11px] px-2 py-1 border border-slate-300 rounded-md bg-slate-50 max-w-[230px]"
+                  >
+                    <option value="">{tr('Pilih Wakil PJ semua grup...', '选择各组副负责人...')}</option>
+                    {allWpjCandidates.map((m) => (
+                      <option key={m.id} value={m.id}>
+                        {groupUnitLabel(m.groupUnit)} · {m.fullName} ({m.idCardNumber})
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <input
+                    type="text"
+                    value={wakilPicName}
+                    onChange={(e) => setWakilPicName(e.target.value)}
+                    placeholder={tr('Nama Wakil Penanggung Jawab', '副负责人姓名')}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg min-h-[38px]"
+                  />
+                  <input
+                    type="text"
+                    value={wakilPicIdCard}
+                    onChange={(e) => setWakilPicIdCard(e.target.value)}
+                    placeholder={tr('Nomor ID Card Wakil PJ', '副负责人工牌号')}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono min-h-[38px]"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Pilihan Nama Karyawan beserta ID Card sesuai GRUB */}
+          <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#102A43]">
+                <Users className="w-4 h-4 text-[#2563A6]" />
+                <span>
+                  {tr(
+                    `Pilihan Nama Karyawan & ID Card (${selectedGroup === 'PIMPINAN & STAT' ? 'PIMPINAN & STAT' : selectedGroup})`,
+                    `选择该班组员工姓名与工牌号（${selectedGroup === 'PIMPINAN & STAT' ? '管理层与统计行政' : groupUnitLabel(selectedGroup)}）`
+                  )}
+                </span>
+              </div>
+              <span className="text-[11px] font-medium text-slate-500">
+                {tr(
+                  `${groupEmployees.length} karyawan terdaftar di grup ini`,
+                  `本组共 ${groupEmployees.length} 名注册员工`
+                )}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <label className="block">
+                <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                  {tr('Pilih dari Daftar Karyawan Grup', '从本组员工名单选择')}
+                </span>
+                <select
+                  value={selectedEmployeeId}
+                  onChange={(e) => handleSelectSingleEmployee(e.target.value)}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-h-[40px]"
+                >
+                  <option value="">
+                    {tr(
+                      `-- Pilih Karyawan ${selectedGroup === 'PIMPINAN & STAT' ? 'PIMPINAN' : selectedGroup} --`,
+                      `-- 选择 ${selectedGroup === 'PIMPINAN & STAT' ? '管理层' : groupUnitLabel(selectedGroup)} 员工 --`
+                    )}
+                  </option>
+                  {groupEmployees.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.fullName} · {m.idCardNumber} ({orgPositionLabel(m.position)})
+                    </option>
+                  ))}
+                </select>
+              </label>
+
+              <label className="block">
+                <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                  {tr('Nama Karyawan Terkait', '相关员工姓名')}
+                </span>
+                <input
+                  type="text"
+                  value={employeeName}
+                  onChange={(e) => setEmployeeName(e.target.value)}
+                  placeholder={tr('Otomatis terisi atau ketik manual', '自动填入或手动输入')}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg min-h-[40px]"
+                />
+              </label>
+
+              <label className="block">
+                <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                  {tr('Nomor ID Card Karyawan', '员工工牌号')}
+                </span>
+                <input
+                  type="text"
+                  value={employeeIdCard}
+                  onChange={(e) => setEmployeeIdCard(e.target.value)}
+                  placeholder={tr('Otomatis sesuai pilihan grup', '根据所选员工自动填入')}
+                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg font-mono min-h-[40px]"
+                />
+              </label>
+            </div>
+
+            {/* Optional Multi-employee selector for team evaluations */}
+            {groupEmployees.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                <div className="text-[11px] text-slate-500">
+                  {tr(
+                    'Atau centang beberapa karyawan dari grup ini jika evaluasi mencakup lebih dari 1 orang:',
+                    '若涉及多名员工，可勾选以下本组成员：'
+                  )}
+                </div>
+                <div className="max-h-32 overflow-y-auto grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1.5 pr-1">
+                  {groupEmployees.map((m) => {
+                    const checked = Boolean(m.id && selectedMultiEmployeeIds.includes(m.id));
+                    return (
+                      <label
+                        key={m.id}
+                        className={`flex items-start gap-1.5 p-1.5 rounded-md border text-[11px] cursor-pointer transition-colors ${
+                          checked
+                            ? 'bg-sky-50 border-[#2563A6] text-[#102A43]'
+                            : 'bg-slate-50/70 border-slate-200 text-slate-700 hover:bg-slate-100'
+                        }`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleMultiEmployee(m.id)}
+                          className="mt-0.5 rounded border-slate-300 cursor-pointer"
+                        />
+                        <div className="min-w-0 leading-tight">
+                          <div className="font-semibold truncate">{m.fullName}</div>
+                          <div className="font-mono text-[10px] text-slate-500 truncate">
+                            {m.idCardNumber}
+                          </div>
+                        </div>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Catatan Referensi 8 Poin Pelanggaran (Bukan Pilihan) */}
           <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50/70 p-4">
             <div>
@@ -1867,7 +2975,7 @@ export function CapaManagementView({
               <p className="text-[11px] text-slate-500 mt-0.5">
                 {tr(
                   'Daftar penjelasan resmi berikut bersifat sebagai catatan panduan. Pemilihan poin dilakukan pada kolom Referensi Laporan Karyawan di atas.',
-                  '以下官方说明仅作参考指引；请在上方“员工报告参考（违规类别）”下拉栏中选择对应条款。'
+                  '以下官方说明仅作参考指引；请在上方“违规类别（8 项参考）”下拉栏中选择对应条款。'
                 )}
               </p>
             </div>
@@ -1943,6 +3051,146 @@ export function CapaManagementView({
             </label>
           </div>
 
+          {/* Bottom Photo Upload Section: Dokumentasi Evaluasi & Sanksi Indisipliner */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-2 border-t border-slate-200">
+            <div className="rounded-xl border border-dashed border-sky-300 bg-sky-50/40 p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-[#102A43]">
+                <Camera className="w-4 h-4 text-[#2563A6]" />
+                <span>
+                  {tr(
+                    'Upload Foto Dokumentasi Evaluasi (Maks. 4 Foto)',
+                    '上传评估现场记录照片（最多 4 张）'
+                  )}
+                </span>
+              </div>
+              <label className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold border border-sky-300 rounded-lg bg-white text-[#2563A6] cursor-pointer hover:bg-sky-50 min-h-[42px]">
+                <Upload className="w-4 h-4" />
+                <span>
+                  {evalPhotoFiles.length > 0
+                    ? tr(
+                        `${evalPhotoFiles.length}/4 foto dokumentasi dipilih`,
+                        `已选择 ${evalPhotoFiles.length}/4 张评估照片`
+                      )
+                    : tr('Pilih Foto Dokumentasi Evaluasi', '选择评估记录照片')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={evalPhotoFiles.length >= 4}
+                  onChange={(e) => appendPendingPhotos(e, setEvalPhotoFiles, 4)}
+                  className="hidden"
+                />
+              </label>
+              {evalPhotoFiles.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {evalPhotoFiles.map((item, idx) => (
+                    <div
+                      key={item.preview}
+                      className="relative w-16 h-16 rounded-lg overflow-hidden border border-sky-200 bg-white"
+                    >
+                      <img
+                        src={item.preview}
+                        alt={`Evaluasi ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removePendingPhoto(idx, setEvalPhotoFiles)}
+                        className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-[#102A43] text-white cursor-pointer"
+                        aria-label={tr('Hapus foto evaluasi', '移除评估照片')}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-xl border border-dashed border-red-300 bg-red-50/40 p-4 space-y-2.5">
+              <div className="flex items-center gap-2 text-xs font-bold text-red-900">
+                <ShieldAlert className="w-4 h-4 text-red-700" />
+                <span>
+                  {tr(
+                    'Upload Foto Sanksi Indisipliner (Maks. 4 Foto)',
+                    '上传违纪处分照片（最多 4 张）'
+                  )}
+                </span>
+              </div>
+              <label className="flex items-center justify-center gap-2 px-3 py-2.5 text-xs font-semibold border border-red-300 rounded-lg bg-white text-red-700 cursor-pointer hover:bg-red-50 min-h-[42px]">
+                <Upload className="w-4 h-4" />
+                <span>
+                  {sanctionPhotoFiles.length > 0
+                    ? tr(
+                        `${sanctionPhotoFiles.length}/4 foto sanksi dipilih`,
+                        `已选择 ${sanctionPhotoFiles.length}/4 张处分照片`
+                      )
+                    : tr('Pilih Foto Sanksi Indisipliner', '选择违纪处分照片')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={sanctionPhotoFiles.length >= 4}
+                  onChange={(e) => appendPendingPhotos(e, setSanctionPhotoFiles, 4)}
+                  className="hidden"
+                />
+              </label>
+              {(sanctionPhotoFiles.length > 0 || (linkedNcr?.sanctionPhotoIds?.length || 0) > 0) && (
+                <div className="flex flex-wrap gap-2">
+                  {(linkedNcr?.sanctionPhotoIds || []).map((pid) => {
+                    const p = photoMap.get(pid);
+                    if (!p) return null;
+                    return (
+                      <button
+                        key={pid}
+                        type="button"
+                        onClick={() =>
+                          openPhotoGroup(
+                            `${tr('Foto Sanksi (Dari Laporan)', '处分照片（来自报告）')} · ${linkedNcr?.ncrNumber}`,
+                            linkedNcr?.sanctionPhotoIds
+                          )
+                        }
+                        className="relative w-16 h-16 rounded-lg overflow-hidden border border-red-300 bg-white cursor-pointer"
+                        title={tr('Tersinkron dari Laporan Pelanggaran', '已从违规报告同步')}
+                      >
+                        <img
+                          src={p.storageUrl}
+                          alt={p.caption || 'Sanksi'}
+                          className="w-full h-full object-cover"
+                        />
+                        <span className="absolute bottom-0 inset-x-0 bg-red-700/90 text-[9px] text-white font-semibold py-0.5 text-center">
+                          {tr('Laporan', '报告')}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {sanctionPhotoFiles.map((item, idx) => (
+                    <div
+                      key={item.preview}
+                      className="relative w-16 h-16 rounded-lg overflow-hidden border border-red-200 bg-white"
+                    >
+                      <img
+                        src={item.preview}
+                        alt={`Sanksi ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removePendingPhoto(idx, setSanctionPhotoFiles)}
+                        className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-red-700 text-white cursor-pointer"
+                        aria-label={tr('Hapus foto sanksi', '移除处分照片')}
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+
           <div className="flex justify-end gap-3">
             <button
               type="button"
@@ -1974,9 +3222,9 @@ export function CapaManagementView({
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                 <th className="py-3 px-4">{tr('GRUB', '班组')}</th>
-                <th className="py-3 px-4">{tr('Temuan Pelanggaran Terkait', '相关违规问题')}</th>
-                <th className="py-3 px-4">{tr('Faktor Penyebab & Tindak Lanjut', '原因与整改措施')}</th>
-                <th className="py-3 px-4">{tr('Pembina (PIC) & Tenggat', '负责人与截止日期')}</th>
+                <th className="py-3 px-4">{tr('Temuan & Karyawan (ID)', '相关违规与员工 (ID)')}</th>
+                <th className="py-3 px-4">{tr('Faktor Penyebab, Tindak Lanjut & Foto', '原因、措施与照片')}</th>
+                <th className="py-3 px-4">{tr('PJ / Wakil PJ (ID) & Waktu Evaluasi', '负责人/副负责人与评估时间')}</th>
                 <th className="py-3 px-4">{tr('Status', '状态')}</th>
                 <th className="py-3 px-4 text-right">{tr('Aksi', '操作')}</th>
               </tr>
@@ -1992,80 +3240,179 @@ export function CapaManagementView({
                   </td>
                 </tr>
               ) : (
-                capas.map((c) => (
-                  <tr key={c.id} className="hover:bg-slate-50">
-                    <td className="py-3 px-4 font-mono text-xs font-bold text-[#102A43] whitespace-nowrap">
-                      {c.capaNumber === 'PIMPINAN & STAT'
-                        ? tr('PIMPINAN & STAT', '管理层与统计行政')
-                        : groupUnitLabel(c.capaNumber)}
-                    </td>
-                    <td className="py-3 px-4 text-xs">
-                      <div className="font-semibold text-red-700">
-                        {violationTitle(c.violationCategory || c.ncrNumber)}
-                      </div>
-                      {c.violationCategory && c.ncrNumber && c.ncrNumber !== c.violationCategory && (
-                        <div className="font-mono text-[11px] text-[#2563A6] mt-0.5">
-                          {tr('Ref', '参考')}: {c.ncrNumber}
+                capas.map((c) => {
+                  const sourceNcr = c.ncrId && c.ncrId !== 'MANUAL' ? ncrById.get(c.ncrId) : null;
+                  const sanctionIds = Array.from(
+                    new Set([...(sourceNcr?.sanctionPhotoIds || []), ...(c.sanctionPhotoIds || [])])
+                  );
+                  const evalIds = c.evaluationPhotoIds || [];
+                  const evidenceIds = sourceNcr?.photoIds || [];
+                  return (
+                    <tr key={c.id} className="hover:bg-slate-50">
+                      <td className="py-3 px-4 font-mono text-xs font-bold text-[#102A43] whitespace-nowrap">
+                        {c.capaNumber === 'PIMPINAN & STAT'
+                          ? tr('PIMPINAN & STAT', '管理层与统计行政')
+                          : groupUnitLabel(c.capaNumber)}
+                      </td>
+                      <td className="py-3 px-4 text-xs">
+                        <div className="font-semibold text-red-700">
+                          {violationTitle(c.violationCategory || c.ncrNumber)}
                         </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-700 max-w-md">
-                      {c.rootCauseAnalysis && (
-                        <div className="text-slate-600 truncate">
-                          {tr('Penyebab', '原因')}: {c.rootCauseAnalysis}
+                        {c.violationCategory && c.ncrNumber && c.ncrNumber !== c.violationCategory && (
+                          <div className="inline-flex items-center gap-1 font-mono text-[11px] text-[#2563A6] mt-0.5">
+                            <Link2 className="w-3 h-3" />
+                            <span>
+                              {tr('Ref', '参考')}: {c.ncrNumber}
+                            </span>
+                          </div>
+                        )}
+                        {(c.employeeName || sourceNcr?.responsiblePerson) && (
+                          <div className="text-slate-800 font-semibold mt-1">
+                            {c.employeeName || sourceNcr?.responsiblePerson}
+                            {(c.employeeIdCard || sourceNcr?.employeeIdCard) && (
+                              <span className="font-mono text-[11px] text-slate-500 ml-1">
+                                ({c.employeeIdCard || sourceNcr?.employeeIdCard})
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        {c.teamMembers && (
+                          <div className="text-[10px] text-slate-500 max-w-xs truncate mt-0.5">
+                            {tr('Anggota', '成员')}: {c.teamMembers}
+                          </div>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-700 max-w-md">
+                        {c.rootCauseAnalysis && (
+                          <div className="text-slate-600 truncate">
+                            {tr('Penyebab', '原因')}: {c.rootCauseAnalysis}
+                          </div>
+                        )}
+                        <div className="font-medium truncate">
+                          {tr('Pembinaan', '纠正措施')}: {c.correctiveAction}
                         </div>
-                      )}
-                      <div className="font-medium truncate">
-                        {tr('Pembinaan', '纠正措施')}: {c.correctiveAction}
-                      </div>
-                      <div className="text-slate-500 truncate">
-                        {tr('Pencegahan', '预防措施')}: {c.preventiveAction}
-                      </div>
-                      {c.effectivenessResult && (
-                        <div className="text-emerald-700 truncate mt-0.5">
-                          {tr('Hasil Evaluasi', '评估结果')}: {c.effectivenessResult}
+                        <div className="text-slate-500 truncate">
+                          {tr('Pencegahan', '预防措施')}: {c.preventiveAction}
                         </div>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
-                      <div>{c.picName}</div>
-                      <div className="font-mono text-slate-500">{c.deadline}</div>
-                    </td>
-                    <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
-                      {capaStatusLabel(c.status)}
-                    </td>
-                    <td className="py-3 px-4 text-right whitespace-nowrap">
-                      <div className="inline-flex items-center gap-1.5">
-                        {c.status !== 'Closed' &&
-                          (permissions.canApproveCapa || permissions.canManageCapa) && (
+                        {c.effectivenessResult && (
+                          <div className="text-emerald-700 truncate mt-0.5">
+                            {tr('Hasil Evaluasi', '评估结果')}: {c.effectivenessResult}
+                          </div>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                          {evalIds.length > 0 && (
                             <button
                               type="button"
-                              onClick={() => {
-                                setSelectedCapa(c);
-                                setVerifyStatus(
-                                  permissions.canApproveCapa ? 'Closed' : 'Verification'
-                                );
-                                setVerifyEffectiveness(c.effectivenessResult || '');
-                              }}
-                              className="px-2.5 py-1.5 rounded-md bg-[#102A43] text-white text-xs font-medium hover:bg-[#1b3c5c] cursor-pointer"
+                              onClick={() =>
+                                openPhotoGroup(
+                                  `${tr('Foto Dokumentasi Evaluasi', '评估记录照片')} · ${c.capaNumber}`,
+                                  evalIds
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-sky-50 border border-sky-200 text-[10px] font-semibold text-[#2563A6] hover:bg-sky-100 cursor-pointer"
                             >
-                              {tr('Evaluasi / Verifikasi', '评估 / 核验')}
+                              <Camera className="w-3 h-3" />
+                              <span>
+                                {tr('Evaluasi', '评估照')} ({evalIds.length})
+                              </span>
                             </button>
                           )}
-                        {permissions.canDeleteRecords && c.id && (
-                          <button
-                            type="button"
-                            onClick={() => setDeleteTargetCapa(c)}
-                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span>{tr('Hapus', '删除')}</span>
-                          </button>
+                          {sanctionIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openPhotoGroup(
+                                  `${tr('Foto Sanksi Indisipliner', '违纪处分照片')} · ${c.ncrNumber}`,
+                                  sanctionIds
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-red-50 border border-red-200 text-[10px] font-semibold text-red-700 hover:bg-red-100 cursor-pointer"
+                            >
+                              <ShieldAlert className="w-3 h-3" />
+                              <span>
+                                {tr('Foto Sanksi', '处分照')} ({sanctionIds.length})
+                              </span>
+                            </button>
+                          )}
+                          {evidenceIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                openPhotoGroup(
+                                  `${tr('Foto Bukti Laporan', '报告佐证照片')} · ${c.ncrNumber}`,
+                                  evidenceIds
+                                )
+                              }
+                              className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] font-semibold text-slate-700 hover:bg-slate-200 cursor-pointer"
+                            >
+                              <ImageIcon className="w-3 h-3" />
+                              <span>
+                                {tr('Bukti Laporan', '报告佐证')} ({evidenceIds.length})
+                              </span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs text-slate-700 whitespace-nowrap">
+                        <div className="font-semibold text-[#102A43]">
+                          PJ: {c.picName}
+                          {c.picIdCard && (
+                            <span className="font-mono text-[10px] text-slate-500 ml-1">
+                              ({c.picIdCard})
+                            </span>
+                          )}
+                        </div>
+                        {c.wakilPicName && (
+                          <div className="text-[11px] text-slate-600">
+                            {tr('Wakil PJ', '副负责人')}: {c.wakilPicName}
+                            {c.wakilPicIdCard && (
+                              <span className="font-mono text-[10px] text-slate-500 ml-1">
+                                ({c.wakilPicIdCard})
+                              </span>
+                            )}
+                          </div>
                         )}
-                      </div>
-                    </td>
-                  </tr>
-                ))
+                        <div className="font-mono text-[11px] text-[#2563A6] mt-0.5 flex items-center gap-1">
+                          <Clock className="w-3 h-3" />
+                          <span>{c.deadline}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
+                        {capaStatusLabel(c.status)}
+                      </td>
+                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                        <div className="inline-flex items-center gap-1.5">
+                          {c.status !== 'Closed' &&
+                            (permissions.canApproveCapa || permissions.canManageCapa) && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSelectedCapa(c);
+                                  setVerifyStatus(
+                                    permissions.canApproveCapa ? 'Closed' : 'Verification'
+                                  );
+                                  setVerifyEffectiveness(c.effectivenessResult || '');
+                                }}
+                                className="px-2.5 py-1.5 rounded-md bg-[#102A43] text-white text-xs font-medium hover:bg-[#1b3c5c] cursor-pointer"
+                              >
+                                {tr('Evaluasi / Verifikasi', '评估 / 核验')}
+                              </button>
+                            )}
+                          {permissions.canDeleteRecords && c.id && (
+                            <button
+                              type="button"
+                              onClick={() => setDeleteTargetCapa(c)}
+                              className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-red-200 text-xs font-medium text-red-700 hover:bg-red-50 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                              <span>{tr('Hapus', '删除')}</span>
+                            </button>
+                          )}
+                        </div>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>
@@ -2074,7 +3421,7 @@ export function CapaManagementView({
 
       {selectedCapa && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-6 space-y-4">
+          <div className="bg-white border border-slate-200 rounded-xl max-w-md w-full max-h-[90vh] overflow-y-auto p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="font-display font-bold text-base text-[#102A43]">
                 {tr('Evaluasi Hasil Tindak Lanjut', '评估整改跟进结果')} (
@@ -2085,7 +3432,13 @@ export function CapaManagementView({
               </h3>
               <button
                 type="button"
-                onClick={() => setSelectedCapa(null)}
+                onClick={() => {
+                  verifyEvalFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+                  verifySanctionFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+                  setVerifyEvalFiles([]);
+                  setVerifySanctionFiles([]);
+                  setSelectedCapa(null);
+                }}
                 className="text-slate-400 hover:text-slate-600 cursor-pointer"
               >
                 <X className="w-5 h-5" />
@@ -2125,10 +3478,92 @@ export function CapaManagementView({
                 className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg"
               />
             </label>
+            <div className="space-y-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-[#102A43]">
+                <Camera className="w-3.5 h-3.5 text-[#2563A6]" />
+                <span>{tr('Tambah Foto Dokumentasi Evaluasi (Opsional)', '补充评估记录照片（可选）')}</span>
+              </span>
+              <label className="flex items-center gap-2 px-3 py-2 text-xs border border-dashed border-sky-300 rounded-lg bg-sky-50/50 text-[#2563A6] cursor-pointer">
+                <Upload className="w-4 h-4 shrink-0" />
+                <span>
+                  {verifyEvalFiles.length > 0
+                    ? tr(`${verifyEvalFiles.length}/4 foto siap diunggah`, `已选择 ${verifyEvalFiles.length}/4 张照片`)
+                    : tr('Unggah foto dokumentasi evaluasi', '上传评估记录照片')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={verifyEvalFiles.length >= 4}
+                  onChange={(e) => appendPendingPhotos(e, setVerifyEvalFiles, 4)}
+                  className="hidden"
+                />
+              </label>
+              {verifyEvalFiles.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {verifyEvalFiles.map((item, idx) => (
+                    <div key={item.preview} className="relative w-14 h-14 rounded-lg overflow-hidden border border-sky-200">
+                      <img src={item.preview} alt={`Evaluasi ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removePendingPhoto(idx, setVerifyEvalFiles)}
+                        className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-[#102A43] text-white cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className="space-y-2">
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-red-800">
+                <ShieldAlert className="w-3.5 h-3.5" />
+                <span>{tr('Tambah Foto Sanksi Indisipliner (Opsional)', '补充违纪处分照片（可选）')}</span>
+              </span>
+              <label className="flex items-center gap-2 px-3 py-2 text-xs border border-dashed border-red-300 rounded-lg bg-red-50/50 text-red-700 cursor-pointer">
+                <Upload className="w-4 h-4 shrink-0" />
+                <span>
+                  {verifySanctionFiles.length > 0
+                    ? tr(`${verifySanctionFiles.length}/4 foto sanksi siap diunggah`, `已选择 ${verifySanctionFiles.length}/4 张处分照片`)
+                    : tr('Unggah foto sanksi indisipliner', '上传违纪处分照片')}
+                </span>
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  disabled={verifySanctionFiles.length >= 4}
+                  onChange={(e) => appendPendingPhotos(e, setVerifySanctionFiles, 4)}
+                  className="hidden"
+                />
+              </label>
+              {verifySanctionFiles.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  {verifySanctionFiles.map((item, idx) => (
+                    <div key={item.preview} className="relative w-14 h-14 rounded-lg overflow-hidden border border-red-200">
+                      <img src={item.preview} alt={`Sanksi ${idx + 1}`} className="w-full h-full object-cover" />
+                      <button
+                        type="button"
+                        onClick={() => removePendingPhoto(idx, setVerifySanctionFiles)}
+                        className="absolute top-0.5 right-0.5 p-0.5 rounded-full bg-red-700 text-white cursor-pointer"
+                      >
+                        <X className="w-2.5 h-2.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
             <div className="flex justify-end gap-2">
               <button
                 type="button"
-                onClick={() => setSelectedCapa(null)}
+                onClick={() => {
+                  verifyEvalFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+                  verifySanctionFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+                  setVerifyEvalFiles([]);
+                  setVerifySanctionFiles([]);
+                  setSelectedCapa(null);
+                }}
                 className="px-4 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
               >
                 {tr('Batal', '取消')}
@@ -2162,6 +3597,14 @@ export function CapaManagementView({
         onCancel={() => setDeleteTargetCapa(null)}
         onConfirm={handleConfirmDeleteCapa}
       />
+
+      {lightboxData && (
+        <PhotoLightboxModal
+          title={lightboxData.title}
+          items={lightboxData.items}
+          onClose={() => setLightboxData(null)}
+        />
+      )}
     </div>
   );
 }

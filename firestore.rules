@@ -445,7 +445,7 @@ service cloud.firestore {
         return data.keys().hasAll(['organizationId', 'entityType', 'entityId', 'fileName', 'storageUrl', 'uploadedBy', 'uploadedByName', 'uploadedAt', 'createdAt'])
           && data.keys().hasOnly(['organizationId', 'entityType', 'entityId', 'fileName', 'storageUrl', 'storagePath', 'caption', 'uploadedBy', 'uploadedByName', 'uploadedAt', 'createdAt'])
           && isValidOrg(data)
-          && data.entityType in ['INSPECTION', 'OPERATIONAL', 'NCR', 'AUDIT']
+          && data.entityType in ['INSPECTION', 'OPERATIONAL', 'NCR', 'AUDIT', 'CAPA']
           && isValidId(data.entityId)
           && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
           && data.storageUrl is string && data.storageUrl.size() >= 5 && data.storageUrl.size() <= 180000
@@ -460,7 +460,7 @@ service cloud.firestore {
       allow get: if isValidId(photoId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(photoId)
-        && (canInspect() || canAudit())
+        && (canInspect() || canAudit() || canApproveCapaOrCloseNcr())
         && isValidInspectionPhoto(incoming())
         && incoming().uploadedBy == request.auth.uid
         && incoming().createdAt == request.time;
@@ -480,7 +480,7 @@ service cloud.firestore {
             'organizationId', 'ncrNumber', 'reportType', 'violationCategory', 'employeeIdCard', 'groupUnit',
             'teamMembers', 'inspectionId', 'inspectionNumber', 'productName',
             'category', 'lotNumber', 'description', 'severity', 'rootCause', 'responsiblePerson',
-            'targetDate', 'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds',
+            'targetDate', 'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds', 'sanctionPhotoIds',
             'createdBy', 'createdByName', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
@@ -505,6 +505,7 @@ service cloud.firestore {
           && (!('verifiedBy' in data) || (data.verifiedBy is string && data.verifiedBy.size() <= 128))
           && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
           && (!('photoIds' in data) || (data.photoIds is list && data.photoIds.size() <= 15 && (data.photoIds.size() == 0 || data.photoIds[0] is string)))
+          && (!('sanctionPhotoIds' in data) || (data.sanctionPhotoIds is list && data.sanctionPhotoIds.size() <= 10 && (data.sanctionPhotoIds.size() == 0 || data.sanctionPhotoIds[0] is string)))
           && isValidId(data.createdBy)
           && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
           && data.createdAt is timestamp
@@ -533,14 +534,14 @@ service cloud.firestore {
                 canApproveCapaOrCloseNcr()
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'violationCategory', 'teamMembers', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate',
-                  'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds', 'updatedAt'
+                  'status', 'verificationNotes', 'verifiedBy', 'verifiedAt', 'photoIds', 'sanctionPhotoIds', 'updatedAt'
                 ])
               ) ||
               (
                 canManageNcrCapa()
                 && incoming().status in ['Open', 'In Review', 'CAPA Required']
                 && incoming().diff(existing()).affectedKeys().hasOnly([
-                  'violationCategory', 'teamMembers', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate', 'photoIds', 'updatedAt'
+                  'violationCategory', 'teamMembers', 'description', 'severity', 'rootCause', 'responsiblePerson', 'targetDate', 'photoIds', 'sanctionPhotoIds', 'updatedAt'
                 ])
               )
             )
@@ -559,8 +560,10 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'organizationId', 'capaNumber', 'ncrId', 'ncrNumber', 'violationCategory', 'rootCauseAnalysis',
-            'fiveWhy', 'fishbone', 'correctiveAction', 'preventiveAction', 'picName',
-            'deadline', 'effectivenessResult', 'status', 'approvedBy', 'approvedByName',
+            'fiveWhy', 'fishbone', 'correctiveAction', 'preventiveAction', 'picName', 'picIdCard',
+            'wakilPicName', 'wakilPicIdCard', 'employeeName', 'employeeIdCard', 'teamMembers',
+            'deadline', 'effectivenessResult', 'evaluationPhotoIds', 'sanctionPhotoIds',
+            'status', 'approvedBy', 'approvedByName',
             'approvedAt', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
@@ -574,8 +577,16 @@ service cloud.firestore {
           && data.correctiveAction is string && data.correctiveAction.size() >= 3 && data.correctiveAction.size() <= 2000
           && data.preventiveAction is string && data.preventiveAction.size() >= 3 && data.preventiveAction.size() <= 2000
           && data.picName is string && data.picName.size() >= 1 && data.picName.size() <= 120
+          && (!('picIdCard' in data) || (data.picIdCard is string && data.picIdCard.size() <= 60))
+          && (!('wakilPicName' in data) || (data.wakilPicName is string && data.wakilPicName.size() <= 120))
+          && (!('wakilPicIdCard' in data) || (data.wakilPicIdCard is string && data.wakilPicIdCard.size() <= 60))
+          && (!('employeeName' in data) || (data.employeeName is string && data.employeeName.size() <= 150))
+          && (!('employeeIdCard' in data) || (data.employeeIdCard is string && data.employeeIdCard.size() <= 60))
+          && (!('teamMembers' in data) || (data.teamMembers is string && data.teamMembers.size() <= 1500))
           && data.deadline is string && data.deadline.size() >= 4 && data.deadline.size() <= 40
           && (!('effectivenessResult' in data) || (data.effectivenessResult is string && data.effectivenessResult.size() <= 2000))
+          && (!('evaluationPhotoIds' in data) || (data.evaluationPhotoIds is list && data.evaluationPhotoIds.size() <= 10 && (data.evaluationPhotoIds.size() == 0 || data.evaluationPhotoIds[0] is string)))
+          && (!('sanctionPhotoIds' in data) || (data.sanctionPhotoIds is list && data.sanctionPhotoIds.size() <= 10 && (data.sanctionPhotoIds.size() == 0 || data.sanctionPhotoIds[0] is string)))
           && data.status in ['Open', 'In Progress', 'Verification', 'Closed']
           && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
           && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
@@ -608,7 +619,8 @@ service cloud.firestore {
                 canApproveCapaOrCloseNcr()
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'violationCategory', 'rootCauseAnalysis', 'fiveWhy', 'fishbone', 'correctiveAction', 'preventiveAction',
-                  'picName', 'deadline', 'effectivenessResult', 'status', 'approvedBy',
+                  'picName', 'picIdCard', 'wakilPicName', 'wakilPicIdCard', 'employeeName', 'employeeIdCard', 'teamMembers',
+                  'deadline', 'effectivenessResult', 'evaluationPhotoIds', 'sanctionPhotoIds', 'status', 'approvedBy',
                   'approvedByName', 'approvedAt', 'updatedAt'
                 ])
               ) ||
@@ -617,7 +629,8 @@ service cloud.firestore {
                 && incoming().status in ['Open', 'In Progress', 'Verification']
                 && incoming().diff(existing()).affectedKeys().hasOnly([
                   'violationCategory', 'rootCauseAnalysis', 'fiveWhy', 'fishbone', 'correctiveAction',
-                  'preventiveAction', 'picName', 'deadline', 'effectivenessResult', 'status', 'updatedAt'
+                  'preventiveAction', 'picName', 'picIdCard', 'wakilPicName', 'wakilPicIdCard', 'employeeName', 'employeeIdCard', 'teamMembers',
+                  'deadline', 'effectivenessResult', 'evaluationPhotoIds', 'sanctionPhotoIds', 'status', 'updatedAt'
                 ])
               )
             )

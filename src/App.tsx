@@ -515,6 +515,8 @@ function MainWorkspace() {
           <NcrManagementView
             mode="prestasi"
             ncrs={ncrs}
+            capas={capas}
+            photos={photos}
             orgMembers={orgMembers}
             approvedDocs={approvedDocs}
             prefillInspection={null}
@@ -531,6 +533,8 @@ function MainWorkspace() {
           <NcrManagementView
             mode="pelanggaran"
             ncrs={ncrs}
+            capas={capas}
+            photos={photos}
             orgMembers={orgMembers}
             approvedDocs={approvedDocs}
             prefillInspection={prefillNcrInspection}
@@ -547,6 +551,8 @@ function MainWorkspace() {
           <CapaManagementView
             capas={capas}
             ncrs={ncrs}
+            orgMembers={orgMembers}
+            photos={photos}
             approvedDocs={approvedDocs}
             prefillNcr={prefillCapaNcr}
             onClearPrefill={() => setPrefillCapaNcr(null)}

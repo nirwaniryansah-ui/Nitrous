@@ -557,6 +557,7 @@ export async function updateNcrStatus(params: {
   newStatus: NcrRecord['status'];
   verificationNotes?: string;
   rootCause?: string;
+  sanctionPhotoIds?: string[];
   actor: { uid: string; name: string; role: UserRole };
 }): Promise<void> {
   try {
@@ -569,6 +570,9 @@ export async function updateNcrStatus(params: {
     }
     if (params.verificationNotes !== undefined) {
       patch.verificationNotes = sanitizeText(params.verificationNotes, 1000);
+    }
+    if (params.sanctionPhotoIds !== undefined) {
+      patch.sanctionPhotoIds = params.sanctionPhotoIds.slice(0, 10);
     }
     if (params.newStatus === 'Verified' || params.newStatus === 'Closed') {
       patch.verifiedBy = params.actor.uid;

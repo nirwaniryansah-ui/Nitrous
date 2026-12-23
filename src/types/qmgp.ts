@@ -1071,7 +1071,7 @@ export interface OperationalCondition {
 export interface InspectionPhoto {
   id?: string;
   organizationId: typeof ORG_ID;
-  entityType: 'INSPECTION' | 'OPERATIONAL' | 'NCR' | 'AUDIT';
+  entityType: 'INSPECTION' | 'OPERATIONAL' | 'NCR' | 'AUDIT' | 'CAPA';
   entityId: string;
   fileName: string;
   storageUrl: string;
@@ -1109,6 +1109,7 @@ export interface NcrRecord {
   verifiedBy?: string;
   verifiedAt?: string;
   photoIds?: string[];
+  sanctionPhotoIds?: string[];
   createdBy: string;
   createdByName: string;
   createdAt?: unknown;
@@ -1145,8 +1146,16 @@ export interface CapaRecord {
   correctiveAction: string;
   preventiveAction: string;
   picName: string;
+  picIdCard?: string;
+  wakilPicName?: string;
+  wakilPicIdCard?: string;
+  employeeName?: string;
+  employeeIdCard?: string;
+  teamMembers?: string;
   deadline: string;
   effectivenessResult?: string;
+  evaluationPhotoIds?: string[];
+  sanctionPhotoIds?: string[];
   status: CapaStatus;
   approvedBy?: string;
   approvedByName?: string;
