@@ -619,6 +619,7 @@ function MainWorkspace() {
           ncrs={ncrs}
           capas={capas}
           documents={documents}
+          photos={photos}
           collagePhotos={collagePhotos}
           isAdmin={permissions.canManageSettings}
           canEditMading={permissions.canManageSettings || permissions.canEvaluateInspection}

@@ -17,6 +17,7 @@ import {
   Repeat,
   RotateCcw,
   Settings2,
+  ShieldAlert,
   ShieldCheck,
   TrendingDown,
   TrendingUp,
@@ -54,6 +55,7 @@ import {
   type CollagePhoto,
   type CustomMadingBulletin,
   type InspectionGroupUnit,
+  type InspectionPhoto,
   type InspectionRecord,
   type NcrRecord,
   type OrgMember,
@@ -72,12 +74,28 @@ interface ScreenSaverModeProps {
   ncrs: NcrRecord[];
   capas: CapaRecord[];
   documents: QualityDocument[];
+  photos?: InspectionPhoto[];
   collagePhotos?: CollagePhoto[];
   isAdmin?: boolean;
   canEditMading?: boolean;
   onOpenCollageManager?: () => void;
   onOpenSafetyVideoManager?: () => void;
   onRefresh?: () => Promise<void>;
+}
+
+interface EvidenceSlideItem {
+  id: string;
+  imageUrl: string;
+  kind: 'sanction' | 'evaluation';
+  title: string;
+  description: string;
+  personName: string;
+  idCard: string;
+  groupUnit: string;
+  picName: string;
+  dateLabel: string;
+  refNumber: string;
+  caption: string;
 }
 
 interface ReflectionMessage {
@@ -169,6 +187,7 @@ const SLIDE_LABELS = [
   'Refleksi & Publikasi Divisi',
   'Capaian Target Harian',
   'Prestasi & Pembelajaran',
+  'Foto Sanksi & Evaluasi',
   'Struktur & PJ Grup',
   'Kolase Foto Divisi',
   'Video Keselamatan K3',
@@ -178,10 +197,15 @@ const SLIDE_LABELS_ZH = [
   '员工反思与部门公告',
   '每日目标达成情况',
   '表彰与经验学习',
+  '违纪处罚与评估照片',
   '组织架构与班组长',
   '部门照片拼图',
   'K3 安全教育视频',
 ];
+
+const EVIDENCE_SLIDE_INDEX = 3;
+const COLLAGE_SLIDE_INDEX = 5;
+const VIDEO_SLIDE_INDEX = 6;
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -282,6 +306,7 @@ export function ScreenSaverMode({
   ncrs,
   capas,
   documents,
+  photos = [],
   collagePhotos = [],
   isAdmin = false,
   canEditMading = false,
@@ -335,6 +360,9 @@ export function ScreenSaverMode({
   const [isPlaying, setIsPlaying] = useState(true);
   const [intervalSec, setIntervalSec] = useState<10 | 15 | 30>(15);
   const [reflectionIdx, setReflectionIdx] = useState(0);
+  const [sanctionIdx, setSanctionIdx] = useState(0);
+  const [evalIdx, setEvalIdx] = useState(0);
+  const [zoomedEvidence, setZoomedEvidence] = useState<EvidenceSlideItem | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -359,7 +387,7 @@ export function ScreenSaverMode({
   const brandTitle = brandTitleLabel(settings?.brandTitle || DEFAULT_BRAND_TITLE);
   const logoSrc = settings?.logoUrl || DEFAULT_LOGO_URL;
   const bgImageUrl =
-    activeSlide === 4 && effectiveCollage[0]?.imageUrl
+    activeSlide === COLLAGE_SLIDE_INDEX && effectiveCollage[0]?.imageUrl
       ? effectiveCollage[0].imageUrl
       : settings?.dashboardBgUrl || DEFAULT_DASHBOARD_BG_URL;
 
@@ -408,9 +436,11 @@ export function ScreenSaverMode({
     };
   }, [open]);
 
-  // Auto-advance slides (let K3 video play fully until onEnded when on Slide 5)
+  // Auto-advance slides (let K3 video play fully until onEnded when on Video slide)
   useEffect(() => {
-    if (!open || !isPlaying || editingBulletin || activeSlide === 5) return;
+    if (!open || !isPlaying || editingBulletin || zoomedEvidence || activeSlide === VIDEO_SLIDE_INDEX) {
+      return;
+    }
     const timer = window.setInterval(() => {
       setActiveSlide((prev) => {
         const next = (prev + 1) % SLIDE_LABELS.length;
@@ -421,11 +451,11 @@ export function ScreenSaverMode({
       });
     }, intervalSec * 1000);
     return () => window.clearInterval(timer);
-  }, [open, isPlaying, intervalSec, editingBulletin, activeSlide]);
+  }, [open, isPlaying, intervalSec, editingBulletin, zoomedEvidence, activeSlide]);
 
   // Attempt smooth autoplay when entering the K3 Safety Video slide
   useEffect(() => {
-    if (!open || activeSlide !== 5 || resolvedVideoSrc.kind !== 'video') return;
+    if (!open || activeSlide !== VIDEO_SLIDE_INDEX || resolvedVideoSrc.kind !== 'video') return;
     setVideoError(false);
     setAutoplayMutedNotice(false);
     setVideoPaused(false);
@@ -458,10 +488,16 @@ export function ScreenSaverMode({
     const handleKey = (e: KeyboardEvent) => {
       if (editingBulletin) return;
       if (e.key === 'Escape') {
+        if (zoomedEvidence) {
+          setZoomedEvidence(null);
+          return;
+        }
         if (document.fullscreenElement) {
           document.exitFullscreen().catch(() => {});
         }
         onClose();
+      } else if (zoomedEvidence) {
+        return;
       } else if (e.key === 'ArrowRight') {
         setActiveSlide((prev) => (prev + 1) % SLIDE_LABELS.length);
       } else if (e.key === 'ArrowLeft') {
@@ -473,7 +509,7 @@ export function ScreenSaverMode({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose, editingBulletin]);
+  }, [open, onClose, editingBulletin, zoomedEvidence]);
 
   // Track fullscreen state
   useEffect(() => {
@@ -633,6 +669,108 @@ export function ScreenSaverMode({
       };
     });
 
+    const photoMap = new Map<string, InspectionPhoto>();
+    photos.forEach((p) => {
+      if (p.id) photoMap.set(p.id, p);
+    });
+
+    const sanctionPhotos: EvidenceSlideItem[] = [];
+    const seenSanctionIds = new Set<string>();
+    const evaluationPhotos: EvidenceSlideItem[] = [];
+    const seenEvalIds = new Set<string>();
+
+    // 1. Collect sanction photos from Violation NCR records
+    ncrs
+      .filter((n) => n.reportType !== 'Prestasi')
+      .forEach((n) => {
+        (n.sanctionPhotoIds || []).forEach((pid) => {
+          if (seenSanctionIds.has(pid)) return;
+          const p = photoMap.get(pid);
+          if (!p?.storageUrl) return;
+          seenSanctionIds.add(pid);
+          sanctionPhotos.push({
+            id: pid,
+            imageUrl: p.storageUrl,
+            kind: 'sanction',
+            title: n.violationCategory
+              ? violationTitle(n.violationCategory)
+              : n.productName || tr('Sanksi Indisipliner', '违纪处罚'),
+            description: n.productName || n.description || '',
+            personName: n.responsiblePerson || '-',
+            idCard: n.employeeIdCard || n.lotNumber || '',
+            groupUnit: n.groupUnit || '',
+            picName: n.createdByName || '',
+            dateLabel: n.targetDate || p.uploadedAt || '',
+            refNumber: n.ncrNumber,
+            caption: p.caption || tr('Foto Sanksi Indisipliner', '违纪处罚照片'),
+          });
+        });
+      });
+
+    // 2. Collect sanction & evaluation photos from CAPA Follow-up Evaluation records
+    const ncrById = new Map<string, NcrRecord>();
+    ncrs.forEach((n) => {
+      if (n.id) ncrById.set(n.id, n);
+    });
+
+    capas.forEach((c) => {
+      const linkedNcr = c.ncrId ? ncrById.get(c.ncrId) : undefined;
+      const personName = c.employeeName || linkedNcr?.responsiblePerson || '-';
+      const idCard = c.employeeIdCard || linkedNcr?.employeeIdCard || '';
+      const groupUnit = linkedNcr?.groupUnit || '';
+      const picLabel = c.picName
+        ? c.picIdCard
+          ? `${c.picName} (${c.picIdCard})`
+          : c.picName
+        : '';
+
+      (c.sanctionPhotoIds || []).forEach((pid) => {
+        if (seenSanctionIds.has(pid)) return;
+        const p = photoMap.get(pid);
+        if (!p?.storageUrl) return;
+        seenSanctionIds.add(pid);
+        sanctionPhotos.push({
+          id: pid,
+          imageUrl: p.storageUrl,
+          kind: 'sanction',
+          title: c.violationCategory
+            ? violationTitle(c.violationCategory)
+            : tr('Sanksi Indisipliner', '违纪处罚'),
+          description: c.correctiveAction || linkedNcr?.productName || '',
+          personName,
+          idCard,
+          groupUnit,
+          picName: picLabel,
+          dateLabel: c.deadline || p.uploadedAt || '',
+          refNumber: c.capaNumber || c.ncrNumber,
+          caption: p.caption || tr('Foto Sanksi Indisipliner', '违纪处罚照片'),
+        });
+      });
+
+      (c.evaluationPhotoIds || []).forEach((pid) => {
+        if (seenEvalIds.has(pid)) return;
+        const p = photoMap.get(pid);
+        if (!p?.storageUrl) return;
+        seenEvalIds.add(pid);
+        evaluationPhotos.push({
+          id: pid,
+          imageUrl: p.storageUrl,
+          kind: 'evaluation',
+          title: c.violationCategory
+            ? violationTitle(c.violationCategory)
+            : tr('Dokumentasi Evaluasi Tindak Lanjut', '跟进评估记录'),
+          description: c.correctiveAction || c.effectivenessResult || c.preventiveAction || '',
+          personName,
+          idCard,
+          groupUnit,
+          picName: picLabel,
+          dateLabel: c.deadline || p.uploadedAt || '',
+          refNumber: c.capaNumber || c.ncrNumber,
+          caption: p.caption || tr('Foto Dokumentasi Evaluasi', '评估记录照片'),
+        });
+      });
+    });
+
     return {
       activeDate,
       resolvedTargets,
@@ -646,9 +784,48 @@ export function ScreenSaverMode({
       approvedDocs,
       leaders,
       groupCards,
+      photoMap,
+      sanctionPhotos,
+      evaluationPhotos,
       openCapaCount: capas.filter((c) => c.status !== 'Closed').length,
     };
-  }, [inspections, stockpileTargets, ncrs, capas, documents, orgMembers, tr]);
+  }, [inspections, stockpileTargets, ncrs, capas, documents, orgMembers, photos, tr, violationTitle]);
+
+  // Keep spotlight indices in bounds & auto-cycle photos on Evidence slide
+  useEffect(() => {
+    setSanctionIdx((idx) =>
+      madingData.sanctionPhotos.length > 0 ? idx % madingData.sanctionPhotos.length : 0
+    );
+  }, [madingData.sanctionPhotos.length]);
+
+  useEffect(() => {
+    setEvalIdx((idx) =>
+      madingData.evaluationPhotos.length > 0 ? idx % madingData.evaluationPhotos.length : 0
+    );
+  }, [madingData.evaluationPhotos.length]);
+
+  useEffect(() => {
+    if (!open || !isPlaying || editingBulletin || zoomedEvidence) return;
+    if (activeSlide !== EVIDENCE_SLIDE_INDEX) return;
+    if (madingData.sanctionPhotos.length <= 1 && madingData.evaluationPhotos.length <= 1) return;
+    const cycle = window.setInterval(() => {
+      if (madingData.sanctionPhotos.length > 1) {
+        setSanctionIdx((i) => (i + 1) % madingData.sanctionPhotos.length);
+      }
+      if (madingData.evaluationPhotos.length > 1) {
+        setEvalIdx((i) => (i + 1) % madingData.evaluationPhotos.length);
+      }
+    }, 5000);
+    return () => window.clearInterval(cycle);
+  }, [
+    open,
+    isPlaying,
+    editingBulletin,
+    zoomedEvidence,
+    activeSlide,
+    madingData.sanctionPhotos.length,
+    madingData.evaluationPhotos.length,
+  ]);
 
   const handleSaveBulletin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1408,6 +1585,55 @@ export function ScreenSaverMode({
                               {tr('Lokasi', '地点')}: {item.inspectionNumber || '-'} —{' '}
                               {item.description}
                             </p>
+                            {(item.sanctionPhotoIds || []).length > 0 && (
+                              <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                                {(item.sanctionPhotoIds || []).slice(0, 3).map((pid, pIdx) => {
+                                  const photo = madingData.photoMap.get(pid);
+                                  if (!photo?.storageUrl) return null;
+                                  return (
+                                    <button
+                                      key={pid}
+                                      type="button"
+                                      onClick={() =>
+                                        setZoomedEvidence({
+                                          id: pid,
+                                          imageUrl: photo.storageUrl,
+                                          kind: 'sanction',
+                                          title: item.violationCategory
+                                            ? violationTitle(item.violationCategory)
+                                            : tr('Sanksi Indisipliner', '违纪处罚'),
+                                          description: item.productName || item.description || '',
+                                          personName: displayName,
+                                          idCard,
+                                          groupUnit: unit,
+                                          picName: item.createdByName || '',
+                                          dateLabel: item.targetDate || '',
+                                          refNumber: item.ncrNumber,
+                                          caption:
+                                            photo.caption ||
+                                            `${tr('Foto Sanksi', '处罚照片')} ${pIdx + 1}`,
+                                        })
+                                      }
+                                      className="relative group w-11 h-11 rounded-lg overflow-hidden border border-red-400/50 bg-slate-900 shrink-0 cursor-pointer hover:border-red-300 transition-colors"
+                                      title={tr(
+                                        'Klik untuk perbesar foto sanksi indisipliner',
+                                        '点击放大查看违纪处罚照片'
+                                      )}
+                                    >
+                                      <img
+                                        src={photo.storageUrl}
+                                        alt={photo.caption || tr('Foto Sanksi', '处罚照片')}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </button>
+                                  );
+                                })}
+                                <span className="text-[10px] font-semibold text-red-300 flex items-center gap-1">
+                                  <ShieldAlert className="w-3 h-3" />
+                                  {tr('Foto Sanksi', '处罚照片')} ({(item.sanctionPhotoIds || []).length})
+                                </span>
+                              </div>
+                            )}
                           </div>
                         </div>
                       );
@@ -1448,8 +1674,336 @@ export function ScreenSaverMode({
             </div>
           )}
 
-          {/* SLIDE 3: Struktur & Penanggung Jawab Grup QM-GP */}
-          {activeSlide === 3 && (
+          {/* SLIDE 3: Foto Sanksi Indisipliner & Dokumentasi Evaluasi (Otomatis dari Laporan & Evaluasi) */}
+          {activeSlide === EVIDENCE_SLIDE_INDEX && (() => {
+            const sanctionItems = madingData.sanctionPhotos;
+            const evalItems = madingData.evaluationPhotos;
+            const activeSanction = sanctionItems[sanctionIdx] || null;
+            const activeEval = evalItems[evalIdx] || null;
+
+            return (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                      <ShieldAlert className="w-3.5 h-3.5" />
+                      <span>
+                        {tr(
+                          'Sinkronisasi Otomatis · Laporan Pelanggaran & Evaluasi Tindak Lanjut',
+                          '自动同步 · 违规报告与跟进评估'
+                        )}
+                      </span>
+                    </div>
+                    <h2 className="font-display font-bold text-2xl lg:text-3xl text-white mt-1">
+                      {tr(
+                        'Dokumentasi Foto Sanksi Indisipliner & Evaluasi',
+                        '违纪处罚与跟进评估照片展示'
+                      )}
+                    </h2>
+                  </div>
+                  <div className="text-xs font-mono text-slate-300 tabular-nums">
+                    {tr('Foto Sanksi', '处罚照片')}: {sanctionItems.length} ·{' '}
+                    {tr('Foto Evaluasi', '评估照片')}: {evalItems.length}
+                  </div>
+                </div>
+
+                {sanctionItems.length === 0 && evalItems.length === 0 ? (
+                  <div className="p-12 rounded-2xl bg-white/[0.06] border border-dashed border-white/20 text-center space-y-2">
+                    <ImageIcon className="w-10 h-10 text-slate-400 mx-auto" />
+                    <div className="font-display font-bold text-lg text-white">
+                      {tr(
+                        'Belum ada foto sanksi indisipliner atau dokumentasi evaluasi',
+                        '暂无违纪处罚照片或评估记录照片'
+                      )}
+                    </div>
+                    <p className="text-xs sm:text-sm text-slate-300 max-w-xl mx-auto">
+                      {tr(
+                        'Setiap foto yang diunggah pada menu Laporan Pelanggaran maupun Evaluasi Tindak Lanjut akan tampil secara otomatis di layar Screen Saver ini.',
+                        '在“违规报告”或“跟进评估”中上传的所有照片将自动同步展示于此屏保页面。'
+                      )}
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-stretch">
+                    {/* Left Panel: Foto Sanksi Indisipliner */}
+                    <div className="p-5 rounded-2xl bg-red-950/25 border border-red-400/30 flex flex-col gap-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ShieldAlert className="w-5 h-5 text-red-400 shrink-0" />
+                          <div className="min-w-0">
+                            <h3 className="font-display font-bold text-base sm:text-lg text-white truncate">
+                              {tr('Foto Sanksi Indisipliner', '违纪处罚照片')}
+                            </h3>
+                            <p className="text-[11px] text-red-200/80">
+                              {sanctionItems.length > 0
+                                ? `${sanctionIdx + 1} / ${sanctionItems.length} ${tr('dokumentasi', '张照片')}`
+                                : tr('Belum ada foto sanksi', '暂无处罚照片')}
+                            </p>
+                          </div>
+                        </div>
+                        {sanctionItems.length > 1 && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSanctionIdx(
+                                  (i) => (i - 1 + sanctionItems.length) % sanctionItems.length
+                                )
+                              }
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                              aria-label={tr('Foto sanksi sebelumnya', '上一张处罚照片')}
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setSanctionIdx((i) => (i + 1) % sanctionItems.length)
+                              }
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                              aria-label={tr('Foto sanksi berikutnya', '下一张处罚照片')}
+                            >
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {activeSanction ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setZoomedEvidence(activeSanction)}
+                            className="relative w-full aspect-[16/10] max-h-[340px] rounded-xl overflow-hidden border border-red-400/35 bg-slate-950/80 cursor-pointer group"
+                            title={tr('Klik untuk memperbesar foto', '点击放大查看')}
+                          >
+                            <img
+                              src={activeSanction.imageUrl}
+                              alt={activeSanction.caption || activeSanction.title}
+                              className="w-full h-full object-contain bg-slate-950"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-950/90 to-transparent"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 p-3.5 text-left">
+                              <div className="text-sm font-bold text-white line-clamp-1">
+                                {activeSanction.title}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-red-200 mt-0.5">
+                                <span className="font-semibold text-white">
+                                  {activeSanction.personName}
+                                </span>
+                                {activeSanction.idCard && (
+                                  <span className="font-mono">
+                                    ID: {activeSanction.idCard}
+                                  </span>
+                                )}
+                                {activeSanction.groupUnit && (
+                                  <span>· {groupUnitLabel(activeSanction.groupUnit)}</span>
+                                )}
+                                {activeSanction.dateLabel && (
+                                  <span className="font-mono text-slate-300">
+                                    · {activeSanction.dateLabel}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+
+                          <div className="text-xs text-slate-200 space-y-1">
+                            {activeSanction.description && (
+                              <p className="line-clamp-2 text-slate-200">
+                                {activeSanction.description}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                              <span>
+                                {tr('Ref', '编号')}: {activeSanction.refNumber}
+                              </span>
+                              {activeSanction.picName && (
+                                <span>
+                                  {tr('PJ/Pelapor', '负责人')}: {activeSanction.picName}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {sanctionItems.length > 1 && (
+                            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                              {sanctionItems.map((item, idx) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => setSanctionIdx(idx)}
+                                  className={`w-14 h-11 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
+                                    idx === sanctionIdx
+                                      ? 'border-red-400 scale-105'
+                                      : 'border-white/15 opacity-65 hover:opacity-100'
+                                  }`}
+                                >
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.caption}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="flex-1 min-h-[240px] rounded-xl border border-dashed border-red-400/25 flex items-center justify-center p-6 text-center text-xs text-slate-300">
+                          {tr(
+                            'Foto sanksi indisipliner yang diunggah pada Laporan Pelanggaran atau Evaluasi Tindak Lanjut akan otomatis tampil di sini.',
+                            '在违规报告或跟进评估中上传的违纪处罚照片将自动显示在此处。'
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Right Panel: Foto Dokumentasi Evaluasi */}
+                    <div className="p-5 rounded-2xl bg-sky-950/25 border border-sky-400/30 flex flex-col gap-4">
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <ShieldCheck className="w-5 h-5 text-sky-400 shrink-0" />
+                          <div className="min-w-0">
+                            <h3 className="font-display font-bold text-base sm:text-lg text-white truncate">
+                              {tr('Foto Dokumentasi Evaluasi', '跟进评估记录照片')}
+                            </h3>
+                            <p className="text-[11px] text-sky-200/80">
+                              {evalItems.length > 0
+                                ? `${evalIdx + 1} / ${evalItems.length} ${tr('dokumentasi', '张照片')}`
+                                : tr('Belum ada foto evaluasi', '暂无评估照片')}
+                            </p>
+                          </div>
+                        </div>
+                        {evalItems.length > 1 && (
+                          <div className="flex items-center gap-1 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEvalIdx(
+                                  (i) => (i - 1 + evalItems.length) % evalItems.length
+                                )
+                              }
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                              aria-label={tr('Foto evaluasi sebelumnya', '上一张评估照片')}
+                            >
+                              <ChevronLeft className="w-4 h-4" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEvalIdx((i) => (i + 1) % evalItems.length)
+                              }
+                              className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                              aria-label={tr('Foto evaluasi berikutnya', '下一张评估照片')}
+                            >
+                              <ChevronRight className="w-4 h-4" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {activeEval ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => setZoomedEvidence(activeEval)}
+                            className="relative w-full aspect-[16/10] max-h-[340px] rounded-xl overflow-hidden border border-sky-400/35 bg-slate-950/80 cursor-pointer group"
+                            title={tr('Klik untuk memperbesar foto', '点击放大查看')}
+                          >
+                            <img
+                              src={activeEval.imageUrl}
+                              alt={activeEval.caption || activeEval.title}
+                              className="w-full h-full object-contain bg-slate-950"
+                            />
+                            <div
+                              aria-hidden="true"
+                              className="absolute inset-x-0 bottom-0 h-24 bg-gradient-to-t from-slate-950/90 to-transparent"
+                            />
+                            <div className="absolute inset-x-0 bottom-0 p-3.5 text-left">
+                              <div className="text-sm font-bold text-white line-clamp-1">
+                                {activeEval.title}
+                              </div>
+                              <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-sky-200 mt-0.5">
+                                <span className="font-semibold text-white">
+                                  {activeEval.personName}
+                                </span>
+                                {activeEval.idCard && (
+                                  <span className="font-mono">ID: {activeEval.idCard}</span>
+                                )}
+                                {activeEval.groupUnit && (
+                                  <span>· {groupUnitLabel(activeEval.groupUnit)}</span>
+                                )}
+                                {activeEval.dateLabel && (
+                                  <span className="font-mono text-slate-300">
+                                    · {activeEval.dateLabel}
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          </button>
+
+                          <div className="text-xs text-slate-200 space-y-1">
+                            {activeEval.description && (
+                              <p className="line-clamp-2 text-slate-200">
+                                {activeEval.description}
+                              </p>
+                            )}
+                            <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-400">
+                              <span>
+                                {tr('Ref', '编号')}: {activeEval.refNumber}
+                              </span>
+                              {activeEval.picName && (
+                                <span>
+                                  {tr('PJ', '负责人')}: {activeEval.picName}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+
+                          {evalItems.length > 1 && (
+                            <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                              {evalItems.map((item, idx) => (
+                                <button
+                                  key={item.id}
+                                  type="button"
+                                  onClick={() => setEvalIdx(idx)}
+                                  className={`w-14 h-11 rounded-lg overflow-hidden border-2 shrink-0 cursor-pointer transition-all ${
+                                    idx === evalIdx
+                                      ? 'border-sky-400 scale-105'
+                                      : 'border-white/15 opacity-65 hover:opacity-100'
+                                  }`}
+                                >
+                                  <img
+                                    src={item.imageUrl}
+                                    alt={item.caption}
+                                    className="w-full h-full object-cover"
+                                  />
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        <div className="flex-1 min-h-[240px] rounded-xl border border-dashed border-sky-400/25 flex items-center justify-center p-6 text-center text-xs text-slate-300">
+                          {tr(
+                            'Foto dokumentasi evaluasi yang diunggah pada Evaluasi Tindak Lanjut akan otomatis tampil di sini.',
+                            '在跟进评估中上传的评估记录照片将自动显示在此处。'
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
+
+          {/* SLIDE 4: Struktur & Penanggung Jawab Grup QM-GP */}
+          {activeSlide === 4 && (
             <div className="space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
@@ -1560,8 +2114,8 @@ export function ScreenSaverMode({
             </div>
           )}
 
-          {/* SLIDE 4: Kolase Foto Divisi (Screen Saver Showcase) */}
-          {activeSlide === 4 && (
+          {/* SLIDE 5: Kolase Foto Divisi (Screen Saver Showcase) */}
+          {activeSlide === COLLAGE_SLIDE_INDEX && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div>
@@ -1642,8 +2196,8 @@ export function ScreenSaverMode({
             </div>
           )}
 
-          {/* SLIDE 5: Video Keselamatan K3 (Shisa Kanko — Updatable by Admin) */}
-          {activeSlide === 5 && (
+          {/* SLIDE 6: Video Keselamatan K3 (Shisa Kanko — Updatable by Admin) */}
+          {activeSlide === VIDEO_SLIDE_INDEX && (
             <div className="space-y-4">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
                 <div className="min-w-0">
@@ -2023,6 +2577,68 @@ export function ScreenSaverMode({
               </button>
             </div>
           </form>
+        </div>
+      )}
+      {/* Zoom Lightbox for Sanction & Evaluation Evidence Photos */}
+      {zoomedEvidence && (
+        <div
+          className="fixed inset-0 z-[120] bg-slate-950/90 flex items-center justify-center p-4"
+          onClick={() => setZoomedEvidence(null)}
+        >
+          <div
+            className="bg-[#0B1726] border border-white/15 rounded-2xl max-w-4xl w-full overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-white/12 flex items-center justify-between gap-3">
+              <div className="flex items-center gap-2 min-w-0">
+                {zoomedEvidence.kind === 'sanction' ? (
+                  <ShieldAlert className="w-4 h-4 text-red-400 shrink-0" />
+                ) : (
+                  <ShieldCheck className="w-4 h-4 text-sky-400 shrink-0" />
+                )}
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-white truncate">
+                    {zoomedEvidence.kind === 'sanction'
+                      ? tr('Foto Sanksi Indisipliner', '违纪处罚照片')
+                      : tr('Foto Dokumentasi Evaluasi', '跟进评估记录照片')}{' '}
+                    · {zoomedEvidence.title}
+                  </div>
+                  <div className="text-[11px] text-slate-300 truncate">
+                    {zoomedEvidence.personName}
+                    {zoomedEvidence.idCard ? ` (ID: ${zoomedEvidence.idCard})` : ''}
+                    {zoomedEvidence.groupUnit
+                      ? ` · ${groupUnitLabel(zoomedEvidence.groupUnit)}`
+                      : ''}
+                    {zoomedEvidence.dateLabel ? ` · ${zoomedEvidence.dateLabel}` : ''}
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedEvidence(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+                aria-label={tr('Tutup pratinjau foto', '关闭图片预览')}
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-black flex items-center justify-center max-h-[70vh]">
+              <img
+                src={zoomedEvidence.imageUrl}
+                alt={zoomedEvidence.caption || zoomedEvidence.title}
+                className="max-h-[70vh] w-full object-contain"
+              />
+            </div>
+            <div className="px-5 py-3 border-t border-white/12 text-xs text-slate-300 flex flex-wrap items-center justify-between gap-2">
+              <span className="line-clamp-2">
+                {zoomedEvidence.description || zoomedEvidence.caption}
+              </span>
+              <span className="font-mono text-[11px] text-slate-400 shrink-0">
+                {zoomedEvidence.refNumber}
+                {zoomedEvidence.picName ? ` · ${zoomedEvidence.picName}` : ''}
+              </span>
+            </div>
+          </div>
         </div>
       )}
     </div>
