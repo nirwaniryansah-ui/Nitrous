@@ -21,6 +21,11 @@ import {
   Trash2,
   PanelLeftClose,
   PanelLeftOpen,
+  Presentation,
+  ChevronDown,
+  ChevronUp,
+  Layers,
+  Trophy,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
@@ -42,6 +47,9 @@ export type NavModuleId =
   | 'pelanggaran'
   | 'capa'
   | 'gmgp_docs'
+  | 'score_dashboard'
+  | 'score_jenis'
+  | 'score_penghargaan'
   | 'ai'
   | 'reports'
   | 'users'
@@ -61,10 +69,19 @@ export const SIDEBAR_MENU: NavItem[] = [
   { id: 'inspection', label: 'Inspeksi Kualitas Harian', icon: ClipboardCheck },
   { id: 'operational', label: 'Laporan Operasi Harian', icon: Activity },
   { id: 'gmgp_docs', label: 'Pusat Dokumen Divisi', icon: FolderOpen },
+  { id: 'score_dashboard', label: 'Dashboard SCORE', icon: Presentation },
+  { id: 'score_jenis', label: 'Jenis SCORE', icon: Layers },
+  { id: 'score_penghargaan', label: 'Penghargaan SCORE', icon: Trophy },
   { id: 'ai', label: 'AI Assistant', icon: Bot },
   { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
   { id: 'users', label: 'User Management', icon: Users },
   { id: 'settings', label: 'Settings', icon: Settings },
+];
+
+const SCORE_SUB_ITEMS: NavItem[] = [
+  { id: 'score_dashboard', label: 'Dashboard SCORE', icon: Presentation },
+  { id: 'score_jenis', label: 'Jenis SCORE', icon: Layers },
+  { id: 'score_penghargaan', label: 'Penghargaan SCORE', icon: Trophy },
 ];
 
 interface LayoutProps {
@@ -112,6 +129,7 @@ export function Layout({
   const { tr, navLabel, userRoleLabel, dateLocale, brandTitleLabel, productCategoryLabel, groupUnitLabel, locationLabel, operationalImpactLabel } = useLanguage();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [queueModalOpen, setQueueModalOpen] = useState(false);
+  const [scoreMenuOpen, setScoreMenuOpen] = useState(true);
 
   const offlineQueueCount = offlineQueueItems.length;
   const conflictCount = offlineQueueItems.filter((item) => item.status !== 'pending').length;
@@ -215,28 +233,106 @@ export function Layout({
 
         {/* Navigation Items */}
         <nav className={`relative z-10 flex-1 overflow-y-auto py-4 space-y-1 ${sidebarMinimized ? 'px-2' : 'px-3'}`}>
-          {SIDEBAR_MENU.map((item) => {
+          {SIDEBAR_MENU.filter(
+            (item) =>
+              item.id !== 'score_dashboard' &&
+              item.id !== 'score_jenis' &&
+              item.id !== 'score_penghargaan'
+          ).map((item) => {
             const Icon = item.icon;
             const isActive = activeModule === item.id;
             const label = navLabel(item.id, item.label);
             return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => handleSelect(item.id)}
-                title={sidebarMinimized ? label : undefined}
-                aria-label={label}
-                className={`w-full flex items-center rounded-lg text-sm font-medium transition-all whitespace-nowrap min-h-[42px] cursor-pointer ${
-                  sidebarMinimized ? 'justify-center px-0' : 'gap-3 px-3.5 py-2.5'
-                } ${
-                  isActive
-                    ? 'bg-gradient-to-r from-[#2563A6] to-[#0ea5e9]/90 text-white shadow-md ring-1 ring-cyan-300/35'
-                    : 'text-slate-100/90 hover:bg-white/12 hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {!sidebarMinimized && <span className="truncate">{label}</span>}
-              </button>
+              <React.Fragment key={item.id}>
+                <button
+                  type="button"
+                  onClick={() => handleSelect(item.id)}
+                  title={sidebarMinimized ? label : undefined}
+                  aria-label={label}
+                  className={`w-full flex items-center rounded-lg text-sm font-medium transition-all whitespace-nowrap min-h-[42px] cursor-pointer ${
+                    sidebarMinimized ? 'justify-center px-0' : 'gap-3 px-3.5 py-2.5'
+                  } ${
+                    isActive
+                      ? 'bg-gradient-to-r from-[#2563A6] to-[#0ea5e9]/90 text-white shadow-md ring-1 ring-cyan-300/35'
+                      : 'text-slate-100/90 hover:bg-white/12 hover:text-white'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {!sidebarMinimized && <span className="truncate">{label}</span>}
+                </button>
+
+                {/* Expandable SCORE Group Header (placed right after Pusat Dokumen Divisi) */}
+                {item.id === 'gmgp_docs' && (() => {
+                  const isScoreActive =
+                    activeModule === 'score_dashboard' ||
+                    activeModule === 'score_jenis' ||
+                    activeModule === 'score_penghargaan';
+                  if (sidebarMinimized) {
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => handleSelect('score_dashboard')}
+                        title="SCORE"
+                        aria-label="SCORE"
+                        className={`w-full flex items-center justify-center rounded-lg text-sm font-medium transition-all min-h-[42px] cursor-pointer ${
+                          isScoreActive
+                            ? 'bg-gradient-to-r from-[#2563A6] to-[#0ea5e9]/90 text-white shadow-md ring-1 ring-cyan-300/35'
+                            : 'text-slate-100/90 hover:bg-white/12 hover:text-white'
+                        }`}
+                      >
+                        <Presentation className="w-4 h-4 shrink-0" />
+                      </button>
+                    );
+                  }
+                  return (
+                    <div className="pt-1 pb-0.5 space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setScoreMenuOpen((v) => !v)}
+                        className={`w-full flex items-center justify-between rounded-lg px-3.5 py-2.5 text-sm font-bold tracking-wide transition-colors cursor-pointer min-h-[42px] ${
+                          isScoreActive
+                            ? 'bg-white/12 text-white'
+                            : 'text-slate-100/95 hover:bg-white/10'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <Presentation className="w-4 h-4 shrink-0 text-cyan-300" />
+                          <span className="truncate">SCORE</span>
+                        </span>
+                        {scoreMenuOpen ? (
+                          <ChevronUp className="w-4 h-4 shrink-0 text-slate-300" />
+                        ) : (
+                          <ChevronDown className="w-4 h-4 shrink-0 text-slate-300" />
+                        )}
+                      </button>
+                      {scoreMenuOpen && (
+                        <div className="pl-4 space-y-0.5 border-l border-cyan-400/25 ml-5">
+                          {SCORE_SUB_ITEMS.map((sub) => {
+                            const SubIcon = sub.icon;
+                            const subActive = activeModule === sub.id;
+                            const subLabel = navLabel(sub.id, sub.label);
+                            return (
+                              <button
+                                key={sub.id}
+                                type="button"
+                                onClick={() => handleSelect(sub.id)}
+                                className={`w-full flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs font-medium transition-all cursor-pointer min-h-[36px] ${
+                                  subActive
+                                    ? 'bg-gradient-to-r from-[#2563A6] to-[#0ea5e9]/90 text-white shadow-sm ring-1 ring-cyan-300/35'
+                                    : 'text-slate-200/90 hover:bg-white/10 hover:text-white'
+                                }`}
+                              >
+                                <SubIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{subLabel}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
+              </React.Fragment>
             );
           })}
         </nav>

@@ -617,6 +617,7 @@
         "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
         "title": { "type": "string", "minLength": 1, "maxLength": 120 },
         "caption": { "type": "string", "maxLength": 300 },
+        "noticeDetail": { "type": "string", "maxLength": 1500 },
         "imageUrl": { "type": "string", "minLength": 1, "maxLength": 350000 },
         "storagePath": { "type": "string", "maxLength": 300 },
         "sortOrder": { "type": "number", "minimum": 0, "maximum": 1000 },
@@ -630,6 +631,74 @@
         "title",
         "imageUrl",
         "sortOrder",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ScoreRecord": {
+      "title": "ScoreRecord",
+      "description": "SCORE improvement ideas (7 Jenis) and awards (3 Penghargaan) with employee IDs and Before/After/Award photo documentation",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "section": { "type": "string", "enum": ["JENIS", "PENGHARGAAN"] },
+        "subCategory": {
+          "type": "string",
+          "enum": [
+            "perbaikan_teknis",
+            "resiko_kesehatan",
+            "resiko_keselamatan",
+            "manajemen_tetap",
+            "tanda_penanda",
+            "perhatian_perempuan",
+            "sop_visual",
+            "saran_proyek",
+            "ide_emas",
+            "perbaikan_unggulan"
+          ]
+        },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "submissionType": { "type": "string", "enum": ["INDIVIDU", "TIM"] },
+        "teamName": { "type": "string", "maxLength": 100 },
+        "groupUnit": { "type": "string", "maxLength": 60 },
+        "participants": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 15,
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+              "idCardNumber": { "type": "string", "minLength": 1, "maxLength": 40 },
+              "groupUnit": { "type": "string", "maxLength": 60 }
+            },
+            "required": ["name", "idCardNumber"]
+          }
+        },
+        "participantSummary": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "eventDate": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "beforePhotoUrl": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "afterPhotoUrl": { "type": "string", "minLength": 1, "maxLength": 250000 },
+        "awardPhotoUrl": { "type": "string", "maxLength": 250000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "section",
+        "subCategory",
+        "title",
+        "submissionType",
+        "participants",
+        "participantSummary",
+        "eventDate",
+        "beforePhotoUrl",
+        "afterPhotoUrl",
         "createdBy",
         "createdByName",
         "createdAt",
@@ -721,6 +790,10 @@
     "/collage_photos/{photoId}": {
       "schema": { "$ref": "#/entities/CollagePhoto" },
       "description": "Admin-managed screen saver and dashboard photo collage gallery"
+    },
+    "/score_records/{scoreId}": {
+      "schema": { "$ref": "#/entities/ScoreRecord" },
+      "description": "SCORE improvement projects (7 Jenis) and awards (3 Penghargaan) with employee IDs and Before/After/Award documentation"
     }
   }
 }

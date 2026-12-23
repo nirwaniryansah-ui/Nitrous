@@ -89,6 +89,19 @@ function sortCollagePhotos(items: CollagePhoto[]): CollagePhoto[] {
   });
 }
 
+export function resolveCollageNoticeDetail(photo: CollagePhoto): string {
+  const custom = photo.noticeDetail?.trim();
+  if (custom) return custom;
+  const matchedPreset = DEFAULT_COLLAGE_PRESETS.find(
+    (p) => p.imageUrl === photo.imageUrl || p.title.toLowerCase() === (photo.title || '').toLowerCase()
+  );
+  if (matchedPreset?.noticeDetail) return matchedPreset.noticeDetail;
+  if (photo.caption?.trim()) {
+    return `${photo.caption.trim()}\n\nDokumentasi ini dipublikasikan pada papan kolase foto digital Divisi QM-GP PT. TTRI sebagai referensi informasi, koordinasi kerja, serta pengingat standar mutu dan keselamatan kerja (K3) bagi seluruh anggota tim.`;
+  }
+  return 'Dokumentasi aktivitas dan area kerja Divisi QM-GP PT. TTRI. Administrator dapat menambahkan penjelasan pemberitahuan khusus untuk foto ini melalui menu Kelola Kolase Foto.';
+}
+
 export function resolveEffectiveCollagePhotos(photos: CollagePhoto[]): CollagePhoto[] {
   if (photos.length > 0) return sortCollagePhotos(photos);
   return DEFAULT_COLLAGE_PRESETS.map((p, idx) => ({
@@ -96,6 +109,7 @@ export function resolveEffectiveCollagePhotos(photos: CollagePhoto[]): CollagePh
     organizationId: ORG_ID,
     title: p.title,
     caption: p.caption,
+    noticeDetail: p.noticeDetail,
     imageUrl: p.imageUrl,
     sortOrder: idx,
     createdBy: 'system',
@@ -146,6 +160,7 @@ export async function addCollagePhoto(
   input: {
     title: string;
     caption?: string;
+    noticeDetail?: string;
     imageUrl: string;
     sortOrder: number;
   },
@@ -154,10 +169,12 @@ export async function addCollagePhoto(
   const id = generateDocId('clg');
   const title = sanitizeText(input.title, 120);
   const caption = input.caption ? sanitizeText(input.caption, 300) : '';
+  const noticeDetail = input.noticeDetail ? sanitizeText(input.noticeDetail, 1500) : '';
   const payload = {
     organizationId: ORG_ID,
     title: title || 'Dokumentasi Divisi QM-GP',
     ...(caption ? { caption } : {}),
+    ...(noticeDetail ? { noticeDetail } : {}),
     imageUrl: input.imageUrl,
     sortOrder: Math.max(0, Math.min(1000, Math.round(input.sortOrder))),
     createdBy: actor.uid,
@@ -185,7 +202,7 @@ export async function addCollagePhoto(
 
 export async function updateCollagePhotoMeta(
   photoId: string,
-  patch: { title?: string; caption?: string; sortOrder?: number },
+  patch: { title?: string; caption?: string; noticeDetail?: string; sortOrder?: number },
   actor: ActorInfo
 ): Promise<void> {
   const updateData: Record<string, unknown> = {
@@ -196,6 +213,9 @@ export async function updateCollagePhotoMeta(
   }
   if (patch.caption !== undefined) {
     updateData.caption = sanitizeText(patch.caption, 300);
+  }
+  if (patch.noticeDetail !== undefined) {
+    updateData.noticeDetail = sanitizeText(patch.noticeDetail, 1500);
   }
   if (patch.sortOrder !== undefined) {
     updateData.sortOrder = Math.max(0, Math.min(1000, Math.round(patch.sortOrder)));
@@ -245,6 +265,7 @@ export async function seedDefaultCollagePresets(actor: ActorInfo): Promise<void>
       {
         title: preset.title,
         caption: preset.caption,
+        noticeDetail: preset.noticeDetail,
         imageUrl: preset.imageUrl,
         sortOrder: i,
       },

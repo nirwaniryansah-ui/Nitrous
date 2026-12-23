@@ -2,10 +2,14 @@ import React, { useEffect, useState } from 'react';
 import {
   ArrowDown,
   ArrowUp,
+  Bell,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  FileText,
   Film,
   Image as ImageIcon,
+  Info,
   Lock,
   Monitor,
   Plus,
@@ -14,6 +18,7 @@ import {
   Settings2,
   Trash2,
   Upload,
+  User,
   X,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
@@ -22,6 +27,7 @@ import {
   addCollagePhoto,
   compressCollagePhotoToDataUrl,
   deleteCollagePhoto,
+  resolveCollageNoticeDetail,
   resolveEffectiveCollagePhotos,
   seedDefaultCollagePresets,
   updateCollagePhotoMeta,
@@ -64,8 +70,8 @@ export function CollageGallerySection({
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
             {tr(
-              'Menampilkan dokumentasi pilihan pada halaman utama dan mode Screen Saver.',
-              '在主页与屏保模式中展示精选部门活动与现场照片。'
+              'Klik salah satu foto untuk langsung membuka Dashboard Pemberitahuan dan penjelasan lengkapnya.',
+              '点击任意照片即可直接进入通知看板查看该照片的详细说明。'
             )}
             {!isAdmin &&
               tr(
@@ -148,6 +154,10 @@ export function CollageGallerySection({
                 aria-hidden="true"
                 className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent"
               />
+              <div className="absolute top-2.5 left-2.5 inline-flex items-center gap-1 px-2 py-1 rounded-md bg-slate-950/65 text-white text-[10px] font-semibold opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity backdrop-blur-xs">
+                <Bell className="w-3 h-3 text-sky-300" />
+                <span>{tr('Lihat Pemberitahuan', '查看通知说明')}</span>
+              </div>
               <div className="absolute inset-x-0 bottom-0 p-3 sm:p-4 text-white">
                 <div
                   className={`font-display font-bold leading-snug ${
@@ -180,13 +190,355 @@ export function CollageGallerySection({
       </div>
 
       {lightboxIndex !== null && (
-        <CollageLightboxModal
+        <CollageNoticeDashboardModal
           photos={effectivePhotos}
           initialIndex={lightboxIndex}
+          isAdmin={isAdmin}
           onClose={() => setLightboxIndex(null)}
+          onOpenManager={() => {
+            setLightboxIndex(null);
+            onOpenManager();
+          }}
         />
       )}
     </section>
+  );
+}
+
+interface CollageNoticeDashboardModalProps {
+  photos: CollagePhoto[];
+  initialIndex: number;
+  isAdmin?: boolean;
+  onClose: () => void;
+  onOpenManager?: () => void;
+}
+
+export function CollageNoticeDashboardModal({
+  photos,
+  initialIndex,
+  isAdmin = false,
+  onClose,
+  onOpenManager,
+}: CollageNoticeDashboardModalProps) {
+  const { tr, collageText } = useLanguage();
+  const safeInitial = photos.length > 0 ? Math.max(0, Math.min(initialIndex, photos.length - 1)) : 0;
+  const [index, setIndex] = useState(safeInitial);
+
+  useEffect(() => {
+    setIndex(safeInitial);
+  }, [safeInitial]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        onClose();
+      } else if (e.key === 'ArrowRight' && photos.length > 1) {
+        e.stopPropagation();
+        setIndex((i) => (i + 1) % photos.length);
+      } else if (e.key === 'ArrowLeft' && photos.length > 1) {
+        e.stopPropagation();
+        setIndex((i) => (i - 1 + photos.length) % photos.length);
+      }
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [photos.length, onClose]);
+
+  const current = photos[index];
+  if (!current) return null;
+
+  const isPresetItem = Boolean(current.id?.startsWith('preset-'));
+  const hasCustomDetail = Boolean(current.noticeDetail?.trim()) && !isPresetItem;
+  const noticeExplanation = resolveCollageNoticeDetail(current);
+  const customCount = photos.filter(
+    (p) => Boolean(p.noticeDetail?.trim()) && !p.id?.startsWith('preset-')
+  ).length;
+
+  return (
+    <div
+      className="fixed inset-0 z-[140] bg-slate-950/80 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5"
+      role="dialog"
+      aria-modal="true"
+      aria-label={tr('Dashboard Pemberitahuan Kolase Foto', '照片拼图通知看板')}
+      onClick={(e) => {
+        e.stopPropagation();
+        onClose();
+      }}
+    >
+      <div
+        className="relative max-w-6xl w-full max-h-[92vh] bg-slate-50 border border-slate-200 rounded-2xl shadow-2xl flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Dashboard Header */}
+        <div className="px-5 sm:px-6 py-4 bg-[#102A43] text-white flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-10 h-10 rounded-xl bg-sky-500/20 border border-sky-400/30 flex items-center justify-center shrink-0">
+              <Bell className="w-5 h-5 text-sky-300" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[11px] font-semibold uppercase tracking-wider text-sky-300">
+                {tr(
+                  'Pemberitahuan Resmi · Divisi QM-GP PT. TTRI',
+                  '官方通知 · PT. TTRI QM-GP 部门'
+                )}
+              </div>
+              <h3 className="font-display font-bold text-base sm:text-lg leading-tight truncate">
+                {tr('Dashboard Pemberitahuan Kolase Foto', '照片拼图通知看板')}
+              </h3>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2 shrink-0">
+            {isAdmin && onOpenManager && (
+              <button
+                type="button"
+                onClick={onOpenManager}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-semibold text-white transition-colors cursor-pointer"
+              >
+                <Settings2 className="w-3.5 h-3.5 text-sky-300" />
+                <span>{tr('Kelola Pemberitahuan', '管理通知内容')}</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={onClose}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white cursor-pointer"
+              aria-label={tr('Tutup dashboard pemberitahuan', '关闭通知看板')}
+            >
+              <X className="w-4 h-4" />
+              <span className="hidden sm:inline">{tr('Tutup', '关闭')}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Summary KPI Strip */}
+        <div className="px-5 sm:px-6 py-3 bg-white border-b border-slate-200 grid grid-cols-3 gap-3 shrink-0">
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-sky-100 text-[#2563A6] flex items-center justify-center shrink-0 hidden sm:flex">
+              <ImageIcon className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+                {tr('Total Pemberitahuan', '通知总数')}
+              </div>
+              <div className="font-display font-bold text-sm sm:text-base text-[#102A43] tabular-nums">
+                {photos.length} {tr('Foto', '张')}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-indigo-100 text-indigo-700 flex items-center justify-center shrink-0 hidden sm:flex">
+              <Info className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+                {tr('Sedang Dibuka', '当前查看')}
+              </div>
+              <div className="font-display font-bold text-sm sm:text-base text-[#102A43] tabular-nums">
+                #{index + 1} / {photos.length}
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-slate-50 border border-slate-200/80 px-3.5 py-2.5 flex items-center gap-2.5">
+            <div className="w-8 h-8 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center shrink-0 hidden sm:flex">
+              <CheckCircle2 className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500 truncate">
+                {tr('Status Informasi', '信息状态')}
+              </div>
+              <div className="font-display font-bold text-xs sm:text-sm text-emerald-800 truncate">
+                {customCount > 0
+                  ? `${customCount} ${tr('Kustom Admin', '条自定义')}`
+                  : tr('Standar Divisi', '部门标准说明')}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Main Content Grid */}
+        <div className="flex-1 overflow-y-auto p-4 sm:p-6">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+            {/* Selected Photo & Full Notice Explanation */}
+            <div className="lg:col-span-7 xl:col-span-8 space-y-4">
+              <div className="relative rounded-2xl overflow-hidden bg-slate-900 border border-slate-200 shadow-sm">
+                <div className="aspect-[16/9] max-h-[380px] w-full flex items-center justify-center bg-slate-950">
+                  <img
+                    src={current.imageUrl}
+                    alt={collageText(current.title)}
+                    className="w-full h-full object-contain"
+                  />
+                </div>
+                <div className="absolute top-3 left-3 px-2.5 py-1 rounded-md bg-slate-950/75 text-white text-[11px] font-semibold border border-white/15">
+                  {tr('Pemberitahuan', '通知')} #{index + 1}
+                </div>
+                {photos.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setIndex((i) => (i - 1 + photos.length) % photos.length)}
+                      className="absolute left-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/75 hover:bg-slate-950 text-white border border-white/15 cursor-pointer transition-colors"
+                      aria-label={tr('Pemberitahuan sebelumnya', '上一条通知')}
+                    >
+                      <ChevronLeft className="w-5 h-5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setIndex((i) => (i + 1) % photos.length)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 p-2.5 rounded-full bg-slate-950/75 hover:bg-slate-950 text-white border border-white/15 cursor-pointer transition-colors"
+                      aria-label={tr('Pemberitahuan berikutnya', '下一条通知')}
+                    >
+                      <ChevronRight className="w-5 h-5" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              {/* Notice Explanation Card */}
+              <div className="bg-white border border-slate-200 rounded-2xl p-5 space-y-4 shadow-xs">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="space-y-1 min-w-0">
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#2563A6]">
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>
+                        {hasCustomDetail
+                          ? tr('Pemberitahuan Khusus Administrator', '管理员自定义通知')
+                          : tr('Pemberitahuan Resmi Kolase Divisi', '部门拼图官方通知')}
+                      </span>
+                    </div>
+                    <h4 className="font-display font-bold text-lg sm:text-xl text-[#102A43] leading-snug">
+                      {collageText(current.title)}
+                    </h4>
+                  </div>
+                  <span className="text-[11px] font-mono font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-2.5 py-1 rounded-md shrink-0">
+                    {index + 1} / {photos.length}
+                  </span>
+                </div>
+
+                {current.caption && (
+                  <p className="text-sm font-medium text-slate-600 leading-relaxed">
+                    {collageText(current.caption)}
+                  </p>
+                )}
+
+                <div className="rounded-xl bg-sky-50/75 border border-sky-200/80 border-l-4 border-l-[#2563A6] p-4 space-y-1.5">
+                  <div className="text-[11px] font-bold uppercase tracking-wider text-[#1d4f85]">
+                    {tr('Penjelasan Pemberitahuan', '通知详细说明')}
+                  </div>
+                  <p className="text-sm text-slate-800 leading-relaxed whitespace-pre-line">
+                    {collageText(noticeExplanation)}
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+                  <div className="inline-flex items-center gap-1.5">
+                    <User className="w-3.5 h-3.5 text-slate-400" />
+                    <span>
+                      {tr('Dipublikasikan oleh', '发布者')}:{' '}
+                      <strong className="text-slate-700 font-semibold">
+                        {current.createdByName || 'Divisi QM-GP'}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {photos.length > 1 && (
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setIndex((i) => (i - 1 + photos.length) % photos.length)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 font-semibold cursor-pointer"
+                      >
+                        <ChevronLeft className="w-3.5 h-3.5" />
+                        <span>{tr('Sebelumnya', '上一条')}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setIndex((i) => (i + 1) % photos.length)}
+                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1a3d5e] text-white font-semibold cursor-pointer"
+                      >
+                        <span>{tr('Berikutnya', '下一条')}</span>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Directory List of ALL Collage Photo Notifications */}
+            <aside className="lg:col-span-5 xl:col-span-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h5 className="font-display font-bold text-sm text-[#102A43]">
+                  {tr('Daftar Pemberitahuan Kolase Foto', '全部照片通知列表')}
+                </h5>
+                <span className="text-[11px] font-semibold text-slate-500">
+                  {photos.length} {tr('item', '项')}
+                </span>
+              </div>
+
+              <div className="space-y-2.5 lg:max-h-[580px] lg:overflow-y-auto pr-0.5">
+                {photos.map((item, idx) => {
+                  const isActive = idx === index;
+                  const itemDetail = collageText(resolveCollageNoticeDetail(item));
+                  return (
+                    <button
+                      key={item.id || `notice-item-${idx}`}
+                      type="button"
+                      onClick={() => setIndex(idx)}
+                      className={`w-full text-left p-2.5 rounded-xl border transition-all flex gap-3 cursor-pointer ${
+                        isActive
+                          ? 'bg-sky-50 border-[#2563A6] ring-1 ring-[#2563A6]/30 shadow-xs'
+                          : 'bg-white border-slate-200 hover:border-slate-300 hover:bg-slate-50'
+                      }`}
+                    >
+                      <div className="relative w-20 h-16 rounded-lg overflow-hidden bg-slate-900 shrink-0 border border-slate-200">
+                        <img
+                          src={item.imageUrl}
+                          alt={collageText(item.title)}
+                          className="w-full h-full object-cover object-[center_20%]"
+                        />
+                        <span
+                          className={`absolute top-1 left-1 px-1.5 py-0.5 rounded text-[10px] font-bold leading-none ${
+                            isActive
+                              ? 'bg-[#2563A6] text-white'
+                              : 'bg-slate-950/70 text-white'
+                          }`}
+                        >
+                          #{idx + 1}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="flex items-start justify-between gap-2">
+                          <div
+                            className={`text-xs font-bold leading-snug line-clamp-1 ${
+                              isActive ? 'text-[#102A43]' : 'text-slate-800'
+                            }`}
+                          >
+                            {collageText(item.title)}
+                          </div>
+                          {isActive && (
+                            <span className="text-[10px] font-bold text-[#2563A6] shrink-0">
+                              {tr('Aktif', '查看中')}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-slate-600 leading-snug line-clamp-2">
+                          {itemDetail}
+                        </p>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </aside>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -201,84 +553,12 @@ export function CollageLightboxModal({
   initialIndex,
   onClose,
 }: CollageLightboxModalProps) {
-  const { tr, collageText } = useLanguage();
-  const [index, setIndex] = useState(initialIndex);
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-      if (e.key === 'ArrowRight') setIndex((i) => (i + 1) % photos.length);
-      if (e.key === 'ArrowLeft') setIndex((i) => (i - 1 + photos.length) % photos.length);
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [photos.length, onClose]);
-
-  const current = photos[index];
-  if (!current) return null;
-
   return (
-    <div
-      className="fixed inset-0 z-[120] bg-slate-950/90 flex items-center justify-center p-4"
-      role="dialog"
-      aria-modal="true"
-      onClick={onClose}
-    >
-      <div
-        className="relative max-w-5xl w-full flex flex-col items-center gap-4"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="w-full flex items-center justify-between text-white text-xs sm:text-sm">
-          <div className="min-w-0">
-            <div className="font-display font-bold truncate">{collageText(current.title)}</div>
-            {current.caption && (
-              <div className="text-slate-300 text-xs truncate">{collageText(current.caption)}</div>
-            )}
-          </div>
-          <div className="flex items-center gap-2 shrink-0 ml-4">
-            <span className="font-mono text-slate-300">
-              {index + 1} / {photos.length}
-            </span>
-            <button
-              type="button"
-              onClick={onClose}
-              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
-              aria-label={tr('Tutup pratinjau', '关闭预览')}
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-        </div>
-
-        <div className="relative w-full max-h-[75vh] flex items-center justify-center rounded-xl overflow-hidden bg-slate-900 border border-white/15">
-          <img
-            src={current.imageUrl}
-            alt={collageText(current.title)}
-            className="max-h-[75vh] w-auto object-contain"
-          />
-          {photos.length > 1 && (
-            <>
-              <button
-                type="button"
-                onClick={() => setIndex((i) => (i - 1 + photos.length) % photos.length)}
-                className="absolute left-3 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white cursor-pointer"
-                aria-label={tr('Foto sebelumnya', '上一张')}
-              >
-                <ChevronLeft className="w-5 h-5" />
-              </button>
-              <button
-                type="button"
-                onClick={() => setIndex((i) => (i + 1) % photos.length)}
-                className="absolute right-3 p-2.5 rounded-full bg-slate-950/70 hover:bg-slate-950 text-white cursor-pointer"
-                aria-label={tr('Foto berikutnya', '下一张')}
-              >
-                <ChevronRight className="w-5 h-5" />
-              </button>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+    <CollageNoticeDashboardModal
+      photos={photos}
+      initialIndex={initialIndex}
+      onClose={onClose}
+    />
   );
 }
 
@@ -301,6 +581,7 @@ export function CollageManagerModal({
 
   const [title, setTitle] = useState('');
   const [caption, setCaption] = useState('');
+  const [noticeDetail, setNoticeDetail] = useState('');
   const [previewDataUrl, setPreviewDataUrl] = useState<string>('');
   const [busy, setBusy] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -308,6 +589,7 @@ export function CollageManagerModal({
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editTitle, setEditTitle] = useState('');
   const [editCaption, setEditCaption] = useState('');
+  const [editNoticeDetail, setEditNoticeDetail] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   if (!open || !isAdmin) return null;
@@ -348,6 +630,7 @@ export function CollageManagerModal({
         {
           title: title.trim() || 'Dokumentasi Divisi QM-GP',
           caption: caption.trim(),
+          noticeDetail: noticeDetail.trim(),
           imageUrl: previewDataUrl,
           sortOrder: maxOrder + 1,
         },
@@ -355,8 +638,9 @@ export function CollageManagerModal({
       );
       setTitle('');
       setCaption('');
+      setNoticeDetail('');
       setPreviewDataUrl('');
-      setSuccessMsg('Foto berhasil ditambahkan ke kolase & screen saver.');
+      setSuccessMsg('Foto & penjelasan pemberitahuan berhasil ditambahkan ke kolase.');
       await onRefresh();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gagal menambahkan foto kolase.');
@@ -389,11 +673,15 @@ export function CollageManagerModal({
     try {
       await updateCollagePhotoMeta(
         item.id,
-        { title: editTitle.trim(), caption: editCaption.trim() },
+        {
+          title: editTitle.trim(),
+          caption: editCaption.trim(),
+          noticeDetail: editNoticeDetail.trim(),
+        },
         actor
       );
       setEditingId(null);
-      setSuccessMsg('Judul & keterangan foto diperbarui.');
+      setSuccessMsg('Judul, keterangan & penjelasan pemberitahuan foto diperbarui.');
       await onRefresh();
     } catch (err: any) {
       setErrorMsg(err?.message || 'Gagal memperbarui foto.');
@@ -590,6 +878,25 @@ export function CollageManagerModal({
                     className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white"
                   />
                 </label>
+                <label className="block">
+                  <span className="block text-xs font-medium text-slate-600 mb-1">
+                    {tr(
+                      'Penjelasan Pemberitahuan (Tampil saat foto diklik)',
+                      '通知详细说明（点击照片时展示）'
+                    )}
+                  </span>
+                  <textarea
+                    rows={3}
+                    maxLength={1500}
+                    value={noticeDetail}
+                    onChange={(e) => setNoticeDetail(e.target.value)}
+                    placeholder={tr(
+                      'Tuliskan penjelasan lengkap, arahan kerja, atau informasi pemberitahuan untuk foto kolase ini...',
+                      '请输入该照片拼图的详细通知说明、工作要求或公告内容...'
+                    )}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg bg-white resize-y"
+                  />
+                </label>
 
                 <div className="space-y-1.5">
                   <span className="block text-[11px] font-medium text-slate-500">
@@ -604,6 +911,7 @@ export function CollageManagerModal({
                           setPreviewDataUrl(preset.imageUrl);
                           setTitle(preset.title);
                           setCaption(preset.caption);
+                          setNoticeDetail(preset.noticeDetail);
                         }}
                         className={`rounded-lg overflow-hidden border bg-white text-left p-0.5 transition-colors cursor-pointer ${
                           previewDataUrl === preset.imageUrl
@@ -700,6 +1008,17 @@ export function CollageManagerModal({
                               placeholder={tr('Keterangan singkat...', '简短说明...')}
                               className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md"
                             />
+                            <textarea
+                              rows={3}
+                              maxLength={1500}
+                              value={editNoticeDetail}
+                              onChange={(e) => setEditNoticeDetail(e.target.value)}
+                              placeholder={tr(
+                                'Penjelasan pemberitahuan saat foto diklik...',
+                                '点击照片时显示的通知详细说明...'
+                              )}
+                              className="w-full px-2.5 py-1.5 text-xs border border-slate-300 rounded-md resize-y"
+                            />
                             <div className="flex items-center gap-2">
                               <button
                                 type="button"
@@ -728,6 +1047,14 @@ export function CollageManagerModal({
                               {item.caption
                                 ? collageText(item.caption)
                                 : tr('Tanpa keterangan tambahan', '无附加说明')}
+                            </div>
+                            <div className="text-[11px] text-[#2563A6] mt-0.5 line-clamp-1">
+                              {item.noticeDetail?.trim()
+                                ? `${tr('Pemberitahuan', '通知')}: ${collageText(item.noticeDetail)}`
+                                : tr(
+                                    'Menggunakan penjelasan pemberitahuan standar',
+                                    '使用默认通知说明'
+                                  )}
                             </div>
                             <div className="text-[11px] text-slate-400 mt-1">
                               {tr('Diunggah oleh', '上传者')} {item.createdByName}
@@ -763,6 +1090,9 @@ export function CollageManagerModal({
                               setEditingId(item.id || null);
                               setEditTitle(item.title);
                               setEditCaption(item.caption || '');
+                              setEditNoticeDetail(
+                                item.noticeDetail || resolveCollageNoticeDetail(item)
+                              );
                             }}
                             className="px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-[#2563A6] hover:bg-sky-50 cursor-pointer"
                           >

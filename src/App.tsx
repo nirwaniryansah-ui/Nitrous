@@ -21,6 +21,7 @@ import {
   subscribeSystemSettings,
 } from './lib/dbService';
 import { listCollagePhotos, subscribeCollagePhotos } from './lib/collageService';
+import { listScoreRecords, subscribeScoreRecords } from './lib/scoreService';
 import { CollageManagerModal } from './components/CollageGallery';
 import { SafetyVideoManagerModal } from './components/SafetyVideoManagerModal';
 import {
@@ -39,6 +40,7 @@ import type {
   OrgMember,
   ProductMaster,
   QualityDocument,
+  ScoreRecord,
   StockpileTarget,
   SystemSettings,
 } from './types/qmgp';
@@ -62,6 +64,9 @@ const CapaManagementView = lazy(() =>
 );
 const GmgpDocumentCenterView = lazy(() =>
   import('./components/GmgpDocCenterView').then((m) => ({ default: m.GmgpDocumentCenterView }))
+);
+const ScoreDashboardView = lazy(() =>
+  import('./components/ScoreDashboardView').then((m) => ({ default: m.ScoreDashboardView }))
 );
 const AiAssistantView = lazy(() =>
   import('./components/AiAssistantView').then((m) => ({ default: m.AiAssistantView }))
@@ -103,6 +108,7 @@ function MainWorkspace() {
   const [orgMembers, setOrgMembers] = useState<OrgMember[]>([]);
   const [stockpileTargets, setStockpileTargets] = useState<StockpileTarget[]>([]);
   const [collagePhotos, setCollagePhotos] = useState<CollagePhoto[]>([]);
+  const [scoreRecords, setScoreRecords] = useState<ScoreRecord[]>([]);
   const [settings, setSettings] = useState<SystemSettings | null>(null);
 
   const [loadingData, setLoadingData] = useState(true);
@@ -180,6 +186,7 @@ function MainWorkspace() {
         { label: 'Target Stockpile', run: listStockpileTargets() },
         { label: 'Pengaturan Sistem', run: getSystemSettings() },
         { label: 'Kolase Foto', run: listCollagePhotos() },
+        { label: 'SCORE', run: listScoreRecords() },
       ];
 
       const results = await Promise.allSettled(loaders.map((l) => l.run));
@@ -205,6 +212,7 @@ function MainWorkspace() {
       pick<StockpileTarget[]>(8, setStockpileTargets);
       pick<SystemSettings | null>(9, setSettings);
       pick<CollagePhoto[]>(10, setCollagePhotos);
+      pick<ScoreRecord[]>(11, setScoreRecords);
 
       if (failedLabels.length > 0) {
         setDataLoadError(
@@ -236,9 +244,13 @@ function MainWorkspace() {
       const unsubCollage = subscribeCollagePhotos((livePhotos) => {
         setCollagePhotos(livePhotos);
       });
+      const unsubScores = subscribeScoreRecords((liveScores) => {
+        setScoreRecords(liveScores);
+      });
       return () => {
         unsubSettings();
         unsubCollage();
+        unsubScores();
       };
     }
   }, [authReady, user, profile, loadAllData]);
@@ -562,6 +574,29 @@ function MainWorkspace() {
 
         {activeModule === 'gmgp_docs' && <GmgpDocumentCenterView />}
 
+        {(activeModule === 'score_dashboard' ||
+          activeModule === 'score_jenis' ||
+          activeModule === 'score_penghargaan') && (
+          <ScoreDashboardView
+            initialTab={
+              activeModule === 'score_jenis'
+                ? 'jenis'
+                : activeModule === 'score_penghargaan'
+                ? 'penghargaan'
+                : 'dashboard'
+            }
+            records={scoreRecords}
+            orgMembers={orgMembers}
+            onRefresh={loadAllData}
+            onOpenScreenSaver={() => setScreenSaverOpen(true)}
+            onChangeTab={(tab) => {
+              if (tab === 'jenis') setActiveModule('score_jenis');
+              else if (tab === 'penghargaan') setActiveModule('score_penghargaan');
+              else setActiveModule('score_dashboard');
+            }}
+          />
+        )}
+
         {activeModule === 'ai' && (
           <AiAssistantView
             inspections={inspections}
@@ -621,6 +656,7 @@ function MainWorkspace() {
           documents={documents}
           photos={photos}
           collagePhotos={collagePhotos}
+          scoreRecords={scoreRecords}
           isAdmin={permissions.canManageSettings}
           canEditMading={permissions.canManageSettings || permissions.canEvaluateInspection}
           onOpenCollageManager={() => setCollageManagerOpen(true)}

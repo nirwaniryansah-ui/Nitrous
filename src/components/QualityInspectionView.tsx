@@ -74,9 +74,16 @@ interface PendingDefectPhoto {
 
 const PAGE_SIZE = 10;
 
-function getLocalDateTimeValue(date = new Date()): string {
+function getLocalDateValue(date = new Date()): string {
   const pad = (n: number) => String(n).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function getCurrentLocalShift(): WorkShift {
+  const hour = new Date().getHours();
+  if (hour >= 8 && hour < 16) return 'PAGI';
+  if (hour >= 16 && hour < 24) return 'SORE';
+  return 'MALAM';
 }
 
 export function QualityInspectionView({
@@ -109,10 +116,8 @@ export function QualityInspectionView({
   const [previewPhoto, setPreviewPhoto] = useState<InspectionPhoto | null>(null);
 
   // A. Total Inspeksi Harian (1. Penerimaan, 2. Baja Export)
-  const [inspectionDate, setInspectionDate] = useState(() => getLocalDateTimeValue());
-  const [shift, setShift] = useState<WorkShift>(() =>
-    detectShiftFromDateTime(getLocalDateTimeValue())
-  );
+  const [inspectionDate, setInspectionDate] = useState(() => getLocalDateValue());
+  const [shift, setShift] = useState<WorkShift>(() => getCurrentLocalShift());
   const [category, setCategory] = useState<ProductCategory>('BAJA LEBAR');
   const [groupUnit, setGroupUnit] = useState<InspectionGroupUnit>('GRUP A');
   const [unit, setUnit] = useState('Lembar');
@@ -228,12 +233,12 @@ export function QualityInspectionView({
       if (accPenerimaan < shiftStockpile.targetBars) {
         missedTargets.push(
           tr(
-            `Penerimaan ${groupUnit} (${shiftMeta.labelId}): ${accPenerimaan} / ${shiftStockpile.targetBars} btg (${penerimaanTargetPct}% dari target ${PENERIMAAN_STOCKPILE_TARGET_PCT}% stockpile ${shiftStockpile.isPerShift ? shiftMeta.labelId.toLowerCase() : 'harian'})`,
-            `入库检验 ${groupUnitLabel(groupUnit)}（${shiftMeta.labelZh}）：${accPenerimaan} / ${shiftStockpile.targetBars} 支（达到${shiftStockpile.isPerShift ? shiftMeta.labelZh : '当日'}料场 ${PENERIMAAN_STOCKPILE_TARGET_PCT}% 目标的 ${penerimaanTargetPct}%）`
+            `Penerimaan ${groupUnit} (${shiftMeta.labelId}): ${accPenerimaan} / ${shiftStockpile.incomingBars} btg = ${penerimaanSharePct}% (target ${PENERIMAAN_STOCKPILE_TARGET_PCT}% = ${shiftStockpile.targetBars} btg dari stockpile ${shiftStockpile.isPerShift ? shiftMeta.labelId.toLowerCase() : 'harian'})`,
+            `入库检验 ${groupUnitLabel(groupUnit)}（${shiftMeta.labelZh}）：${accPenerimaan} / ${shiftStockpile.incomingBars} 支 = ${penerimaanSharePct}%（${shiftStockpile.isPerShift ? shiftMeta.labelZh : '当日'}料场 ${PENERIMAAN_STOCKPILE_TARGET_PCT}% 目标为 ${shiftStockpile.targetBars} 支）`
           )
         );
         if (penerimaanTargetPct < 50) {
-          belowHalfTargets.push(`${tr('Penerimaan', '入库检验')} (${penerimaanTargetPct}%)`);
+          belowHalfTargets.push(`${tr('Penerimaan', '入库检验')} (${penerimaanSharePct}%)`);
         }
       }
     }
@@ -387,7 +392,8 @@ export function QualityInspectionView({
   const resetForm = () => {
     severeDefectFiles.forEach((f) => URL.revokeObjectURL(f.preview));
     mediumDefectFiles.forEach((f) => URL.revokeObjectURL(f.preview));
-    setInspectionDate(new Date().toISOString().slice(0, 16));
+    setInspectionDate(getLocalDateValue());
+    setShift(getCurrentLocalShift());
     setPenanggungJawabName('');
     setPenanggungJawabIdCard('');
     setWakilPenanggungJawabName('');
@@ -1032,17 +1038,11 @@ export function QualityInspectionView({
             )}
           >
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-              <Field label={tr('Tanggal & Waktu Inspeksi', '检验日期与时间')}>
+              <Field label={tr('Tanggal Inspeksi', '检验日期')}>
                 <input
-                  type="datetime-local"
-                  value={inspectionDate}
-                  onChange={(e) => {
-                    const nextVal = e.target.value;
-                    setInspectionDate(nextVal);
-                    if (nextVal) {
-                      setShift(detectShiftFromDateTime(nextVal));
-                    }
-                  }}
+                  type="date"
+                  value={inspectionDate.slice(0, 10)}
+                  onChange={(e) => setInspectionDate(e.target.value)}
                   className="input-field font-mono"
                   required
                 />
@@ -1080,8 +1080,8 @@ export function QualityInspectionView({
                 </div>
                 <p className="text-[11px] text-slate-600">
                   {tr(
-                    `Terdeteksi otomatis dari waktu inspeksi: ${shiftMeta.labelId} (${shiftMeta.hours}). Pilih shift lain jika menginput susulan.`,
-                    `已根据检验时间自动判定：${shiftMeta.labelZh}（${shiftMeta.hours}）。如为补录数据可手动调整班次。`
+                    `Shift terpilih: ${shiftMeta.labelId} (${shiftMeta.hours}). Pilih shift sesuai jadwal kerja grup.`,
+                    `当前选择班次：${shiftMeta.labelZh}（${shiftMeta.hours}）。请根据班组排班选择对应班次。`
                   )}
                 </p>
               </div>
@@ -1251,16 +1251,33 @@ export function QualityInspectionView({
                     <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                       <div className="text-[11px] text-slate-500">
                         {tr(
-                          `Penerimaan ${groupUnit} · ${shiftMeta.labelId} (45%)`,
-                          `${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}入库（45%）`
+                          `Penerimaan ${groupUnit} · ${shiftMeta.labelId} (Target ${PENERIMAAN_STOCKPILE_TARGET_PCT}%)`,
+                          `${groupUnitLabel(groupUnit)} ${shiftMeta.labelZh}入库（目标 ${PENERIMAAN_STOCKPILE_TARGET_PCT}%）`
                         )}
                       </div>
-                      <div className="font-mono font-bold text-[#102A43] mt-0.5 tabular-nums">
+                      <div
+                        className={`font-mono font-bold mt-0.5 tabular-nums ${
+                          liveTargetEval.penerimaanSharePct !== undefined &&
+                          liveTargetEval.penerimaanSharePct < PENERIMAAN_STOCKPILE_TARGET_PCT
+                            ? 'text-red-700'
+                            : liveTargetEval.penerimaanSharePct !== undefined
+                            ? 'text-emerald-700'
+                            : 'text-[#102A43]'
+                        }`}
+                      >
                         {liveTargetEval.accPenerimaan.toLocaleString(dateLocale)}
-                        {liveTargetEval.shiftStockpile.incomingBars > 0 && liveTargetEval.shiftStockpile.targetBars > 0
-                          ? ` / ${liveTargetEval.shiftStockpile.targetBars.toLocaleString(dateLocale)} ${tr('btg', '支')} (${liveTargetEval.penerimaanTargetPct}%)`
+                        {liveTargetEval.shiftStockpile.incomingBars > 0
+                          ? ` / ${liveTargetEval.shiftStockpile.incomingBars.toLocaleString(dateLocale)} ${tr('btg', '支')} (${liveTargetEval.penerimaanSharePct ?? 0}%)`
                           : ` ${tr('btg', '支')}`}
                       </div>
+                      {liveTargetEval.shiftStockpile.incomingBars > 0 && liveTargetEval.shiftStockpile.targetBars > 0 && (
+                        <div className="text-[10px] text-slate-500 mt-0.5 tabular-nums">
+                          {tr(
+                            `Target ${PENERIMAAN_STOCKPILE_TARGET_PCT}%: ${liveTargetEval.shiftStockpile.targetBars.toLocaleString(dateLocale)} btg · Rumus: Grup ÷ Stockpile`,
+                            `目标 ${PENERIMAAN_STOCKPILE_TARGET_PCT}%：${liveTargetEval.shiftStockpile.targetBars.toLocaleString(dateLocale)} 支 · 公式：班组÷料场`
+                          )}
+                        </div>
+                      )}
                     </div>
                     <div className="p-2.5 rounded-lg bg-white/90 border border-slate-200">
                       <div className="text-[11px] text-slate-500">
@@ -1769,7 +1786,7 @@ export function QualityInspectionView({
                       {ins.inspectionNumber}
                     </td>
                     <td className="py-3 px-4 font-mono text-xs text-slate-600 whitespace-nowrap">
-                      <div>{(ins.inspectionDate || '').replace('T', ' ').slice(0, 16)}</div>
+                      <div>{(ins.inspectionDate || '').slice(0, 10)}</div>
                       {(() => {
                         const s = getShiftMeta(ins.shift || detectShiftFromDateTime(ins.inspectionDate));
                         return (
@@ -1992,7 +2009,7 @@ export function QualityInspectionView({
                   {selectedInspection.groupUnit ? ` (${groupUnitLabel(selectedInspection.groupUnit)})` : ''}
                 </h3>
                 <div className="text-xs text-slate-500 mt-1">
-                  {tr('Tanggal', '日期')}: {(selectedInspection.inspectionDate || '').replace('T', ' ').slice(0, 16)}
+                  {tr('Tanggal', '日期')}: {(selectedInspection.inspectionDate || '').slice(0, 10)}
                   {(() => {
                     const s = getShiftMeta(
                       selectedInspection.shift || detectShiftFromDateTime(selectedInspection.inspectionDate)

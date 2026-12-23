@@ -1329,6 +1329,7 @@ export interface CollagePhoto {
   organizationId: typeof ORG_ID;
   title: string;
   caption?: string;
+  noticeDetail?: string;
   imageUrl: string;
   storagePath?: string;
   sortOrder: number;
@@ -1341,36 +1342,49 @@ export interface CollagePhoto {
 export const DEFAULT_COLLAGE_PRESETS: Array<{
   title: string;
   caption: string;
+  noticeDetail: string;
   imageUrl: string;
 }> = [
   {
     title: 'Kebersamaan Tim Divisi QM-GP',
     caption: 'Solidaritas dan semangat kerja sama seluruh karyawan Divisi QM-GP dalam menjaga mutu.',
+    noticeDetail:
+      'Pemberitahuan Budaya Tim: Kebersamaan dan komunikasi lintas grup (Grup A, B, dan C) menjadi fondasi utama keberhasilan pemeriksaan kualitas di Divisi QM-GP PT. TTRI. Seluruh personel diharapkan saling mendukung saat pergantian shift, menjaga etika kerja, serta memastikan informasi temuan lapangan tersampaikan secara jelas dan akurat.',
     imageUrl: '/collage-preset-5.jpg',
   },
   {
     title: 'Apresiasi Karyawan Berprestasi QM-GP',
     caption: 'Penghargaan atas dedikasi, disiplin, dan pencapaian kinerja unggul karyawan terbaik.',
+    noticeDetail:
+      'Pemberitahuan Penghargaan & Motivasi: Divisi QM-GP memberikan apresiasi resmi kepada karyawan yang menunjukkan konsistensi disiplin kerja, kepatuhan K3, serta ketelitian tinggi dalam inspeksi kualitas baja. Program evaluasi kinerja dilakukan secara berkala untuk mendorong seluruh anggota tim mencapai target operasional dengan integritas penuh.',
     imageUrl: '/collage-preset-6.jpg',
   },
   {
     title: 'Area Pemeriksaan Slab Baja',
     caption: 'Pengawasan mutu visual dan dimensi slab baja di kawasan PT IMIP.',
+    noticeDetail:
+      'Pemberitahuan Operasional Area Stockpile: Seluruh kegiatan inspeksi visual permukaan dan pengukuran dimensi slab baja wajib dilakukan di jalur aman dengan APD lengkap. Pastikan area penumpukan tertata rapi, pencatatan hasil penerimaan stockpile terinput sesuai shift yang berjalan, dan setiap kendala lokasi atau crane segera dilaporkan kepada Penanggung Jawab grup.',
     imageUrl: '/bg-imip-slab-1.jpg',
   },
   {
     title: 'Jalur Inspeksi & Pengujian Material',
     caption: 'Pemeriksaan terpadu Baja Lebar, Balok, dan Bulat sesuai standar PT. TTRI.',
+    noticeDetail:
+      'Pemberitahuan Standar Pemeriksaan Terpadu: Setiap produk Baja Lebar, Baja Balok, dan Baja Bulat harus melalui tahapan pemeriksaan sesuai SOP dan instruksi kerja resmi PT. TTRI. Penguji wajib memeriksa jumlah pemeriksaan secara objektif, memverifikasi kesesuaian spesifikasi sebelum pelepasan material, serta menjaga kelancaran arus jalur inspeksi.',
     imageUrl: '/bg-imip-slab-2.jpg',
   },
   {
     title: 'Koordinasi & Keselamatan Tim QM-GP',
     caption: 'Briefing keselamatan K3 dan sinkronisasi target kerja harian antar grup.',
+    noticeDetail:
+      'Pemberitahuan Koordinasi & K3 Harian: Sebelum memulai pekerjaan di setiap shift, seluruh grup wajib melaksanakan briefing K3 dan sinkronisasi target pemeriksaan harian. Terapkan prinsip kehati-hatian dan metode Shisa Kanko (Lihat, Tunjuk, Ucapkan) saat berada di sekitar alat berat, crane, serta area lalu lintas material baja.',
     imageUrl: '/collage-preset-3.jpg',
   },
   {
     title: 'Pengendalian Kualitas Produk Baja',
     caption: 'Verifikasi hasil ukur dan dokumentasi mutu sebelum pengiriman.',
+    noticeDetail:
+      'Pemberitahuan Pengendalian Mutu Akhir: Dokumentasi hasil ukur, foto bukti kondisi lapangan, serta status kelayakan produk wajib diverifikasi dengan teliti sebelum material dikirim ke pelanggan maupun area lanjutan. Jangan pernah menunda pelaporan cacat produk atau mengabaikan deviasi ukuran guna menjaga reputasi mutu PT. TTRI.',
     imageUrl: '/collage-preset-4.jpg',
   },
 ];
@@ -1558,3 +1572,173 @@ export function formatCodeNumber(prefix: string): string {
   const seq = String(Math.floor(100 + Math.random() * 900));
   return `${prefix}-${y}${m}${day}-${seq}`;
 }
+
+export type ScoreSection = 'JENIS' | 'PENGHARGAAN';
+
+export type ScoreJenisCategory =
+  | 'perbaikan_teknis'
+  | 'resiko_kesehatan'
+  | 'resiko_keselamatan'
+  | 'manajemen_tetap'
+  | 'tanda_penanda'
+  | 'perhatian_perempuan'
+  | 'sop_visual';
+
+export type ScoreAwardCategory =
+  | 'saran_proyek'
+  | 'ide_emas'
+  | 'perbaikan_unggulan';
+
+export type ScoreSubCategory = ScoreJenisCategory | ScoreAwardCategory;
+
+export type ScoreSubmissionType = 'INDIVIDU' | 'TIM';
+
+export interface ScoreCategoryMeta<T extends string = string> {
+  id: T;
+  number?: number;
+  label: string;
+  shortLabel: string;
+  zhLabel: string;
+  description: string;
+  zhDescription: string;
+}
+
+export const SCORE_JENIS_CATEGORIES: ScoreCategoryMeta<ScoreJenisCategory>[] = [
+  {
+    id: 'perbaikan_teknis',
+    number: 1,
+    label: '1. Jenis Perbaikan Teknis',
+    shortLabel: 'Perbaikan Teknis',
+    zhLabel: '1. 技术改善类',
+    description: 'Inovasi alat bantu, metode kerja, efisiensi proses, dan peningkatan mutu teknis di lapangan.',
+    zhDescription: '工具改进、作业方法优化、效率提升及现场技术质量改善。',
+  },
+  {
+    id: 'resiko_kesehatan',
+    number: 2,
+    label: '2. Jenis Resiko Terhadap Kesehatan',
+    shortLabel: 'Resiko Kesehatan',
+    zhLabel: '2. 健康风险类',
+    description: 'Perbaikan ergonomi, pengurangan paparan debu, kebisingan, panas, serta kenyamanan kerja.',
+    zhDescription: '改善人机工学、降低粉尘噪音高温暴露及提升职业健康环境。',
+  },
+  {
+    id: 'resiko_keselamatan',
+    number: 3,
+    label: '3. Jenis Resiko Terhadap Keselamatan',
+    shortLabel: 'Resiko Keselamatan',
+    zhLabel: '3. 安全风险类',
+    description: 'Mitigasi bahaya K3, pengamanan mesin, jalur evakuasi, dan pencegahan kecelakaan kerja.',
+    zhDescription: '安全隐患治理、设备防护、安全通道完善及事故预防改善。',
+  },
+  {
+    id: 'manajemen_tetap',
+    number: 4,
+    label: '4. Manajemen Tetap',
+    shortLabel: 'Manajemen Tetap',
+    zhLabel: '4. 定置管理类',
+    description: 'Penataan tempat kerja (5S/5R), penempatan alat dan material baku yang terstandar.',
+    zhDescription: '现场 5S 整理整顿、工具及物料定置定位标准化管理。',
+  },
+  {
+    id: 'tanda_penanda',
+    number: 5,
+    label: '5. Jenis Tanda Penanda',
+    shortLabel: 'Tanda Penanda',
+    zhLabel: '5. 标识标牌类',
+    description: 'Pembuatan atau perbaikan rambu keselamatan, label identifikasi material, dan marka lantai.',
+    zhDescription: '安全警示标识、物料识别标签及地面划线标识优化。',
+  },
+  {
+    id: 'perhatian_perempuan',
+    number: 6,
+    label: '6. Perhatian Terhadap Perempuan',
+    shortLabel: 'Perhatian Perempuan',
+    zhLabel: '6. 女性关怀类',
+    description: 'Fasilitas kerja, kenyamanan, keselamatan, dan dukungan khusus bagi pekerja perempuan.',
+    zhDescription: '针对女性员工的工作设施改善、安全保障与人文关怀措施。',
+  },
+  {
+    id: 'sop_visual',
+    number: 7,
+    label: '7. SOP yang Divisualisasikan',
+    shortLabel: 'SOP Visual',
+    zhLabel: '7. 可视化 SOP 类',
+    description: 'Instruksi kerja dan SOP dalam bentuk papan visual, infografis, atau gambar panduan praktis.',
+    zhDescription: '将标准作业程序 (SOP) 与作业指导书转化为直观可视化看板。',
+  },
+];
+
+export const SCORE_AWARD_CATEGORIES: ScoreCategoryMeta<ScoreAwardCategory>[] = [
+  {
+    id: 'saran_proyek',
+    label: 'Penghargaan Saran Proyek',
+    shortLabel: 'Saran Proyek',
+    zhLabel: '项目建议奖',
+    description: 'Apresiasi bagi individu atau tim yang mengusulkan saran perbaikan proyek SCORE yang aplikatif.',
+    zhDescription: '表彰提出切实可行 SCORE 改善项目建议的个人或团队。',
+  },
+  {
+    id: 'ide_emas',
+    label: 'Penghargaan Ide Emas',
+    shortLabel: 'Ide Emas',
+    zhLabel: '金点子奖',
+    description: 'Penghargaan tertinggi untuk gagasan kreatif bernilai dampak besar bagi mutu, efisiensi, dan K3.',
+    zhDescription: '授予在质量、效率与安全方面产生重大价值的创意金点子。',
+  },
+  {
+    id: 'perbaikan_unggulan',
+    label: 'Penghargaan Perbaikan Unggulan (Ide Kolektif)',
+    shortLabel: 'Perbaikan Unggulan',
+    zhLabel: '优秀改善奖（集体创意）',
+    description: 'Penghargaan khusus bagi tim kolaboratif atas implementasi perbaikan kolektif terbaik.',
+    zhDescription: '表彰团队协作完成最佳集体改善项目的优秀群体。',
+  },
+];
+
+export interface ScoreParticipant {
+  name: string;
+  idCardNumber: string;
+  groupUnit?: string;
+}
+
+export interface ScoreRecord {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  section: ScoreSection;
+  subCategory: ScoreSubCategory;
+  title: string;
+  submissionType: ScoreSubmissionType;
+  teamName?: string;
+  groupUnit?: string;
+  participants: ScoreParticipant[];
+  participantSummary: string;
+  description?: string;
+  eventDate: string;
+  beforePhotoUrl: string;
+  afterPhotoUrl: string;
+  awardPhotoUrl?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export function getScoreCategoryMeta(
+  section: ScoreSection,
+  subCategory: ScoreSubCategory
+): ScoreCategoryMeta {
+  const pool =
+    section === 'JENIS' ? SCORE_JENIS_CATEGORIES : SCORE_AWARD_CATEGORIES;
+  return (
+    pool.find((c) => c.id === subCategory) || {
+      id: subCategory,
+      label: subCategory,
+      shortLabel: subCategory,
+      zhLabel: subCategory,
+      description: '',
+      zhDescription: '',
+    }
+  );
+}
+

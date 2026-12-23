@@ -5,21 +5,12 @@ import {
   CheckCircle2,
   Clock,
   Database,
+  PieChart,
   Save,
   Target,
   TrendingDown,
-  TrendingUp,
 } from 'lucide-react';
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
+import { PieChart3D } from './PieChart3D';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { saveStockpileTarget } from '../lib/dbService';
@@ -31,6 +22,7 @@ import {
   detectShiftFromDateTime,
   hasPerShiftProductTargets,
   resolveDailyTargets,
+  resolveShiftStockpileTarget,
   type InspectionGroupUnit,
   type InspectionRecord,
   type StockpileTarget,
@@ -49,6 +41,8 @@ interface TargetBarDatum {
   shortName: string;
   actual: number;
   target: number;
+  denominator?: number;
+  targetPct?: number;
   pct: number;
   hasTarget: boolean;
   met: boolean;
@@ -61,6 +55,7 @@ interface GroupPerformanceRow {
   group: InspectionGroupUnit;
   shiftsWorked: WorkShift[];
   penerimaanActual: number;
+  penerimaanStockpileBase: number;
   penerimaanTarget: number;
   penerimaanSharePct: number;
   penerimaanTargetPct: number;
@@ -102,11 +97,11 @@ function round2(v: number): number {
   return Math.round(v * 100) / 100;
 }
 
-function resolveBarColor(pct: number, hasTarget: boolean): string {
+function resolveBarColor(pct: number, hasTarget: boolean, targetPct = 100): string {
   if (!hasTarget) return '#94A3B8';
-  if (pct >= 100) return '#10B981'; // Hijau: Mencapai target
-  if (pct < 50) return '#B91C1C'; // Merah gelap: Di bawah setengah target (<50%)
-  return '#EF4444'; // Merah: Tidak mencapai target (<100%)
+  if (pct >= targetPct) return '#10B981'; // Hijau: Mencapai target
+  if (pct < targetPct / 2) return '#B91C1C'; // Merah gelap: Di bawah setengah target
+  return '#EF4444'; // Merah: Tidak mencapai target
 }
 
 export function InspectionTargetDashboard({
@@ -136,6 +131,7 @@ export function InspectionTargetDashboard({
   const [activeGroupChartMetric, setActiveGroupChartMetric] = useState<
     'penerimaan' | 'bajaExport' | 'bajaBalok' | 'bajaBulat'
   >('penerimaan');
+  const [selectedGroupShift, setSelectedGroupShift] = useState<'ALL' | WorkShift>('ALL');
 
   const currentStockpile = useMemo(
     () => stockpileTargets.find((s) => s.date === selectedDate) || null,
@@ -404,10 +400,11 @@ export function InspectionTargetDashboard({
         group: grp,
         shiftsWorked: [],
         penerimaanActual: 0,
-        penerimaanTarget,
+        penerimaanStockpileBase: 0,
+        penerimaanTarget: 0,
         penerimaanSharePct: 0,
         penerimaanTargetPct: 0,
-        penerimaanMet: hasStockpile ? false : null,
+        penerimaanMet: null,
         penerimaanBelowHalf: false,
         bajaExportActual: 0,
         bajaExportTargetGroup: bajaExportPerGroup,
@@ -493,6 +490,13 @@ export function InspectionTargetDashboard({
         )
       );
 
+    const hasPerShiftStockpile = Boolean(
+      currentStockpile &&
+        (typeof currentStockpile.shiftPagiBars === 'number' ||
+          typeof currentStockpile.shiftSoreBars === 'number' ||
+          typeof currentStockpile.shiftMalamBars === 'number')
+    );
+
     const groupRows: GroupPerformanceRow[] = ORG_OPERATIONAL_GROUPS.map((grp) => {
       const row = groupMap.get(grp)!;
       const useShiftTarget = resolvedTargets.isPerShiftConfigured && row.shiftsWorked.length > 0;
@@ -506,36 +510,71 @@ export function InspectionTargetDashboard({
         ? sumForShifts(resolvedTargets.shiftBulat, row.shiftsWorked)
         : bajaBulatPerGroup;
 
-      const pSharePct = stockpileTotal > 0 ? roundPct(row.penerimaanActual, stockpileTotal) : 0;
-      const pTargetPct = hasStockpile ? roundPct(row.penerimaanActual, penerimaanTarget) : 0;
-      const ePct = roundPct(row.bajaExportActual, expTarget);
-      const blkPct = roundPct(row.bajaBalokActual, blkTarget);
-      const bltPct = roundPct(row.bajaBulatActual, bltTarget);
+      let groupStockpileBase = 0;
+      let groupPenerimaanTarget = 0;
+      if (hasPerShiftStockpile && currentStockpile) {
+        if (row.shiftsWorked.length > 0) {
+          row.shiftsWorked.forEach((sh) => {
+            const s = resolveShiftStockpileTarget(currentStockpile, sh);
+            groupStockpileBase += s.incomingBars;
+            groupPenerimaanTarget += s.targetBars;
+          });
+          groupStockpileBase = round2(groupStockpileBase);
+          groupPenerimaanTarget = round2(groupPenerimaanTarget);
+        }
+      } else if (stockpileTotal > 0) {
+        // Legacy daily-only stockpile record: divide evenly by 3 shifts per shift worked
+        const shiftCount = Math.max(1, row.shiftsWorked.length);
+        groupStockpileBase = round2((stockpileTotal / 3) * shiftCount);
+        groupPenerimaanTarget = round2((penerimaanTarget / 3) * shiftCount);
+      }
 
-      const pMet = hasStockpile ? row.penerimaanActual >= penerimaanTarget : null;
-      const eMet = expTarget <= 0 || row.bajaExportActual >= expTarget;
-      const blkMet = blkTarget <= 0 || row.bajaBalokActual >= blkTarget;
-      const bltMet = bltTarget <= 0 || row.bajaBulatActual >= bltTarget;
+      const unloggedPerShift =
+        row.shiftsWorked.length === 0 &&
+        (hasPerShiftStockpile || resolvedTargets.isPerShiftConfigured);
+
+      const finalExpTarget = unloggedPerShift ? 0 : expTarget;
+      const finalBlkTarget = unloggedPerShift ? 0 : blkTarget;
+      const finalBltTarget = unloggedPerShift ? 0 : bltTarget;
+
+      const hasGroupStockpile = !unloggedPerShift && groupStockpileBase > 0 && groupPenerimaanTarget > 0;
+      const pSharePct =
+        !unloggedPerShift && groupStockpileBase > 0
+          ? roundPct(row.penerimaanActual, groupStockpileBase)
+          : 0;
+      const pTargetPct = hasGroupStockpile
+        ? roundPct(row.penerimaanActual, groupPenerimaanTarget)
+        : 0;
+      const ePct = roundPct(row.bajaExportActual, finalExpTarget);
+      const blkPct = roundPct(row.bajaBalokActual, finalBlkTarget);
+      const bltPct = roundPct(row.bajaBulatActual, finalBltTarget);
+
+      const pMet = hasGroupStockpile ? row.penerimaanActual >= groupPenerimaanTarget : null;
+      const eMet = finalExpTarget <= 0 || row.bajaExportActual >= finalExpTarget;
+      const blkMet = finalBlkTarget <= 0 || row.bajaBalokActual >= finalBlkTarget;
+      const bltMet = finalBltTarget <= 0 || row.bajaBulatActual >= finalBltTarget;
 
       return {
         ...row,
-        bajaExportTargetGroup: expTarget,
-        bajaBalokTargetGroup: blkTarget,
-        bajaBulatTargetGroup: bltTarget,
+        penerimaanStockpileBase: unloggedPerShift ? 0 : groupStockpileBase,
+        penerimaanTarget: unloggedPerShift ? 0 : groupPenerimaanTarget,
+        bajaExportTargetGroup: finalExpTarget,
+        bajaBalokTargetGroup: finalBlkTarget,
+        bajaBulatTargetGroup: finalBltTarget,
         penerimaanSharePct: pSharePct,
         penerimaanTargetPct: pTargetPct,
         penerimaanMet: pMet,
-        penerimaanBelowHalf: hasStockpile ? pTargetPct < 50 : false,
+        penerimaanBelowHalf: hasGroupStockpile ? pTargetPct < 50 : false,
         bajaExportPct: ePct,
         bajaExportMet: eMet,
-        bajaExportBelowHalf: expTarget > 0 && ePct < 50,
+        bajaExportBelowHalf: finalExpTarget > 0 && ePct < 50,
         bajaBalokPct: blkPct,
         bajaBalokMet: blkMet,
-        bajaBalokBelowHalf: blkTarget > 0 && blkPct < 50,
+        bajaBalokBelowHalf: finalBlkTarget > 0 && blkPct < 50,
         bajaBulatPct: bltPct,
         bajaBulatMet: bltMet,
-        bajaBulatBelowHalf: bltTarget > 0 && bltPct < 50,
-        overallMet: (pMet === null ? true : pMet) && eMet && blkMet && bltMet,
+        bajaBulatBelowHalf: finalBltTarget > 0 && bltPct < 50,
+        overallMet: unloggedPerShift ? true : (pMet === null ? true : pMet) && eMet && blkMet && bltMet,
       };
     });
 
@@ -551,15 +590,17 @@ export function InspectionTargetDashboard({
         shortName: tr('Penerimaan 45%', '入库 45%'),
         actual: totalPenerimaan,
         target: penerimaanTarget,
-        pct: totalPenerimaanTargetPct,
+        denominator: stockpileTotal,
+        targetPct: 45,
+        pct: totalPenerimaanSharePct,
         hasTarget: hasStockpile,
         met: hasStockpile && totalPenerimaan >= penerimaanTarget,
         belowHalf: hasStockpile && totalPenerimaanTargetPct < 50,
         unitLabel: tr('btg', '支'),
         extraNote: hasStockpile
           ? tr(
-              `${totalPenerimaanSharePct}% dari ${stockpileTotal.toLocaleString(dateLocale)} btg stockpile`,
-              `占料场总入库 ${stockpileTotal.toLocaleString(dateLocale)} 支的 ${totalPenerimaanSharePct}%`
+              `Target 45%: ${penerimaanTarget.toLocaleString(dateLocale)} btg · Rumus: Penerimaan ÷ Stockpile`,
+              `目标 45%：${penerimaanTarget.toLocaleString(dateLocale)} 支 · 公式：入库÷料场`
             )
           : tr('Menunggu input stockpile Admin', '等待管理员录入料场数据'),
       },
@@ -658,70 +699,165 @@ export function InspectionTargetDashboard({
 
   const groupChartData = useMemo(() => {
     const isPerShift = resolvedTargets.isPerShiftConfigured;
+    const shiftShort = (sh: WorkShift) =>
+      sh === 'PAGI'
+        ? tr('Shift Pagi', '早班')
+        : sh === 'SORE'
+        ? tr('Shift Sore', '中班')
+        : tr('Shift Malam', '夜班');
 
-    return analytics.groupRows.map((row) => {
+    const getShiftProductTarget = (
+      mapObj: { pagi: number; sore: number; malam: number },
+      sh: WorkShift
+    ) => (sh === 'PAGI' ? mapObj.pagi : sh === 'SORE' ? mapObj.sore : mapObj.malam);
+
+    return ORG_OPERATIONAL_GROUPS.map((grp) => {
+      const row = analytics.groupRows.find((r) => r.group === grp)!;
+      const isFilteredShift = selectedGroupShift !== 'ALL';
+
+      const shiftIns = isFilteredShift
+        ? dayInspections.filter(
+            (ins) =>
+              ins.groupUnit === grp &&
+              (ins.shift || detectShiftFromDateTime(ins.inspectionDate)) === selectedGroupShift
+          )
+        : [];
+
+      const actualPenerimaan = isFilteredShift
+        ? shiftIns.reduce((acc, ins) => acc + (ins.dailyInspection?.penerimaan ?? 0), 0)
+        : row.penerimaanActual;
+      const actualExport = isFilteredShift
+        ? shiftIns.reduce((acc, ins) => acc + (ins.dailyInspection?.bajaExport ?? 0), 0)
+        : row.bajaExportActual;
+      const actualBalok = isFilteredShift
+        ? shiftIns
+            .filter((ins) => ins.category === 'BAJA BALOK')
+            .reduce((acc, ins) => acc + (ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0), 0)
+        : row.bajaBalokActual;
+      const actualBulat = isFilteredShift
+        ? shiftIns
+            .filter((ins) => ins.category === 'BAJA BULAT')
+            .reduce((acc, ins) => acc + (ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0), 0)
+        : row.bajaBulatActual;
+
+      const shiftBadgeLabel = isFilteredShift
+        ? shiftShort(selectedGroupShift)
+        : row.shiftsWorked.length > 0
+        ? row.shiftsWorked.map(shiftShort).join(' + ')
+        : tr('Belum ada shift', '暂无班次数据');
+
       if (activeGroupChartMetric === 'penerimaan') {
+        const shiftStk = isFilteredShift
+          ? resolveShiftStockpileTarget(currentStockpile, selectedGroupShift)
+          : {
+              incomingBars: row.penerimaanStockpileBase,
+              targetBars: row.penerimaanTarget,
+              isPerShift: true,
+            };
+        const hasBase = shiftStk.incomingBars > 0 && shiftStk.targetBars > 0;
+        const pct = hasBase ? roundPct(actualPenerimaan, shiftStk.incomingBars) : 0;
+        const targetPct45 = hasBase ? roundPct(actualPenerimaan, shiftStk.targetBars) : 0;
+
         return {
-          group: groupUnitLabel(row.group),
-          actual: row.penerimaanActual,
-          target: row.penerimaanTarget,
-          pct: row.penerimaanTargetPct,
-          hasTarget: analytics.hasStockpile,
-          met: Boolean(row.penerimaanMet),
-          belowHalf: row.penerimaanBelowHalf,
-          extra: analytics.hasStockpile
+          group: groupUnitLabel(grp),
+          shiftLabel: shiftBadgeLabel,
+          actual: actualPenerimaan,
+          target: shiftStk.incomingBars,
+          targetBars: shiftStk.targetBars,
+          targetPct: 45,
+          pct,
+          hasTarget: hasBase,
+          met: hasBase && actualPenerimaan >= shiftStk.targetBars,
+          belowHalf: hasBase && targetPct45 < 50,
+          extra: hasBase
             ? tr(
-                `${row.penerimaanSharePct}% dari Stockpile (Target 45%)`,
-                `占料场总入库的 ${row.penerimaanSharePct}%（目标 45%）`
+                `Target 45%: ${shiftStk.targetBars.toLocaleString(dateLocale)} btg (${shiftBadgeLabel})`,
+                `目标 45%：${shiftStk.targetBars.toLocaleString(dateLocale)} 支（${shiftBadgeLabel}）`
               )
-            : tr('Menunggu input Stockpile Admin', '等待管理员录入料场数据'),
+            : row.shiftsWorked.length === 0 && !isFilteredShift
+            ? tr('Belum ada input shift grup ini', '该班组尚未录入班次数据')
+            : tr('Menunggu input Stockpile shift Admin', '等待管理员录入班次料场数据'),
         };
       }
+
       if (activeGroupChartMetric === 'bajaExport') {
+        const targetVal = isFilteredShift
+          ? isPerShift
+            ? getShiftProductTarget(resolvedTargets.shiftExport, selectedGroupShift)
+            : resolvedTargets.bajaExportPerGroup
+          : row.bajaExportTargetGroup;
+        const pct = roundPct(actualExport, targetVal);
         return {
-          group: groupUnitLabel(row.group),
-          actual: row.bajaExportActual,
-          target: row.bajaExportTargetGroup,
-          pct: row.bajaExportPct,
-          hasTarget: row.bajaExportTargetGroup > 0,
-          met: row.bajaExportMet,
-          belowHalf: row.bajaExportBelowHalf,
+          group: groupUnitLabel(grp),
+          shiftLabel: shiftBadgeLabel,
+          actual: actualExport,
+          target: targetVal,
+          pct,
+          hasTarget: targetVal > 0,
+          met: targetVal <= 0 || actualExport >= targetVal,
+          belowHalf: targetVal > 0 && pct < 50,
           extra: tr(
-            `Target ${isPerShift ? 'Shift' : 'Grup'}: ${row.bajaExportTargetGroup.toLocaleString(dateLocale)} btg`,
-            `${isPerShift ? '班次' : '班组'}目标：${row.bajaExportTargetGroup.toLocaleString(dateLocale)} 支`
+            `Target ${isPerShift ? shiftBadgeLabel : 'Grup'}: ${targetVal.toLocaleString(dateLocale)} btg`,
+            `${isPerShift ? shiftBadgeLabel : '班组'}目标：${targetVal.toLocaleString(dateLocale)} 支`
           ),
         };
       }
+
       if (activeGroupChartMetric === 'bajaBalok') {
+        const targetVal = isFilteredShift
+          ? isPerShift
+            ? getShiftProductTarget(resolvedTargets.shiftBalok, selectedGroupShift)
+            : resolvedTargets.bajaBalokPerGroup
+          : row.bajaBalokTargetGroup;
+        const pct = roundPct(actualBalok, targetVal);
         return {
-          group: groupUnitLabel(row.group),
-          actual: row.bajaBalokActual,
-          target: row.bajaBalokTargetGroup,
-          pct: row.bajaBalokPct,
-          hasTarget: row.bajaBalokTargetGroup > 0,
-          met: row.bajaBalokMet,
-          belowHalf: row.bajaBalokBelowHalf,
+          group: groupUnitLabel(grp),
+          shiftLabel: shiftBadgeLabel,
+          actual: actualBalok,
+          target: targetVal,
+          pct,
+          hasTarget: targetVal > 0,
+          met: targetVal <= 0 || actualBalok >= targetVal,
+          belowHalf: targetVal > 0 && pct < 50,
           extra: tr(
-            `Target ${isPerShift ? 'Shift' : 'Grup'}: ${row.bajaBalokTargetGroup.toLocaleString(dateLocale)} btg`,
-            `${isPerShift ? '班次' : '班组'}目标：${row.bajaBalokTargetGroup.toLocaleString(dateLocale)} 支`
+            `Target ${isPerShift ? shiftBadgeLabel : 'Grup'}: ${targetVal.toLocaleString(dateLocale)} btg`,
+            `${isPerShift ? shiftBadgeLabel : '班组'}目标：${targetVal.toLocaleString(dateLocale)} 支`
           ),
         };
       }
+
+      const targetVal = isFilteredShift
+        ? isPerShift
+          ? getShiftProductTarget(resolvedTargets.shiftBulat, selectedGroupShift)
+          : resolvedTargets.bajaBulatPerGroup
+        : row.bajaBulatTargetGroup;
+      const pct = roundPct(actualBulat, targetVal);
       return {
-        group: groupUnitLabel(row.group),
-        actual: row.bajaBulatActual,
-        target: row.bajaBulatTargetGroup,
-        pct: row.bajaBulatPct,
-        hasTarget: row.bajaBulatTargetGroup > 0,
-        met: row.bajaBulatMet,
-        belowHalf: row.bajaBulatBelowHalf,
+        group: groupUnitLabel(grp),
+        shiftLabel: shiftBadgeLabel,
+        actual: actualBulat,
+        target: targetVal,
+        pct,
+        hasTarget: targetVal > 0,
+        met: targetVal <= 0 || actualBulat >= targetVal,
+        belowHalf: targetVal > 0 && pct < 50,
         extra: tr(
-          `Target ${isPerShift ? 'Shift' : 'Grup'}: ${row.bajaBulatTargetGroup.toLocaleString(dateLocale)} btg`,
-          `${isPerShift ? '班次' : '班组'}目标：${row.bajaBulatTargetGroup.toLocaleString(dateLocale)} 支`
+          `Target ${isPerShift ? shiftBadgeLabel : 'Grup'}: ${targetVal.toLocaleString(dateLocale)} btg`,
+          `${isPerShift ? shiftBadgeLabel : '班组'}目标：${targetVal.toLocaleString(dateLocale)} 支`
         ),
       };
     });
-  }, [analytics, activeGroupChartMetric, resolvedTargets, tr, dateLocale, groupUnitLabel]);
+  }, [
+    analytics,
+    activeGroupChartMetric,
+    selectedGroupShift,
+    currentStockpile,
+    dayInspections,
+    resolvedTargets,
+    tr,
+    dateLocale,
+    groupUnitLabel,
+  ]);
 
   return (
     <div className="space-y-5">
@@ -1277,7 +1413,7 @@ export function InspectionTargetDashboard({
                     {item.actual.toLocaleString(dateLocale)}
                   </span>
                   <span className="text-xs text-slate-500 ml-1">
-                    / {item.hasTarget ? item.target.toLocaleString(dateLocale) : '-'} {item.unitLabel}
+                    / {item.hasTarget ? (item.denominator ?? item.target).toLocaleString(dateLocale) : '-'} {item.unitLabel}
                   </span>
                 </div>
                 <span
@@ -1299,7 +1435,7 @@ export function InspectionTargetDashboard({
                   className="h-full transition-all"
                   style={{
                     width: `${Math.min(100, Math.max(0, item.pct))}%`,
-                    backgroundColor: resolveBarColor(item.pct, item.hasTarget),
+                    backgroundColor: resolveBarColor(item.pct, item.hasTarget, item.targetPct ?? 100),
                   }}
                 />
               </div>
@@ -1323,240 +1459,159 @@ export function InspectionTargetDashboard({
         })}
       </div>
 
-      {/* Charts Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Chart 1: Overall Target Percentage (Line Chart) */}
+      {/* 3D Pie Charts Grid */}
+      <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
+        {/* Chart 1: Overall Target Percentage (3D Pie Charts) */}
         <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div>
               <h4 className="font-display font-bold text-sm text-[#102A43] flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[#2563A6]" />
+                <PieChart className="w-4 h-4 text-[#2563A6]" />
                 <span>
-                  {tr('Grafik Garis Capaian Target Harian Gabungan', '综合每日目标达成率趋势图')} ({selectedDate})
+                  {tr('Grafik Lingkaran 3D Capaian Target Harian Gabungan', '综合每日目标达成率 3D 饼图')} ({selectedDate})
                 </span>
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
                 {tr(
-                  'Garis dan titik grafik berwarna MERAH apabila belum mencapai target (100%), dan merah gelap pada titik < 50% (setengah target).',
-                  '未达目标 (100%) 时线条与节点呈红色；低于目标一半 (<50%) 时节点呈深红色。'
+                  'Berwarna HIJAU jika mencapai target, MERAH jika belum tercapai, dan merah gelap jika di bawah setengah target.',
+                  '达到目标显示绿色，未达标显示红色，低于目标一半显示深红色。'
                 )}
               </p>
             </div>
           </div>
 
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={analytics.overallBars}
-                margin={{ top: 14, right: 20, left: 0, bottom: 8 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis
-                  dataKey="shortName"
-                  tick={{ fontSize: 11, fill: '#334155', fontWeight: 600 }}
-                  padding={{ left: 16, right: 16 }}
-                />
-                <YAxis
-                  domain={[0, (dataMax: number) => Math.max(120, Math.ceil(dataMax / 20) * 20)]}
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fontSize: 11, fill: '#64748B' }}
-                />
-                <Tooltip
-                  formatter={(_val: any, _name: any, props: any) => {
-                    const p = props?.payload as TargetBarDatum;
-                    return [
-                      `${p.pct}% (${p.actual.toLocaleString(dateLocale)} / ${p.target.toLocaleString(dateLocale)} ${tr('btg', '支')})`,
-                      p.met
-                        ? tr('Tercapai', '已达标')
-                        : p.belowHalf
-                        ? tr('Di Bawah 50% Target', '低于目标 50%')
-                        : tr('Belum Target', '未达标'),
-                    ];
-                  }}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#CBD5E1',
-                    fontSize: '12px',
-                  }}
-                />
-                <ReferenceLine
-                  y={100}
-                  stroke="#059669"
-                  strokeDasharray="4 4"
-                  label={{ value: tr('Target 100%', '目标 100%'), position: 'insideTopRight', fill: '#059669', fontSize: 10 }}
-                />
-                <ReferenceLine
-                  y={50}
-                  stroke="#DC2626"
-                  strokeDasharray="3 3"
-                  label={{ value: tr('Min. 50%', '最低 50%'), position: 'insideBottomRight', fill: '#DC2626', fontSize: 10 }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="pct"
-                  stroke={
-                    analytics.overallBars.some((b) => b.hasTarget && !b.met)
-                      ? '#EF4444'
-                      : analytics.overallBars.some((b) => b.hasTarget)
-                      ? '#10B981'
-                      : '#94A3B8'
-                  }
-                  strokeWidth={3}
-                  dot={(dotProps: any) => {
-                    const { cx, cy, payload, index } = dotProps;
-                    if (typeof cx !== 'number' || typeof cy !== 'number') return <g key={index} />;
-                    const fill = resolveBarColor(payload.pct, payload.hasTarget);
-                    return (
-                      <circle
-                        key={`overall-dot-${index}`}
-                        cx={cx}
-                        cy={cy}
-                        r={6}
-                        fill={fill}
-                        stroke="#FFFFFF"
-                        strokeWidth={2}
-                      />
-                    );
-                  }}
-                  activeDot={{ r: 8, stroke: '#102A43', strokeWidth: 2 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+          <div className="grid grid-cols-2 gap-3">
+            {analytics.overallBars.map((item) => (
+              <PieChart3D
+                key={item.shortName}
+                label={item.shortName}
+                pct={item.pct}
+                actual={item.actual}
+                denominator={item.denominator ?? item.target}
+                unitLabel={item.unitLabel}
+                hasTarget={item.hasTarget}
+                met={item.met}
+                belowHalf={item.belowHalf}
+                targetPct={item.targetPct ?? 100}
+                targetBars={item.targetPct === 45 ? item.target : undefined}
+                badgeText={
+                  !item.hasTarget
+                    ? tr('Menunggu', '待设定')
+                    : item.met
+                    ? tr('Tercapai', '达标')
+                    : tr('Kurang', '未达')
+                }
+                extraNote={item.extraNote}
+                size="md"
+              />
+            ))}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-4 pt-1 text-[11px] text-slate-500">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
+              {tr('Tercapai', '已达标')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-500" />
+              {tr('Belum Target', '未达标')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-red-800" />
+              {tr('< 50% dari Target', '< 目标 50%')}
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-3 h-0.5 bg-emerald-600 rounded" />
+              {tr('Garis hijau = batas target 45% stockpile', '绿线 = 料场 45% 目标线')}
+            </span>
           </div>
         </div>
 
-        {/* Chart 2: Per-Group Comparison against Divided-by-3 Targets (Line Chart) */}
-        <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <div>
-              <h4 className="font-display font-bold text-sm text-[#102A43] flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-[#2563A6]" />
-                <span>
+        {/* Chart 2: Per-Group Comparison against Per-Shift Targets (3D Pie Charts) */}
+        <div className="bg-white border border-slate-200 rounded-xl p-5 flex flex-col justify-between gap-4">
+          <div className="flex flex-col gap-3">
+            <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
+              <div>
+                <h4 className="font-display font-bold text-sm text-[#102A43] flex items-center gap-2">
+                  <PieChart className="w-4 h-4 text-[#2563A6]" />
+                  <span>
+                    {tr(
+                      'Grafik Lingkaran 3D Pencapaian Setiap Grup (Target Per Shift)',
+                      '各班组达成率 3D 饼图（按班次目标）'
+                    )}
+                  </span>
+                </h4>
+                <p className="text-xs text-slate-500 mt-0.5">
                   {tr(
-                    'Grafik Garis Pencapaian Setiap Grup (Target ÷ 3)',
-                    '各班组达成率趋势图（目标 ÷ 3）'
+                    'Menampilkan persentase capaian GRUP A, B, dan C terhadap target harian per shift masing-masing grup.',
+                    '展示 A、B、C 三组相对于各自单班次目标的达成百分比。'
                   )}
-                </span>
-              </h4>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {resolvedTargets.isPerShiftConfigured
-                  ? tr(
-                      'Membandingkan capaian GRUP A, B, dan C terhadap target shift yang diinput Admin.',
-                      '对比 A、B、C 三组相对于管理员设定班次目标的达成情况。'
-                    )
-                  : tr(
-                      'Membandingkan capaian GRUP A, B, dan C terhadap jatah target masing-masing grup.',
-                      '对比 A、B、C 三组各自目标的达成情况。'
-                    )}
-              </p>
+                </p>
+              </div>
             </div>
-            <select
-              value={activeGroupChartMetric}
-              onChange={(e) => setActiveGroupChartMetric(e.target.value as any)}
-              className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-slate-50 text-[#102A43]"
-            >
-              <option value="penerimaan">{tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）')}</option>
-              <option value="bajaExport">
-                {resolvedTargets.isPerShiftConfigured
-                  ? tr('Baja Export (Per Shift)', '出口钢材（按班次）')
-                  : tr(
-                      `Baja Export (${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/grup)`,
-                      `出口钢材（${resolvedTargets.bajaExportPerGroup.toLocaleString(dateLocale)}/组）`
-                    )}
-              </option>
-              <option value="bajaBalok">
-                {resolvedTargets.isPerShiftConfigured
-                  ? tr('Baja Balok (Per Shift)', '型钢（按班次）')
-                  : tr(
-                      `Baja Balok (${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/grup)`,
-                      `型钢（${resolvedTargets.bajaBalokPerGroup.toLocaleString(dateLocale)}/组）`
-                    )}
-              </option>
-              <option value="bajaBulat">
-                {resolvedTargets.isPerShiftConfigured
-                  ? tr('Baja Bulat (Per Shift)', '圆钢（按班次）')
-                  : tr(
-                      `Baja Bulat (${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/grup)`,
-                      `圆钢（${resolvedTargets.bajaBulatPerGroup.toLocaleString(dateLocale)}/组）`
-                    )}
-              </option>
-            </select>
+            <div className="flex flex-wrap items-center gap-2">
+              <select
+                value={selectedGroupShift}
+                onChange={(e) => setSelectedGroupShift(e.target.value as 'ALL' | WorkShift)}
+                aria-label={tr('Pilih filter shift grafik grup', '选择班组图表班次')}
+                className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-white text-[#102A43]"
+              >
+                <option value="ALL">{tr('Sesuai Shift Grup', '按班组实际班次')}</option>
+                <option value="PAGI">{tr('Shift Pagi (08.00–16.00)', '早班 (08.00–16.00)')}</option>
+                <option value="SORE">{tr('Shift Sore (16.00–24.00)', '中班 (16.00–24.00)')}</option>
+                <option value="MALAM">{tr('Shift Malam (24.00–08.00)', '夜班 (24.00–08.00)')}</option>
+              </select>
+              <select
+                value={activeGroupChartMetric}
+                onChange={(e) => setActiveGroupChartMetric(e.target.value as any)}
+                className="px-2.5 py-1.5 text-xs font-semibold border border-slate-300 rounded-lg bg-slate-50 text-[#102A43]"
+              >
+                <option value="penerimaan">{tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）')}</option>
+                <option value="bajaExport">{tr('Baja Export (Per Shift)', '出口钢材（按班次）')}</option>
+                <option value="bajaBalok">{tr('Baja Balok (Per Shift)', '型钢（按班次）')}</option>
+                <option value="bajaBulat">{tr('Baja Bulat (Per Shift)', '圆钢（按班次）')}</option>
+              </select>
+            </div>
           </div>
 
-          <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={groupChartData}
-                margin={{ top: 14, right: 20, left: 0, bottom: 8 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
-                <XAxis
-                  dataKey="group"
-                  tick={{ fontSize: 12, fill: '#102A43', fontWeight: 700 }}
-                  padding={{ left: 24, right: 24 }}
-                />
-                <YAxis
-                  domain={[0, (dataMax: number) => Math.max(120, Math.ceil(dataMax / 20) * 20)]}
-                  tickFormatter={(v) => `${v}%`}
-                  tick={{ fontSize: 11, fill: '#64748B' }}
-                />
-                <Tooltip
-                  formatter={(_val: any, _name: any, props: any) => {
-                    const p = props?.payload;
-                    return [
-                      `${p.pct}% (${p.actual.toLocaleString(dateLocale)} / ${p.target.toLocaleString(dateLocale)} ${tr('btg', '支')})`,
-                      p.group,
-                    ];
-                  }}
-                  contentStyle={{
-                    borderRadius: '0.5rem',
-                    borderColor: '#CBD5E1',
-                    fontSize: '12px',
-                  }}
-                />
-                <ReferenceLine
-                  y={100}
-                  stroke="#059669"
-                  strokeDasharray="4 4"
-                  label={{ value: tr('Target 100%', '目标 100%'), position: 'insideTopRight', fill: '#059669', fontSize: 10 }}
-                />
-                <ReferenceLine
-                  y={50}
-                  stroke="#DC2626"
-                  strokeDasharray="3 3"
-                  label={{ value: tr('Min. 50%', '最低 50%'), position: 'insideBottomRight', fill: '#DC2626', fontSize: 10 }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="pct"
-                  stroke={
-                    groupChartData.some((g) => g.hasTarget && !g.met)
-                      ? '#EF4444'
-                      : groupChartData.some((g) => g.hasTarget)
-                      ? '#10B981'
-                      : '#94A3B8'
-                  }
-                  strokeWidth={3}
-                  dot={(dotProps: any) => {
-                    const { cx, cy, payload, index } = dotProps;
-                    if (typeof cx !== 'number' || typeof cy !== 'number') return <g key={index} />;
-                    const fill = resolveBarColor(payload.pct, payload.hasTarget);
-                    return (
-                      <circle
-                        key={`group-dot-${index}`}
-                        cx={cx}
-                        cy={cy}
-                        r={6}
-                        fill={fill}
-                        stroke="#FFFFFF"
-                        strokeWidth={2}
-                      />
-                    );
-                  }}
-                  activeDot={{ r: 8, stroke: '#102A43', strokeWidth: 2 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-auto">
+            {groupChartData.map((g: any) => (
+              <PieChart3D
+                key={g.group}
+                label={g.group}
+                subLabel={g.shiftLabel}
+                pct={g.pct}
+                actual={g.actual}
+                denominator={g.target}
+                unitLabel={tr('btg', '支')}
+                hasTarget={g.hasTarget}
+                met={g.met}
+                belowHalf={g.belowHalf}
+                targetPct={g.targetPct ?? 100}
+                targetBars={g.targetBars}
+                badgeText={
+                  !g.hasTarget
+                    ? tr('Kosong', '待录入')
+                    : g.met
+                    ? tr('Tercapai', '达标')
+                    : tr('Kurang', '未达')
+                }
+                extraNote={g.extra}
+                size="lg"
+              />
+            ))}
+          </div>
+
+          <div className="text-[11px] text-slate-500 pt-1 border-t border-slate-100">
+            {activeGroupChartMetric === 'penerimaan'
+              ? tr(
+                  'Rumus persentase per grup: (Hasil Penerimaan Grup ÷ Jumlah Penerimaan Stockpile Shift Grup) × 100%.',
+                  '各组百分比公式：（班组入库检验数 ÷ 班组对应料场入库量）× 100%。'
+                )
+              : tr(
+                  'Rumus persentase per grup: (Hasil Inspeksi Grup ÷ Target Shift Grup) × 100%.',
+                  '各组百分比公式：（班组检验数 ÷ 班组对应班次目标）× 100%。'
+                )}
           </div>
         </div>
       </div>
@@ -1641,27 +1696,35 @@ export function InspectionTargetDashboard({
                     )}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
-                    {analytics.hasStockpile ? (
+                    {row.penerimaanStockpileBase > 0 ? (
                       <div>
                         <span className="font-bold text-[#102A43]">
                           {row.penerimaanActual.toLocaleString(dateLocale)}
                         </span>{' '}
                         <span className="text-slate-500">
-                          / {row.penerimaanTarget.toLocaleString(dateLocale)} {tr('btg', '支')}
+                          / {row.penerimaanStockpileBase.toLocaleString(dateLocale)} {tr('btg', '支')}
                         </span>
-                        <div className="mt-0.5 flex items-center gap-1.5">
+                        <div className="mt-0.5 flex flex-col gap-0.5">
                           <span
                             className={`font-bold ${
                               row.penerimaanMet ? 'text-emerald-700' : 'text-red-700'
                             }`}
                           >
+                            {row.penerimaanSharePct}%{' '}
+                            {row.penerimaanBelowHalf ? '(< 22.5%)' : ''}
+                          </span>
+                          <span className="text-[10px] text-slate-500">
                             {tr(
-                              `${row.penerimaanSharePct}% stockpile (${row.penerimaanTargetPct}% target)`,
-                              `占料场 ${row.penerimaanSharePct}%（目标达成 ${row.penerimaanTargetPct}%）`
+                              `Target 45% shift: ${row.penerimaanTarget.toLocaleString(dateLocale)} btg`,
+                              `班次 45% 目标：${row.penerimaanTarget.toLocaleString(dateLocale)} 支`
                             )}
                           </span>
                         </div>
                       </div>
+                    ) : analytics.hasStockpile ? (
+                      <span className="text-slate-400">
+                        {tr('Belum ada input shift', '暂无班次数据')}
+                      </span>
                     ) : (
                       <span className="text-slate-500">
                         {row.penerimaanActual.toLocaleString(dateLocale)} {tr('btg (menunggu input Admin)', '支（待管理员录入）')}
@@ -1669,52 +1732,75 @@ export function InspectionTargetDashboard({
                     )}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
-                    <span className="font-bold text-[#102A43]">
-                      {row.bajaExportActual.toLocaleString(dateLocale)}
-                    </span>{' '}
-                    <span className="text-slate-500">
-                      / {row.bajaExportTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
-                    </span>
-                    <div
-                      className={`font-bold mt-0.5 ${
-                        row.bajaExportMet ? 'text-emerald-700' : 'text-red-700'
-                      }`}
-                    >
-                      {row.bajaExportPct}% {row.bajaExportBelowHalf ? '(< 50%)' : ''}
-                    </div>
+                    {row.shiftsWorked.length === 0 && resolvedTargets.isPerShiftConfigured ? (
+                      <span className="text-slate-400">{tr('Belum ada input shift', '暂无班次数据')}</span>
+                    ) : (
+                      <>
+                        <span className="font-bold text-[#102A43]">
+                          {row.bajaExportActual.toLocaleString(dateLocale)}
+                        </span>{' '}
+                        <span className="text-slate-500">
+                          / {row.bajaExportTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
+                        </span>
+                        <div
+                          className={`font-bold mt-0.5 ${
+                            row.bajaExportMet ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {row.bajaExportPct}% {row.bajaExportBelowHalf ? '(< 50%)' : ''}
+                        </div>
+                      </>
+                    )}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
-                    <span className="font-bold text-[#102A43]">
-                      {row.bajaBalokActual.toLocaleString(dateLocale)}
-                    </span>{' '}
-                    <span className="text-slate-500">
-                      / {row.bajaBalokTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
-                    </span>
-                    <div
-                      className={`font-bold mt-0.5 ${
-                        row.bajaBalokMet ? 'text-emerald-700' : 'text-red-700'
-                      }`}
-                    >
-                      {row.bajaBalokPct}% {row.bajaBalokBelowHalf ? '(< 50%)' : ''}
-                    </div>
+                    {row.shiftsWorked.length === 0 && resolvedTargets.isPerShiftConfigured ? (
+                      <span className="text-slate-400">{tr('Belum ada input shift', '暂无班次数据')}</span>
+                    ) : (
+                      <>
+                        <span className="font-bold text-[#102A43]">
+                          {row.bajaBalokActual.toLocaleString(dateLocale)}
+                        </span>{' '}
+                        <span className="text-slate-500">
+                          / {row.bajaBalokTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
+                        </span>
+                        <div
+                          className={`font-bold mt-0.5 ${
+                            row.bajaBalokMet ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {row.bajaBalokPct}% {row.bajaBalokBelowHalf ? '(< 50%)' : ''}
+                        </div>
+                      </>
+                    )}
                   </td>
                   <td className="py-3 px-4 font-mono tabular-nums">
-                    <span className="font-bold text-[#102A43]">
-                      {row.bajaBulatActual.toLocaleString(dateLocale)}
-                    </span>{' '}
-                    <span className="text-slate-500">
-                      / {row.bajaBulatTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
-                    </span>
-                    <div
-                      className={`font-bold mt-0.5 ${
-                        row.bajaBulatMet ? 'text-emerald-700' : 'text-red-700'
-                      }`}
-                    >
-                      {row.bajaBulatPct}% {row.bajaBulatBelowHalf ? '(< 50%)' : ''}
-                    </div>
+                    {row.shiftsWorked.length === 0 && resolvedTargets.isPerShiftConfigured ? (
+                      <span className="text-slate-400">{tr('Belum ada input shift', '暂无班次数据')}</span>
+                    ) : (
+                      <>
+                        <span className="font-bold text-[#102A43]">
+                          {row.bajaBulatActual.toLocaleString(dateLocale)}
+                        </span>{' '}
+                        <span className="text-slate-500">
+                          / {row.bajaBulatTargetGroup.toLocaleString(dateLocale)} {tr('btg', '支')}
+                        </span>
+                        <div
+                          className={`font-bold mt-0.5 ${
+                            row.bajaBulatMet ? 'text-emerald-700' : 'text-red-700'
+                          }`}
+                        >
+                          {row.bajaBulatPct}% {row.bajaBulatBelowHalf ? '(< 50%)' : ''}
+                        </div>
+                      </>
+                    )}
                   </td>
                   <td className="py-3 px-4">
-                    {row.overallMet ? (
+                    {row.shiftsWorked.length === 0 && resolvedTargets.isPerShiftConfigured ? (
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-100 border border-slate-200 text-slate-600 font-semibold whitespace-nowrap">
+                        <Clock className="w-3.5 h-3.5" />
+                        <span>{tr('Menunggu Input Shift', '等待班次录入')}</span>
+                      </span>
+                    ) : row.overallMet ? (
                       <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-800 font-semibold whitespace-nowrap">
                         <CheckCircle2 className="w-3.5 h-3.5" />
                         <span>{tr('Semua Target Tercapai', '全部目标已达标')}</span>

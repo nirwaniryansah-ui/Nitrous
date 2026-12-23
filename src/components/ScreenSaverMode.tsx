@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Award,
+  Bell,
+  BookOpen,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -9,10 +11,13 @@ import {
   Edit3,
   Film,
   Image as ImageIcon,
+  Info,
+  Layers,
   Maximize2,
   Minimize2,
   Monitor,
   Pause,
+  PieChart,
   Play,
   Repeat,
   RotateCcw,
@@ -20,26 +25,18 @@ import {
   ShieldAlert,
   ShieldCheck,
   TrendingDown,
-  TrendingUp,
+  Trophy,
   Users,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
-import {
-  CartesianGrid,
-  Line,
-  LineChart,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { useAuth } from '../contexts/AuthContext';
 import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
 import { saveMadingBulletin } from '../lib/dbService';
 import { resolveEffectiveCollagePhotos } from '../lib/collageService';
+import { CollageNoticeDashboardModal } from './CollageGallery';
+import { PieChart3D } from './PieChart3D';
 import {
   resolveEffectiveSafetyVideo,
   resolveSafeVideoSource,
@@ -50,7 +47,12 @@ import {
   DEFAULT_LOGO_URL,
   DEFAULT_SAFETY_VIDEO_URL,
   ORG_OPERATIONAL_GROUPS,
+  SCORE_AWARD_CATEGORIES,
+  SCORE_JENIS_CATEGORIES,
+  detectShiftFromDateTime,
+  getScoreCategoryMeta,
   resolveDailyTargets,
+  resolveShiftStockpileTarget,
   type CapaRecord,
   type CollagePhoto,
   type CustomMadingBulletin,
@@ -60,8 +62,11 @@ import {
   type NcrRecord,
   type OrgMember,
   type QualityDocument,
+  type ScoreRecord,
+  type ScoreSubCategory,
   type StockpileTarget,
   type SystemSettings,
+  type WorkShift,
 } from '../types/qmgp';
 
 interface ScreenSaverModeProps {
@@ -76,6 +81,7 @@ interface ScreenSaverModeProps {
   documents: QualityDocument[];
   photos?: InspectionPhoto[];
   collagePhotos?: CollagePhoto[];
+  scoreRecords?: ScoreRecord[];
   isAdmin?: boolean;
   canEditMading?: boolean;
   onOpenCollageManager?: () => void;
@@ -189,6 +195,7 @@ const SLIDE_LABELS = [
   'Prestasi & Pembelajaran',
   'Foto Sanksi & Evaluasi',
   'Struktur & PJ Grup',
+  'SCORE & Penghargaan',
   'Kolase Foto Divisi',
   'Video Keselamatan K3',
 ];
@@ -199,13 +206,15 @@ const SLIDE_LABELS_ZH = [
   '表彰与经验学习',
   '违纪处罚与评估照片',
   '组织架构与班组长',
+  'SCORE 改善与表彰',
   '部门照片拼图',
   'K3 安全教育视频',
 ];
 
 const EVIDENCE_SLIDE_INDEX = 3;
-const COLLAGE_SLIDE_INDEX = 5;
-const VIDEO_SLIDE_INDEX = 6;
+const SCORE_SLIDE_INDEX = 5;
+const COLLAGE_SLIDE_INDEX = 6;
+const VIDEO_SLIDE_INDEX = 7;
 
 function getTodayDateString(): string {
   const now = new Date();
@@ -218,13 +227,6 @@ function getTodayDateString(): string {
 function roundPct(actual: number, target: number): number {
   if (target <= 0) return actual > 0 ? 100 : 0;
   return Math.round((actual / target) * 1000) / 10;
-}
-
-function resolveStatusColor(pct: number, hasTarget: boolean): string {
-  if (!hasTarget) return '#94A3B8';
-  if (pct >= 100) return '#10B981';
-  if (pct < 50) return '#B91C1C';
-  return '#EF4444';
 }
 
 function findMemberForNcr(item: NcrRecord, members: OrgMember[]): OrgMember | null {
@@ -308,6 +310,7 @@ export function ScreenSaverMode({
   documents,
   photos = [],
   collagePhotos = [],
+  scoreRecords = [],
   isAdmin = false,
   canEditMading = false,
   onOpenCollageManager,
@@ -363,6 +366,18 @@ export function ScreenSaverMode({
   const [sanctionIdx, setSanctionIdx] = useState(0);
   const [evalIdx, setEvalIdx] = useState(0);
   const [zoomedEvidence, setZoomedEvidence] = useState<EvidenceSlideItem | null>(null);
+  const [zoomedScore, setZoomedScore] = useState<ScoreRecord | null>(null);
+  const [scoreInfoModal, setScoreInfoModal] = useState<{
+    section: 'JENIS' | 'PENGHARGAAN';
+    subCategory?: ScoreSubCategory;
+  } | null>(null);
+  const [scoreJenisIdx, setScoreJenisIdx] = useState(0);
+  const [scoreAwardIdx, setScoreAwardIdx] = useState(0);
+  const [collageNoticeIndex, setCollageNoticeIndex] = useState<number | null>(null);
+  const [slide1ChartMode, setSlide1ChartMode] = useState<'overall' | 'group'>('overall');
+  const [slide1GroupMetric, setSlide1GroupMetric] = useState<
+    'penerimaan' | 'bajaExport' | 'bajaBalok' | 'bajaBulat'
+  >('penerimaan');
   const [now, setNow] = useState(() => new Date());
   const [isFullscreen, setIsFullscreen] = useState(false);
 
@@ -438,7 +453,16 @@ export function ScreenSaverMode({
 
   // Auto-advance slides (let K3 video play fully until onEnded when on Video slide)
   useEffect(() => {
-    if (!open || !isPlaying || editingBulletin || zoomedEvidence || activeSlide === VIDEO_SLIDE_INDEX) {
+    if (
+      !open ||
+      !isPlaying ||
+      editingBulletin ||
+      zoomedEvidence ||
+      zoomedScore ||
+      scoreInfoModal ||
+      collageNoticeIndex !== null ||
+      activeSlide === VIDEO_SLIDE_INDEX
+    ) {
       return;
     }
     const timer = window.setInterval(() => {
@@ -451,7 +475,17 @@ export function ScreenSaverMode({
       });
     }, intervalSec * 1000);
     return () => window.clearInterval(timer);
-  }, [open, isPlaying, intervalSec, editingBulletin, zoomedEvidence, activeSlide]);
+  }, [
+    open,
+    isPlaying,
+    intervalSec,
+    editingBulletin,
+    zoomedEvidence,
+    zoomedScore,
+    scoreInfoModal,
+    collageNoticeIndex,
+    activeSlide,
+  ]);
 
   // Attempt smooth autoplay when entering the K3 Safety Video slide
   useEffect(() => {
@@ -486,8 +520,16 @@ export function ScreenSaverMode({
   useEffect(() => {
     if (!open) return;
     const handleKey = (e: KeyboardEvent) => {
-      if (editingBulletin) return;
+      if (editingBulletin || collageNoticeIndex !== null) return;
       if (e.key === 'Escape') {
+        if (zoomedScore) {
+          setZoomedScore(null);
+          return;
+        }
+        if (scoreInfoModal) {
+          setScoreInfoModal(null);
+          return;
+        }
         if (zoomedEvidence) {
           setZoomedEvidence(null);
           return;
@@ -496,7 +538,7 @@ export function ScreenSaverMode({
           document.exitFullscreen().catch(() => {});
         }
         onClose();
-      } else if (zoomedEvidence) {
+      } else if (zoomedEvidence || zoomedScore || scoreInfoModal) {
         return;
       } else if (e.key === 'ArrowRight') {
         setActiveSlide((prev) => (prev + 1) % SLIDE_LABELS.length);
@@ -509,7 +551,7 @@ export function ScreenSaverMode({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [open, onClose, editingBulletin, zoomedEvidence]);
+  }, [open, onClose, editingBulletin, zoomedEvidence, zoomedScore, scoreInfoModal, collageNoticeIndex]);
 
   // Track fullscreen state
   useEffect(() => {
@@ -555,6 +597,7 @@ export function ScreenSaverMode({
     const groupStats = new Map<
       InspectionGroupUnit,
       {
+        shiftsWorked: WorkShift[];
         penerimaan: number;
         bajaExport: number;
         bajaBalok: number;
@@ -564,6 +607,7 @@ export function ScreenSaverMode({
     >();
     ORG_OPERATIONAL_GROUPS.forEach((g) => {
       groupStats.set(g, {
+        shiftsWorked: [],
         penerimaan: 0,
         bajaExport: 0,
         bajaBalok: 0,
@@ -576,6 +620,7 @@ export function ScreenSaverMode({
       const pVal = ins.dailyInspection?.penerimaan ?? 0;
       const eVal = ins.dailyInspection?.bajaExport ?? 0;
       const tVal = ins.dailyInspection?.totalHarian ?? ins.quantity ?? 0;
+      const insShift: WorkShift = ins.shift || detectShiftFromDateTime(ins.inspectionDate);
       totalPenerimaan += pVal;
       totalExport += eVal;
       if (ins.category === 'BAJA BALOK') totalBalok += tVal;
@@ -583,6 +628,9 @@ export function ScreenSaverMode({
 
       if (ins.groupUnit && groupStats.has(ins.groupUnit)) {
         const row = groupStats.get(ins.groupUnit)!;
+        if (!row.shiftsWorked.includes(insShift)) {
+          row.shiftsWorked.push(insShift);
+        }
         row.penerimaan += pVal;
         row.bajaExport += eVal;
         if (ins.category === 'BAJA BALOK') row.bajaBalok += tVal;
@@ -594,6 +642,7 @@ export function ScreenSaverMode({
     });
 
     const hasStockpile = Boolean(stockpile && stockpile.totalIncomingBars > 0 && stockpile.targetPenerimaanBars > 0);
+    const stockpileIncoming = stockpile?.totalIncomingBars ?? 0;
     const penerimaanTarget = stockpile?.targetPenerimaanBars ?? 0;
 
     const overallChart = [
@@ -601,7 +650,9 @@ export function ScreenSaverMode({
         name: tr('Penerimaan 45%', '来料检验 45%'),
         actual: totalPenerimaan,
         target: penerimaanTarget,
-        pct: hasStockpile ? roundPct(totalPenerimaan, penerimaanTarget) : 0,
+        denominator: stockpileIncoming,
+        targetPct: 45,
+        pct: hasStockpile ? roundPct(totalPenerimaan, stockpileIncoming) : 0,
         hasTarget: hasStockpile,
         met: hasStockpile && totalPenerimaan >= penerimaanTarget,
       },
@@ -609,6 +660,8 @@ export function ScreenSaverMode({
         name: tr('Baja Export', '出口钢材'),
         actual: totalExport,
         target: resolvedTargets.bajaExportTotal,
+        denominator: resolvedTargets.bajaExportTotal,
+        targetPct: 100,
         pct: roundPct(totalExport, resolvedTargets.bajaExportTotal),
         hasTarget: resolvedTargets.bajaExportTotal > 0,
         met: totalExport >= resolvedTargets.bajaExportTotal,
@@ -617,6 +670,8 @@ export function ScreenSaverMode({
         name: tr('Baja Balok', '型钢'),
         actual: totalBalok,
         target: resolvedTargets.bajaBalokTotal,
+        denominator: resolvedTargets.bajaBalokTotal,
+        targetPct: 100,
         pct: roundPct(totalBalok, resolvedTargets.bajaBalokTotal),
         hasTarget: resolvedTargets.bajaBalokTotal > 0,
         met: totalBalok >= resolvedTargets.bajaBalokTotal,
@@ -625,26 +680,94 @@ export function ScreenSaverMode({
         name: tr('Baja Bulat', '圆钢'),
         actual: totalBulat,
         target: resolvedTargets.bajaBulatTotal,
+        denominator: resolvedTargets.bajaBulatTotal,
+        targetPct: 100,
         pct: roundPct(totalBulat, resolvedTargets.bajaBulatTotal),
         hasTarget: resolvedTargets.bajaBulatTotal > 0,
         met: totalBulat >= resolvedTargets.bajaBulatTotal,
       },
     ];
 
+    const hasPerShiftStockpile = Boolean(
+      stockpile &&
+        (typeof stockpile.shiftPagiBars === 'number' ||
+          typeof stockpile.shiftSoreBars === 'number' ||
+          typeof stockpile.shiftMalamBars === 'number')
+    );
+    const sumForShifts = (
+      mapObj: { pagi: number; sore: number; malam: number },
+      shifts: WorkShift[]
+    ) =>
+      Math.round(
+        shifts.reduce(
+          (acc, sh) => acc + (sh === 'PAGI' ? mapObj.pagi : sh === 'SORE' ? mapObj.sore : mapObj.malam),
+          0
+        ) * 100
+      ) / 100;
+
     const groupSummaries = ORG_OPERATIONAL_GROUPS.map((grp) => {
       const s = groupStats.get(grp)!;
-      const ePct = roundPct(s.bajaExport, resolvedTargets.bajaExportPerGroup);
-      const blkPct = roundPct(s.bajaBalok, resolvedTargets.bajaBalokPerGroup);
-      const bltPct = roundPct(s.bajaBulat, resolvedTargets.bajaBulatPerGroup);
+      const unlogged =
+        s.shiftsWorked.length === 0 &&
+        (hasPerShiftStockpile || resolvedTargets.isPerShiftConfigured);
+
+      let pBase = 0;
+      let pTarget = 0;
+      if (hasPerShiftStockpile && stockpile) {
+        if (s.shiftsWorked.length > 0) {
+          s.shiftsWorked.forEach((sh) => {
+            const st = resolveShiftStockpileTarget(stockpile, sh);
+            pBase += st.incomingBars;
+            pTarget += st.targetBars;
+          });
+          pBase = Math.round(pBase * 100) / 100;
+          pTarget = Math.round(pTarget * 100) / 100;
+        }
+      } else if (stockpileIncoming > 0) {
+        const sc = Math.max(1, s.shiftsWorked.length);
+        pBase = Math.round((stockpileIncoming / 3) * sc * 100) / 100;
+        pTarget = Math.round((penerimaanTarget / 3) * sc * 100) / 100;
+      }
+
+      const expTarget = unlogged
+        ? 0
+        : resolvedTargets.isPerShiftConfigured && s.shiftsWorked.length > 0
+        ? sumForShifts(resolvedTargets.shiftExport, s.shiftsWorked)
+        : resolvedTargets.bajaExportPerGroup;
+      const blkTarget = unlogged
+        ? 0
+        : resolvedTargets.isPerShiftConfigured && s.shiftsWorked.length > 0
+        ? sumForShifts(resolvedTargets.shiftBalok, s.shiftsWorked)
+        : resolvedTargets.bajaBalokPerGroup;
+      const bltTarget = unlogged
+        ? 0
+        : resolvedTargets.isPerShiftConfigured && s.shiftsWorked.length > 0
+        ? sumForShifts(resolvedTargets.shiftBulat, s.shiftsWorked)
+        : resolvedTargets.bajaBulatPerGroup;
+
+      const pPct = !unlogged && pBase > 0 ? roundPct(s.penerimaan, pBase) : 0;
+      const pMet = !unlogged && pBase > 0 && pTarget > 0 ? s.penerimaan >= pTarget : true;
+      const ePct = roundPct(s.bajaExport, expTarget);
+      const blkPct = roundPct(s.bajaBalok, blkTarget);
+      const bltPct = roundPct(s.bajaBulat, bltTarget);
       const metAll =
-        (!hasStockpile || s.penerimaan >= penerimaanTarget) &&
-        (resolvedTargets.bajaExportPerGroup <= 0 || s.bajaExport >= resolvedTargets.bajaExportPerGroup) &&
-        (resolvedTargets.bajaBalokPerGroup <= 0 || s.bajaBalok >= resolvedTargets.bajaBalokPerGroup) &&
-        (resolvedTargets.bajaBulatPerGroup <= 0 || s.bajaBulat >= resolvedTargets.bajaBulatPerGroup);
+        unlogged ||
+        (pMet &&
+          (expTarget <= 0 || s.bajaExport >= expTarget) &&
+          (blkTarget <= 0 || s.bajaBalok >= blkTarget) &&
+          (bltTarget <= 0 || s.bajaBulat >= bltTarget));
 
       return {
         group: grp,
         ...s,
+        unlogged,
+        pBase,
+        pTarget,
+        pPct,
+        pMet,
+        expTarget,
+        blkTarget,
+        bltTarget,
         ePct,
         blkPct,
         bltPct,
@@ -805,7 +928,7 @@ export function ScreenSaverMode({
   }, [madingData.evaluationPhotos.length]);
 
   useEffect(() => {
-    if (!open || !isPlaying || editingBulletin || zoomedEvidence) return;
+    if (!open || !isPlaying || editingBulletin || zoomedEvidence || collageNoticeIndex !== null) return;
     if (activeSlide !== EVIDENCE_SLIDE_INDEX) return;
     if (madingData.sanctionPhotos.length <= 1 && madingData.evaluationPhotos.length <= 1) return;
     const cycle = window.setInterval(() => {
@@ -822,9 +945,62 @@ export function ScreenSaverMode({
     isPlaying,
     editingBulletin,
     zoomedEvidence,
+    collageNoticeIndex,
     activeSlide,
     madingData.sanctionPhotos.length,
     madingData.evaluationPhotos.length,
+  ]);
+
+  const scoreJenisItems = useMemo(
+    () => scoreRecords.filter((r) => r.section === 'JENIS'),
+    [scoreRecords]
+  );
+  const scoreAwardItems = useMemo(
+    () => scoreRecords.filter((r) => r.section === 'PENGHARGAAN'),
+    [scoreRecords]
+  );
+
+  useEffect(() => {
+    setScoreJenisIdx((idx) => (scoreJenisItems.length > 0 ? idx % scoreJenisItems.length : 0));
+  }, [scoreJenisItems.length]);
+
+  useEffect(() => {
+    setScoreAwardIdx((idx) => (scoreAwardItems.length > 0 ? idx % scoreAwardItems.length : 0));
+  }, [scoreAwardItems.length]);
+
+  useEffect(() => {
+    if (
+      !open ||
+      !isPlaying ||
+      editingBulletin ||
+      zoomedEvidence ||
+      zoomedScore ||
+      scoreInfoModal ||
+      collageNoticeIndex !== null
+    )
+      return;
+    if (activeSlide !== SCORE_SLIDE_INDEX) return;
+    if (scoreJenisItems.length <= 1 && scoreAwardItems.length <= 1) return;
+    const cycle = window.setInterval(() => {
+      if (scoreJenisItems.length > 1) {
+        setScoreJenisIdx((i) => (i + 1) % scoreJenisItems.length);
+      }
+      if (scoreAwardItems.length > 1) {
+        setScoreAwardIdx((i) => (i + 1) % scoreAwardItems.length);
+      }
+    }, 6000);
+    return () => window.clearInterval(cycle);
+  }, [
+    open,
+    isPlaying,
+    editingBulletin,
+    zoomedEvidence,
+    zoomedScore,
+    scoreInfoModal,
+    collageNoticeIndex,
+    activeSlide,
+    scoreJenisItems.length,
+    scoreAwardItems.length,
   ]);
 
   const handleSaveBulletin = async (e: React.FormEvent) => {
@@ -1212,110 +1388,207 @@ export function ScreenSaverMode({
               </div>
 
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-                {/* Line Chart Panel */}
-                <div className="lg:col-span-7 p-6 rounded-2xl bg-white/[0.06] border border-white/12 flex flex-col justify-between">
-                  <div className="flex items-center justify-between gap-2 mb-4">
-                    <div className="flex items-center gap-2 text-sm font-bold text-white">
-                      <TrendingUp className="w-4 h-4 text-sky-300" />
-                      <span>
-                        {tr(
-                          'Grafik Garis Capaian Target Gabungan (%)',
-                          '综合目标达成率折线图 (%)'
-                        )}
-                      </span>
+                {/* 3D Pie Charts Panel (Matches Daily Quality Inspection Dashboard) */}
+                <div className="lg:col-span-7 p-5 sm:p-6 rounded-2xl bg-white/[0.06] border border-white/12 flex flex-col justify-between gap-4">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2 text-sm font-bold text-white">
+                        <PieChart className="w-4 h-4 text-sky-300 shrink-0" />
+                        <span>
+                          {slide1ChartMode === 'overall'
+                            ? tr(
+                                'Grafik Lingkaran 3D Capaian Target Harian Gabungan',
+                                '综合每日目标达成率 3D 饼图'
+                              )
+                            : tr(
+                                'Grafik Lingkaran 3D Pencapaian Setiap Grup (Target Per Shift)',
+                                '各班组达成率 3D 饼图（按班次目标）'
+                              )}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-300 mt-0.5">
+                        {slide1ChartMode === 'overall'
+                          ? tr(
+                              'Berwarna HIJAU jika mencapai target, MERAH jika belum tercapai, dan merah gelap jika di bawah setengah target.',
+                              '达到目标显示绿色，未达标显示红色，低于目标一半显示深红色。'
+                            )
+                          : tr(
+                              'Menampilkan persentase capaian GRUP A, B, dan C terhadap target harian per shift masing-masing grup.',
+                              '展示 A、B、C 三组相对于各自单班次目标的达成百分比。'
+                            )}
+                      </p>
                     </div>
-                    <span className="text-xs text-slate-300">
+
+                    <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      <div className="inline-flex rounded-lg bg-slate-950/60 border border-white/15 p-0.5 text-[11px] font-semibold">
+                        <button
+                          type="button"
+                          onClick={() => setSlide1ChartMode('overall')}
+                          className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                            slide1ChartMode === 'overall'
+                              ? 'bg-[#2563A6] text-white'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {tr('Gabungan', '综合')}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setSlide1ChartMode('group')}
+                          className={`px-2.5 py-1 rounded-md cursor-pointer transition-colors ${
+                            slide1ChartMode === 'group'
+                              ? 'bg-[#2563A6] text-white'
+                              : 'text-slate-300 hover:text-white'
+                          }`}
+                        >
+                          {tr('Per Grup', '各班组')}
+                        </button>
+                      </div>
+                      {slide1ChartMode === 'group' && (
+                        <select
+                          value={slide1GroupMetric}
+                          onChange={(e) => setSlide1GroupMetric(e.target.value as any)}
+                          className="px-2.5 py-1.5 text-[11px] font-semibold border border-white/20 rounded-lg bg-slate-900/90 text-white"
+                        >
+                          <option value="penerimaan">
+                            {tr('Penerimaan (45% Stockpile)', '入库检验（料场 45%）')}
+                          </option>
+                          <option value="bajaExport">
+                            {tr('Baja Export (Per Shift)', '出口钢材（按班次）')}
+                          </option>
+                          <option value="bajaBalok">
+                            {tr('Baja Balok (Per Shift)', '型钢（按班次）')}
+                          </option>
+                          <option value="bajaBulat">
+                            {tr('Baja Bulat (Per Shift)', '圆钢（按班次）')}
+                          </option>
+                        </select>
+                      )}
+                    </div>
+                  </div>
+
+                  {slide1ChartMode === 'overall' ? (
+                    <div className="grid grid-cols-2 gap-3">
+                      {madingData.overallChart.map((item) => {
+                        const targetPct = item.targetPct ?? 100;
+                        const belowHalf = item.hasTarget && item.pct < targetPct / 2;
+                        return (
+                          <PieChart3D
+                            key={item.name}
+                            label={item.name}
+                            pct={item.pct}
+                            actual={item.actual}
+                            denominator={item.denominator ?? item.target}
+                            unitLabel={tr('btg', '支')}
+                            hasTarget={item.hasTarget}
+                            met={item.met}
+                            belowHalf={belowHalf}
+                            targetPct={targetPct}
+                            targetBars={targetPct === 45 ? item.target : undefined}
+                            badgeText={
+                              !item.hasTarget
+                                ? tr('Menunggu', '待设定')
+                                : item.met
+                                ? tr('Tercapai', '达标')
+                                : tr('Kurang', '未达')
+                            }
+                            size="md"
+                            theme="dark"
+                          />
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 my-auto">
+                      {madingData.groupSummaries.map((g) => {
+                        const isPenerimaan = slide1GroupMetric === 'penerimaan';
+                        const actual = isPenerimaan
+                          ? g.penerimaan
+                          : slide1GroupMetric === 'bajaExport'
+                          ? g.bajaExport
+                          : slide1GroupMetric === 'bajaBalok'
+                          ? g.bajaBalok
+                          : g.bajaBulat;
+                        const denom = isPenerimaan
+                          ? g.pBase
+                          : slide1GroupMetric === 'bajaExport'
+                          ? g.expTarget
+                          : slide1GroupMetric === 'bajaBalok'
+                          ? g.blkTarget
+                          : g.bltTarget;
+                        const pct = isPenerimaan
+                          ? g.pPct
+                          : slide1GroupMetric === 'bajaExport'
+                          ? g.ePct
+                          : slide1GroupMetric === 'bajaBalok'
+                          ? g.blkPct
+                          : g.bltPct;
+                        const hasTarget = !g.unlogged && denom > 0;
+                        const targetPct = isPenerimaan ? 45 : 100;
+                        const met = hasTarget && (isPenerimaan ? g.pMet : actual >= denom);
+                        const belowHalf = hasTarget && pct < targetPct / 2;
+                        const shiftText =
+                          g.shiftsWorked.length > 0
+                            ? g.shiftsWorked
+                                .map((sh) =>
+                                  sh === 'PAGI'
+                                    ? tr('Shift Pagi', '早班')
+                                    : sh === 'SORE'
+                                    ? tr('Shift Sore', '中班')
+                                    : tr('Shift Malam', '夜班')
+                                )
+                                .join(' + ')
+                            : tr('Belum ada input shift', '暂未录入班次');
+
+                        return (
+                          <PieChart3D
+                            key={g.group}
+                            label={groupUnitLabel(g.group)}
+                            subLabel={shiftText}
+                            pct={pct}
+                            actual={actual}
+                            denominator={denom}
+                            unitLabel={tr('btg', '支')}
+                            hasTarget={hasTarget}
+                            met={met}
+                            belowHalf={belowHalf}
+                            targetPct={targetPct}
+                            targetBars={isPenerimaan && hasTarget ? g.pTarget : undefined}
+                            badgeText={
+                              !hasTarget
+                                ? tr('Kosong', '待录入')
+                                : met
+                                ? tr('Tercapai', '达标')
+                                : tr('Kurang', '未达')
+                            }
+                            size="lg"
+                            theme="dark"
+                          />
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  <div className="flex flex-wrap items-center gap-4 pt-1 border-t border-white/10 text-[11px] text-slate-300">
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-400" />
+                      {tr('Tercapai', '已达标')}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-red-400" />
+                      {tr('Belum Target', '未达标')}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-2.5 h-2.5 rounded-full bg-red-700" />
+                      {tr('< 50% dari Target', '< 目标 50%')}
+                    </span>
+                    <span className="inline-flex items-center gap-1.5">
+                      <span className="w-3 h-0.5 bg-emerald-400 rounded" />
                       {tr(
-                        'Merah = Belum Target · Hijau = Tercapai',
-                        '红色 = 未达标 · 绿色 = 已达标'
+                        'Garis hijau = batas target 45% stockpile',
+                        '绿线 = 料场 45% 目标线'
                       )}
                     </span>
-                  </div>
-                  <div className="h-72 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <LineChart
-                        data={madingData.overallChart}
-                        margin={{ top: 14, right: 20, left: 0, bottom: 8 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.12)" />
-                        <XAxis
-                          dataKey="name"
-                          tick={{ fontSize: 12, fill: '#E2E8F0', fontWeight: 600 }}
-                          padding={{ left: 20, right: 20 }}
-                        />
-                        <YAxis
-                          domain={[0, (max: number) => Math.max(120, Math.ceil(max / 20) * 20)]}
-                          tickFormatter={(v) => `${v}%`}
-                          tick={{ fontSize: 11, fill: '#CBD5E1' }}
-                        />
-                        <Tooltip
-                          formatter={(_v: any, _n: any, props: any) => {
-                            const p = props?.payload;
-                            return [
-                              `${p.pct}% (${p.actual.toLocaleString(dateLocale)} / ${p.target.toLocaleString(dateLocale)} ${tr('btg', '根')})`,
-                              p.met ? tr('Tercapai', '已达标') : tr('Belum Target', '未达标'),
-                            ];
-                          }}
-                          contentStyle={{
-                            backgroundColor: '#0F172A',
-                            borderColor: 'rgba(255,255,255,0.2)',
-                            borderRadius: '0.5rem',
-                            color: '#FFFFFF',
-                            fontSize: '12px',
-                          }}
-                        />
-                        <ReferenceLine
-                          y={100}
-                          stroke="#34D399"
-                          strokeDasharray="4 4"
-                          label={{
-                            value: tr('Target 100%', '目标 100%'),
-                            position: 'insideTopRight',
-                            fill: '#34D399',
-                            fontSize: 11,
-                          }}
-                        />
-                        <ReferenceLine
-                          y={50}
-                          stroke="#F87171"
-                          strokeDasharray="3 3"
-                          label={{
-                            value: tr('Min. 50%', '最低 50%'),
-                            position: 'insideBottomRight',
-                            fill: '#F87171',
-                            fontSize: 11,
-                          }}
-                        />
-                        <Line
-                          type="monotone"
-                          dataKey="pct"
-                          stroke={
-                            madingData.overallChart.some((b) => b.hasTarget && !b.met)
-                              ? '#EF4444'
-                              : madingData.overallChart.some((b) => b.hasTarget)
-                              ? '#10B981'
-                              : '#94A3B8'
-                          }
-                          strokeWidth={3}
-                          dot={(dotProps: any) => {
-                            const { cx, cy, payload, index } = dotProps;
-                            if (typeof cx !== 'number' || typeof cy !== 'number') return <g key={index} />;
-                            const fill = resolveStatusColor(payload.pct, payload.hasTarget);
-                            return (
-                              <circle
-                                key={`mading-dot-${index}`}
-                                cx={cx}
-                                cy={cy}
-                                r={7}
-                                fill={fill}
-                                stroke="#0B1726"
-                                strokeWidth={2}
-                              />
-                            );
-                          }}
-                        />
-                      </LineChart>
-                    </ResponsiveContainer>
                   </div>
                 </div>
 
@@ -1327,10 +1600,30 @@ export function ScreenSaverMode({
                       className="p-4 rounded-xl bg-white/[0.06] border border-white/12 space-y-2"
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span className="font-display font-bold text-base text-white">
-                          {groupUnitLabel(g.group)}
-                        </span>
-                        {g.metAll ? (
+                        <div className="flex items-center gap-2">
+                          <span className="font-display font-bold text-base text-white">
+                            {groupUnitLabel(g.group)}
+                          </span>
+                          {g.shiftsWorked.length > 0 && (
+                            <span className="px-1.5 py-0.5 rounded bg-sky-500/20 border border-sky-400/35 text-[10px] font-mono text-sky-200">
+                              {g.shiftsWorked
+                                .map((sh) =>
+                                  sh === 'PAGI'
+                                    ? tr('Pagi', '早班')
+                                    : sh === 'SORE'
+                                    ? tr('Sore', '中班')
+                                    : tr('Malam', '夜班')
+                                )
+                                .join(' + ')}
+                            </span>
+                          )}
+                        </div>
+                        {g.unlogged ? (
+                          <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-300">
+                            <Clock className="w-3.5 h-3.5" />
+                            <span>{tr('Menunggu Shift', '待录入班次')}</span>
+                          </span>
+                        ) : g.metAll ? (
                           <span className="inline-flex items-center gap-1.5 text-xs font-bold text-emerald-300">
                             <CheckCircle2 className="w-4 h-4" />
                             <span>{tr('Target Tercapai', '目标已达成')}</span>
@@ -1342,32 +1635,46 @@ export function ScreenSaverMode({
                           </span>
                         )}
                       </div>
-                      <div className="grid grid-cols-3 gap-2 text-xs font-mono tabular-nums text-slate-200">
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">
-                            {tr('Export', '出口钢')}
-                          </span>
-                          <span className={g.ePct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
-                            {g.bajaExport} ({g.ePct}%)
-                          </span>
+                      {g.unlogged ? (
+                        <div className="text-xs text-slate-400">
+                          {tr('Belum ada data inspeksi shift untuk grup ini.', '该班组尚无班次检验数据。')}
                         </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">
-                            {tr('Balok', '型钢')}
-                          </span>
-                          <span className={g.blkPct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
-                            {g.bajaBalok} ({g.blkPct}%)
-                          </span>
+                      ) : (
+                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs font-mono tabular-nums text-slate-200">
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">
+                              {tr('Penerimaan', '入库')}
+                            </span>
+                            <span className={g.pBase <= 0 ? 'text-slate-300 font-bold' : g.pMet ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
+                              {g.penerimaan} ({g.pBase > 0 ? `${g.pPct}%` : '-'})
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">
+                              {tr('Export', '出口钢')}
+                            </span>
+                            <span className={g.expTarget <= 0 || g.ePct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
+                              {g.bajaExport} ({g.ePct}%)
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">
+                              {tr('Balok', '型钢')}
+                            </span>
+                            <span className={g.blkTarget <= 0 || g.blkPct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
+                              {g.bajaBalok} ({g.blkPct}%)
+                            </span>
+                          </div>
+                          <div>
+                            <span className="text-slate-400 block text-[10px]">
+                              {tr('Bulat', '圆钢')}
+                            </span>
+                            <span className={g.bltTarget <= 0 || g.bltPct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
+                              {g.bajaBulat} ({g.bltPct}%)
+                            </span>
+                          </div>
                         </div>
-                        <div>
-                          <span className="text-slate-400 block text-[10px]">
-                            {tr('Bulat', '圆钢')}
-                          </span>
-                          <span className={g.bltPct >= 100 ? 'text-emerald-300 font-bold' : 'text-red-300 font-bold'}>
-                            {g.bajaBulat} ({g.bltPct}%)
-                          </span>
-                        </div>
-                      </div>
+                      )}
                       {g.reasons.length > 0 && (
                         <div className="text-[11px] text-amber-200 pt-1 border-t border-white/10">
                           {tr('Refleksi kendala', '未达标原因')}: {g.reasons[0]}
@@ -2114,7 +2421,427 @@ export function ScreenSaverMode({
             </div>
           )}
 
-          {/* SLIDE 5: Kolase Foto Divisi (Screen Saver Showcase) */}
+          {/* SLIDE 5: SCORE & Penghargaan (Before/After + Award Documentation) */}
+          {activeSlide === SCORE_SLIDE_INDEX && (() => {
+            const currentJenis = scoreJenisItems[scoreJenisIdx] || null;
+            const currentAward = scoreAwardItems[scoreAwardIdx] || null;
+
+            return (
+              <div className="space-y-5">
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+                  <div>
+                    <div className="text-xs font-semibold text-amber-300 flex items-center gap-1.5">
+                      <Trophy className="w-3.5 h-3.5" />
+                      <span>
+                        {tr(
+                          'Program Inovasi & Apresiasi · Divisi QM-GP PT. TTRI',
+                          '持续改进创新与表彰计划 · PT. TTRI QM-GP 部门'
+                        )}
+                      </span>
+                    </div>
+                    <h2 className="font-display font-bold text-2xl lg:text-3xl text-white mt-1">
+                      {tr('SCORE — 7 Jenis Perbaikan & 3 Penghargaan', 'SCORE — 7 大改善类别与 3 大表彰奖项')}
+                    </h2>
+                    <p className="text-xs text-slate-300/90 mt-1 flex items-center gap-1.5">
+                      <Info className="w-3.5 h-3.5 text-sky-300 shrink-0" />
+                      <span>
+                        {tr(
+                          'Klik bagan atau kategori di bawah untuk membaca deskripsi & penjelasan',
+                          '点击上方卡片或下方任意类别即可查看详细说明与要求'
+                        )}
+                      </span>
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-mono">
+                    <button
+                      type="button"
+                      onClick={() => setScoreInfoModal({ section: 'JENIS' })}
+                      className="px-2.5 py-1 rounded-lg bg-sky-500/20 hover:bg-sky-500/35 border border-sky-400/35 text-sky-200 font-semibold transition-colors cursor-pointer"
+                    >
+                      {scoreJenisItems.length} {tr('Proyek Jenis', '项改善')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScoreInfoModal({ section: 'PENGHARGAAN' })}
+                      className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/35 border border-amber-400/35 text-amber-200 font-semibold transition-colors cursor-pointer"
+                    >
+                      {scoreAwardItems.length} {tr('Penghargaan', '项表彰')}
+                    </button>
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 items-stretch">
+                  {/* Left: Jenis SCORE Spotlight (Before & After) */}
+                  <div className="p-5 rounded-2xl bg-white/[0.06] border border-sky-400/25 hover:border-sky-300/60 transition-colors flex flex-col justify-between gap-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setScoreInfoModal({ section: 'JENIS' })}
+                        className="flex items-center gap-2 min-w-0 text-left group cursor-pointer"
+                        title={tr('Baca penjelasan 7 Jenis SCORE', '查看 7 大改善类别说明')}
+                      >
+                        <Layers className="w-4 h-4 text-sky-300 shrink-0" />
+                        <span className="font-display font-bold text-sm sm:text-base text-white group-hover:text-sky-200 transition-colors truncate">
+                          {tr('Proyek Jenis SCORE (Sebelum & Sesudah)', 'SCORE 改善项目（改善前 / 改善后）')}
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setScoreInfoModal({ section: 'JENIS' });
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-sky-500/15 hover:bg-sky-500/30 border border-sky-400/30 text-[10px] font-semibold text-sky-200 transition-colors cursor-pointer"
+                        >
+                          <BookOpen className="w-3 h-3" />
+                          <span>{tr('Penjelasan', '说明')}</span>
+                        </button>
+                        {scoreJenisItems.length > 1 && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setScoreJenisIdx(
+                                  (i) => (i - 1 + scoreJenisItems.length) % scoreJenisItems.length
+                                );
+                              }}
+                              className="p-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="text-[11px] font-mono text-slate-300 px-1">
+                              {scoreJenisIdx + 1}/{scoreJenisItems.length}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setScoreJenisIdx((i) => (i + 1) % scoreJenisItems.length);
+                              }}
+                              className="p-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {currentJenis ? (
+                      <div className="space-y-3">
+                        <button
+                          type="button"
+                          onClick={() => setZoomedScore(currentJenis)}
+                          className="w-full grid grid-cols-2 gap-2.5 cursor-pointer group"
+                        >
+                          <div className="relative h-44 sm:h-52 rounded-xl overflow-hidden bg-slate-950 border border-white/15">
+                            <img
+                              src={currentJenis.beforePhotoUrl}
+                              alt={tr('Sebelum', '改善前')}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-slate-950/80 text-white text-[10px] font-bold border border-white/15">
+                              {tr('SEBELUM', '改善前')}
+                            </span>
+                          </div>
+                          <div className="relative h-44 sm:h-52 rounded-xl overflow-hidden bg-slate-950 border border-emerald-400/40">
+                            <img
+                              src={currentJenis.afterPhotoUrl}
+                              alt={tr('Sesudah', '改善后')}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-emerald-600 text-white text-[10px] font-bold">
+                              {tr('SESUDAH', '改善后')}
+                            </span>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setScoreInfoModal({
+                              section: 'JENIS',
+                              subCategory: currentJenis.subCategory,
+                            })
+                          }
+                          className="w-full text-left space-y-1.5 rounded-xl p-2 -mx-2 hover:bg-white/[0.06] transition-colors cursor-pointer group"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-sky-500/20 border border-sky-400/35 text-[10px] font-bold text-sky-200 group-hover:bg-sky-500/30">
+                              {isZh
+                                ? getScoreCategoryMeta(currentJenis.section, currentJenis.subCategory).zhLabel
+                                : getScoreCategoryMeta(currentJenis.section, currentJenis.subCategory).label}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-300">
+                              {currentJenis.eventDate}
+                            </span>
+                            <span className="ml-auto text-[10px] text-sky-300 font-semibold group-hover:underline">
+                              {tr('Baca deskripsi →', '查看说明 →')}
+                            </span>
+                          </div>
+                          <div className="font-display font-bold text-base text-white line-clamp-1">
+                            {currentJenis.title}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(currentJenis.participants || []).slice(0, 4).map((p, idx) => (
+                              <span
+                                key={`${p.idCardNumber}-${idx}`}
+                                className="px-2 py-0.5 rounded bg-white/10 border border-white/15 text-[11px] text-slate-100"
+                              >
+                                {p.name}{' '}
+                                <span className="font-mono text-sky-300 font-bold">
+                                  ({p.idCardNumber})
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setScoreInfoModal({ section: 'JENIS' })}
+                        className="h-60 w-full rounded-xl border border-dashed border-sky-300/35 hover:border-sky-300/75 bg-white/[0.03] hover:bg-sky-500/[0.08] transition-all flex flex-col items-center justify-center text-center p-6 text-slate-300 text-xs cursor-pointer group"
+                      >
+                        <Layers className="w-7 h-7 text-sky-300/80 group-hover:scale-110 transition-transform mb-2" />
+                        <span className="text-slate-200 font-medium">
+                          {tr(
+                            'Belum ada dokumentasi Jenis SCORE yang diinput.',
+                            '暂无已录入的 SCORE 改善项目记录。'
+                          )}
+                        </span>
+                        <span className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-sky-500/20 border border-sky-400/35 text-sky-200 text-[11px] font-semibold">
+                          <BookOpen className="w-3 h-3" />
+                          <span>
+                            {tr(
+                              'Klik untuk membaca deskripsi 7 Jenis Perbaikan',
+                              '点击查看 7 大改善类别详细说明'
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+                  </div>
+
+                  {/* Right: Penghargaan SCORE Spotlight (Before, After & Award Photo) */}
+                  <div className="p-5 rounded-2xl bg-white/[0.06] border border-amber-400/30 hover:border-amber-300/70 transition-colors flex flex-col justify-between gap-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setScoreInfoModal({ section: 'PENGHARGAAN' })}
+                        className="flex items-center gap-2 min-w-0 text-left group cursor-pointer"
+                        title={tr('Baca penjelasan 3 Penghargaan SCORE', '查看 3 大表彰奖项说明')}
+                      >
+                        <Trophy className="w-4 h-4 text-amber-300 shrink-0" />
+                        <span className="font-display font-bold text-sm sm:text-base text-white group-hover:text-amber-200 transition-colors truncate">
+                          {tr('Penghargaan SCORE (Karya & Penerimaan)', 'SCORE 表彰奖项（作品与颁奖）')}
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setScoreInfoModal({ section: 'PENGHARGAAN' });
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/15 hover:bg-amber-500/30 border border-amber-400/35 text-[10px] font-semibold text-amber-200 transition-colors cursor-pointer"
+                        >
+                          <BookOpen className="w-3 h-3" />
+                          <span>{tr('Penjelasan', '说明')}</span>
+                        </button>
+                        {scoreAwardItems.length > 1 && (
+                          <div className="flex items-center gap-1">
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setScoreAwardIdx(
+                                  (i) => (i - 1 + scoreAwardItems.length) % scoreAwardItems.length
+                                );
+                              }}
+                              className="p-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                            >
+                              <ChevronLeft className="w-3.5 h-3.5" />
+                            </button>
+                            <span className="text-[11px] font-mono text-slate-300 px-1">
+                              {scoreAwardIdx + 1}/{scoreAwardItems.length}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setScoreAwardIdx((i) => (i + 1) % scoreAwardItems.length);
+                              }}
+                              className="p-1 rounded bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                            >
+                              <ChevronRight className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {currentAward ? (
+                      <div className="space-y-3">
+                        <button
+                          type="button"
+                          onClick={() => setZoomedScore(currentAward)}
+                          className="w-full grid grid-cols-12 gap-2 cursor-pointer group"
+                        >
+                          <div className="col-span-6 relative h-44 sm:h-52 rounded-xl overflow-hidden bg-slate-950 border border-amber-400/50">
+                            <img
+                              src={currentAward.awardPhotoUrl || currentAward.afterPhotoUrl}
+                              alt={tr('Penerimaan Penghargaan', '颁奖照片')}
+                              className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                            />
+                            <span className="absolute top-2 left-2 px-2 py-0.5 rounded bg-amber-500 text-slate-950 text-[10px] font-bold">
+                              {tr('PENGHARGAAN', '颁奖现场')}
+                            </span>
+                          </div>
+                          <div className="col-span-6 grid grid-rows-2 gap-2 h-44 sm:h-52">
+                            <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-white/15">
+                              <img
+                                src={currentAward.beforePhotoUrl}
+                                alt={tr('Sebelum', '改善前')}
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-slate-950/80 text-white text-[9px] font-bold">
+                                {tr('Sebelum', '前')}
+                              </span>
+                            </div>
+                            <div className="relative rounded-xl overflow-hidden bg-slate-950 border border-emerald-400/40">
+                              <img
+                                src={currentAward.afterPhotoUrl}
+                                alt={tr('Sesudah', '改善后')}
+                                className="w-full h-full object-cover"
+                              />
+                              <span className="absolute bottom-1 left-1.5 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold">
+                                {tr('Sesudah', '后')}
+                              </span>
+                            </div>
+                          </div>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setScoreInfoModal({
+                              section: 'PENGHARGAAN',
+                              subCategory: currentAward.subCategory,
+                            })
+                          }
+                          className="w-full text-left space-y-1.5 rounded-xl p-2 -mx-2 hover:bg-white/[0.06] transition-colors cursor-pointer group"
+                        >
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="px-2 py-0.5 rounded bg-amber-500/20 border border-amber-400/45 text-[10px] font-bold text-amber-200 group-hover:bg-amber-500/30">
+                              {isZh
+                                ? getScoreCategoryMeta(currentAward.section, currentAward.subCategory).zhLabel
+                                : getScoreCategoryMeta(currentAward.section, currentAward.subCategory).label}
+                            </span>
+                            <span className="text-[11px] font-mono text-slate-300">
+                              {currentAward.eventDate}
+                            </span>
+                            <span className="ml-auto text-[10px] text-amber-300 font-semibold group-hover:underline">
+                              {tr('Baca deskripsi →', '查看说明 →')}
+                            </span>
+                          </div>
+                          <div className="font-display font-bold text-base text-white line-clamp-1">
+                            {currentAward.title}
+                          </div>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(currentAward.participants || []).slice(0, 4).map((p, idx) => (
+                              <span
+                                key={`${p.idCardNumber}-${idx}`}
+                                className="px-2 py-0.5 rounded bg-white/10 border border-amber-300/25 text-[11px] text-slate-100"
+                              >
+                                {p.name}{' '}
+                                <span className="font-mono text-amber-300 font-bold">
+                                  ({p.idCardNumber})
+                                </span>
+                              </span>
+                            ))}
+                          </div>
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setScoreInfoModal({ section: 'PENGHARGAAN' })}
+                        className="h-60 w-full rounded-xl border border-dashed border-amber-400/35 hover:border-amber-300/80 bg-white/[0.03] hover:bg-amber-500/[0.08] transition-all flex flex-col items-center justify-center text-center p-6 text-slate-300 text-xs cursor-pointer group"
+                      >
+                        <Trophy className="w-7 h-7 text-amber-300/80 group-hover:scale-110 transition-transform mb-2" />
+                        <span className="text-slate-200 font-medium">
+                          {tr(
+                            'Belum ada dokumentasi Penghargaan SCORE yang diinput.',
+                            '暂无已录入的 SCORE 表彰奖项记录。'
+                          )}
+                        </span>
+                        <span className="mt-2 inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/20 border border-amber-400/40 text-amber-200 text-[11px] font-semibold">
+                          <BookOpen className="w-3 h-3" />
+                          <span>
+                            {tr(
+                              'Klik untuk membaca deskripsi 3 Penghargaan SCORE',
+                              '点击查看 3 大表彰奖项详细说明'
+                            )}
+                          </span>
+                        </span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                {/* Clickable Category Counter Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-5 lg:grid-cols-10 gap-2">
+                  {SCORE_JENIS_CATEGORIES.map((c) => {
+                    const cnt = scoreJenisItems.filter((r) => r.subCategory === c.id).length;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() =>
+                          setScoreInfoModal({ section: 'JENIS', subCategory: c.id })
+                        }
+                        title={isZh ? c.zhDescription : c.description}
+                        className="px-2.5 py-2 rounded-lg bg-white/[0.05] hover:bg-sky-500/20 border border-white/10 hover:border-sky-400/60 focus:outline-none focus:ring-2 focus:ring-sky-400/60 text-center transition-all cursor-pointer group"
+                      >
+                        <div className="font-mono text-sm font-bold text-sky-300 group-hover:text-sky-200 tabular-nums">
+                          {cnt}
+                        </div>
+                        <div className="text-[9px] text-slate-300 group-hover:text-white leading-tight line-clamp-2 mt-0.5">
+                          {isZh ? c.zhLabel : c.shortLabel}
+                        </div>
+                      </button>
+                    );
+                  })}
+                  {SCORE_AWARD_CATEGORIES.map((c) => {
+                    const cnt = scoreAwardItems.filter((r) => r.subCategory === c.id).length;
+                    return (
+                      <button
+                        key={c.id}
+                        type="button"
+                        onClick={() =>
+                          setScoreInfoModal({ section: 'PENGHARGAAN', subCategory: c.id })
+                        }
+                        title={isZh ? c.zhDescription : c.description}
+                        className="px-2.5 py-2 rounded-lg bg-amber-500/10 hover:bg-amber-500/25 border border-amber-400/25 hover:border-amber-300/75 focus:outline-none focus:ring-2 focus:ring-amber-300/60 text-center transition-all cursor-pointer group"
+                      >
+                        <div className="font-mono text-sm font-bold text-amber-300 group-hover:text-amber-200 tabular-nums">
+                          {cnt}
+                        </div>
+                        <div className="text-[9px] text-amber-100 group-hover:text-white leading-tight line-clamp-2 mt-0.5">
+                          {isZh ? c.zhLabel : c.shortLabel}
+                        </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            );
+          })()}
+
+          {/* SLIDE 6: Kolase Foto Divisi (Screen Saver Showcase) */}
           {activeSlide === COLLAGE_SLIDE_INDEX && (
             <div className="space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
@@ -2135,10 +2862,19 @@ export function ScreenSaverMode({
                     )}
                   </h2>
                 </div>
-                <div className="text-xs text-slate-300">
-                  {effectiveCollage.length} {tr('Foto Ditampilkan', '张照片展示中')}
-                  {!isAdmin &&
-                    tr(' · Hanya Administrator yang dapat mengubah', ' · 仅管理员可修改')}
+                <div className="text-xs text-slate-300 flex flex-wrap items-center gap-2">
+                  <span>
+                    {effectiveCollage.length} {tr('Foto Ditampilkan', '张照片展示中')}
+                  </span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/20 border border-sky-400/30 text-sky-200 font-semibold">
+                    <Bell className="w-3 h-3" />
+                    <span>
+                      {tr(
+                        'Klik foto untuk membuka Dashboard Pemberitahuan',
+                        '点击照片打开通知看板查看详细说明'
+                      )}
+                    </span>
+                  </span>
                 </div>
               </div>
 
@@ -2148,9 +2884,11 @@ export function ScreenSaverMode({
                   const isHero = isSixLayout ? idx < 2 : idx === 0;
                   const isWide = !isSixLayout && arr.length === 3 && idx === 2;
                   return (
-                    <div
+                    <button
                       key={photo.id || `ss-clg-${idx}`}
-                      className={`relative rounded-2xl overflow-hidden border border-white/15 bg-slate-900 shadow-xl ${
+                      type="button"
+                      onClick={() => setCollageNoticeIndex(idx)}
+                      className={`group relative rounded-2xl overflow-hidden border border-white/15 hover:border-sky-400/70 bg-slate-900 shadow-xl text-left cursor-pointer transition-all focus:outline-none focus:ring-2 focus:ring-sky-400 ${
                         isSixLayout
                           ? isHero
                             ? 'col-span-2 row-span-1 sm:row-span-2'
@@ -2165,12 +2903,16 @@ export function ScreenSaverMode({
                       <img
                         src={photo.imageUrl}
                         alt={collageText(photo.title)}
-                        className="w-full h-full object-cover object-[center_22%]"
+                        className="w-full h-full object-cover object-[center_22%] transition-transform duration-500 group-hover:scale-105"
                       />
                       <div
                         aria-hidden="true"
                         className="absolute inset-0 bg-gradient-to-t from-slate-950/85 via-slate-950/15 to-transparent"
                       />
+                      <div className="absolute top-3 left-3 inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-slate-950/70 border border-white/15 text-sky-200 text-[11px] font-semibold opacity-0 group-hover:opacity-100 group-focus:opacity-100 transition-opacity backdrop-blur-xs">
+                        <Bell className="w-3 h-3" />
+                        <span>{tr('Lihat Pemberitahuan', '查看通知说明')}</span>
+                      </div>
                       <div className="absolute inset-x-0 bottom-0 p-4 text-white">
                         <div
                           className={`font-display font-bold leading-snug ${
@@ -2189,7 +2931,7 @@ export function ScreenSaverMode({
                           </p>
                         )}
                       </div>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -2640,6 +3382,498 @@ export function ScreenSaverMode({
             </div>
           </div>
         </div>
+      )}
+      {/* Zoom Lightbox for SCORE Documentation */}
+      {zoomedScore && (
+        <div
+          className="fixed inset-0 z-[130] bg-slate-950/92 flex items-center justify-center p-4"
+          onClick={() => setZoomedScore(null)}
+        >
+          <div
+            className="bg-[#0B1726] border border-white/15 rounded-2xl max-w-5xl w-full max-h-[90vh] overflow-hidden flex flex-col shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-3.5 border-b border-white/12 flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <div className="text-[11px] font-semibold text-amber-300">
+                  {zoomedScore.section === 'PENGHARGAAN'
+                    ? tr('Penghargaan SCORE', 'SCORE 表彰奖项')
+                    : tr('Proyek Jenis SCORE', 'SCORE 改善项目')}{' '}
+                  ·{' '}
+                  {isZh
+                    ? getScoreCategoryMeta(zoomedScore.section, zoomedScore.subCategory).zhLabel
+                    : getScoreCategoryMeta(zoomedScore.section, zoomedScore.subCategory).label}{' '}
+                  · {zoomedScore.eventDate}
+                </div>
+                <div className="text-sm sm:text-base font-bold text-white truncate">
+                  {zoomedScore.title}
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setZoomedScore(null)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer shrink-0"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-4 space-y-4">
+              <div
+                className={`grid grid-cols-1 gap-3 ${
+                  zoomedScore.section === 'PENGHARGAAN' ? 'md:grid-cols-3' : 'md:grid-cols-2'
+                }`}
+              >
+                <div className="rounded-xl overflow-hidden border border-white/15 bg-black">
+                  <div className="px-3 py-1.5 bg-slate-800 text-[11px] font-bold text-white">
+                    {tr('Sebelum Pelaksanaan', '改善前')}
+                  </div>
+                  <img
+                    src={zoomedScore.beforePhotoUrl}
+                    alt=""
+                    className="w-full max-h-[52vh] object-contain"
+                  />
+                </div>
+                <div className="rounded-xl overflow-hidden border border-emerald-400/40 bg-black">
+                  <div className="px-3 py-1.5 bg-emerald-700 text-[11px] font-bold text-white">
+                    {tr('Sesudah Pelaksanaan', '改善后')}
+                  </div>
+                  <img
+                    src={zoomedScore.afterPhotoUrl}
+                    alt=""
+                    className="w-full max-h-[52vh] object-contain"
+                  />
+                </div>
+                {zoomedScore.section === 'PENGHARGAAN' && (
+                  <div className="rounded-xl overflow-hidden border border-amber-400/50 bg-black">
+                    <div className="px-3 py-1.5 bg-amber-500 text-[11px] font-bold text-slate-950">
+                      {tr('Penerimaan Penghargaan', '颁奖现场')}
+                    </div>
+                    <img
+                      src={zoomedScore.awardPhotoUrl || zoomedScore.afterPhotoUrl}
+                      alt=""
+                      className="w-full max-h-[52vh] object-contain"
+                    />
+                  </div>
+                )}
+              </div>
+              {zoomedScore.description && (
+                <div className="text-xs sm:text-sm text-slate-200 leading-relaxed bg-white/5 border border-white/10 rounded-xl p-3">
+                  {zoomedScore.description}
+                </div>
+              )}
+              <div className="flex flex-wrap gap-1.5">
+                {(zoomedScore.participants || []).map((p, idx) => (
+                  <span
+                    key={`${p.idCardNumber}-${idx}`}
+                    className="px-2.5 py-1 rounded-lg bg-white/10 border border-white/15 text-xs text-white"
+                  >
+                    {p.name}{' '}
+                    <span className="font-mono text-sky-300 font-bold">
+                      (ID: {p.idCardNumber})
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* SCORE Description & Explanation Modal */}
+      {scoreInfoModal && (() => {
+        const isJenis = scoreInfoModal.section === 'JENIS';
+        const pool = isJenis ? SCORE_JENIS_CATEGORIES : SCORE_AWARD_CATEGORIES;
+        const sectionRecords = isJenis ? scoreJenisItems : scoreAwardItems;
+        const activeMeta = scoreInfoModal.subCategory
+          ? pool.find((c) => c.id === scoreInfoModal.subCategory) || null
+          : null;
+        const matchingRecords = activeMeta
+          ? sectionRecords.filter((r) => r.subCategory === activeMeta.id)
+          : [];
+
+        return (
+          <div
+            className="fixed inset-0 z-[125] bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4"
+            onClick={() => setScoreInfoModal(null)}
+          >
+            <div
+              className="w-full max-w-4xl max-h-[88vh] rounded-2xl bg-[#0B1726] border border-white/15 shadow-2xl overflow-hidden flex flex-col"
+              onClick={(e) => e.stopPropagation()}
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-4 border-b border-white/10 bg-[#07111D] flex flex-wrap items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div
+                    className={`w-10 h-10 rounded-xl flex items-center justify-center border shrink-0 ${
+                      isJenis
+                        ? 'bg-sky-500/20 border-sky-400/40 text-sky-300'
+                        : 'bg-amber-500/20 border-amber-400/40 text-amber-300'
+                    }`}
+                  >
+                    {isJenis ? <Layers className="w-5 h-5" /> : <Trophy className="w-5 h-5" />}
+                  </div>
+                  <div className="min-w-0">
+                    <div
+                      className={`text-[11px] font-semibold uppercase tracking-wider ${
+                        isJenis ? 'text-sky-300' : 'text-amber-300'
+                      }`}
+                    >
+                      {isJenis
+                        ? tr('Deskripsi & Penjelasan · 7 Jenis SCORE', '说明与要求 · 7 大改善类别')
+                        : tr('Deskripsi & Penjelasan · 3 Penghargaan SCORE', '说明与要求 · 3 大表彰奖项')}
+                    </div>
+                    <h3 className="font-display font-bold text-base sm:text-lg text-white truncate">
+                      {activeMeta
+                        ? isZh
+                          ? activeMeta.zhLabel
+                          : activeMeta.label
+                        : isJenis
+                          ? tr('Semua Jenis Perbaikan SCORE', '全部 SCORE 改善类别总览')
+                          : tr('Semua Kategori Penghargaan SCORE', '全部 SCORE 表彰奖项总览')}
+                    </h3>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  <div className="inline-flex rounded-lg border border-white/15 bg-white/[0.04] p-0.5 text-[11px] font-semibold">
+                    <button
+                      type="button"
+                      onClick={() => setScoreInfoModal({ section: 'JENIS' })}
+                      className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                        isJenis
+                          ? 'bg-sky-500/30 text-sky-100'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {tr('7 Jenis', '7 大类别')}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setScoreInfoModal({ section: 'PENGHARGAAN' })}
+                      className={`px-2.5 py-1 rounded-md transition-colors cursor-pointer ${
+                        !isJenis
+                          ? 'bg-amber-500/30 text-amber-100'
+                          : 'text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {tr('3 Penghargaan', '3 大奖项')}
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setScoreInfoModal(null)}
+                    className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+                    aria-label={tr('Tutup', '关闭')}
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Quick Category Switcher Pills */}
+              <div className="px-5 py-2.5 border-b border-white/10 bg-white/[0.02] flex items-center gap-1.5 overflow-x-auto shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setScoreInfoModal({ section: scoreInfoModal.section })}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
+                    !activeMeta
+                      ? isJenis
+                        ? 'bg-sky-500/25 border-sky-400/60 text-white'
+                        : 'bg-amber-500/25 border-amber-400/60 text-white'
+                      : 'bg-white/[0.04] border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+                  }`}
+                >
+                  {tr('Semua', '全部')} ({sectionRecords.length})
+                </button>
+                {pool.map((c) => {
+                  const cnt = sectionRecords.filter((r) => r.subCategory === c.id).length;
+                  const selected = activeMeta?.id === c.id;
+                  return (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() =>
+                        setScoreInfoModal({
+                          section: scoreInfoModal.section,
+                          subCategory: c.id,
+                        })
+                      }
+                      className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold whitespace-nowrap border transition-colors cursor-pointer ${
+                        selected
+                          ? isJenis
+                            ? 'bg-sky-500/25 border-sky-400/60 text-white'
+                            : 'bg-amber-500/25 border-amber-400/60 text-white'
+                          : 'bg-white/[0.04] border-white/10 text-slate-300 hover:text-white hover:bg-white/10'
+                      }`}
+                    >
+                      {isZh ? c.zhLabel : c.shortLabel}{' '}
+                      <span className="font-mono opacity-80">({cnt})</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              {/* Scrollable Content */}
+              <div className="flex-1 overflow-y-auto p-5 space-y-5">
+                {/* Required Documentation Rules */}
+                <div
+                  className={`rounded-xl border p-4 ${
+                    isJenis
+                      ? 'bg-sky-500/10 border-sky-400/30'
+                      : 'bg-amber-500/10 border-amber-400/30'
+                  }`}
+                >
+                  <div
+                    className={`text-xs font-bold flex items-center gap-1.5 mb-2 ${
+                      isJenis ? 'text-sky-200' : 'text-amber-200'
+                    }`}
+                  >
+                    <CheckCircle2 className="w-4 h-4 shrink-0" />
+                    <span>
+                      {tr('Persyaratan Dokumentasi Wajib', '必须提交的资料要求')}
+                    </span>
+                  </div>
+                  {isJenis ? (
+                    <ul className="text-xs text-slate-200 space-y-1.5 list-disc list-inside leading-relaxed">
+                      <li>
+                        {tr(
+                          'Nama lengkap dan Nomor ID karyawan yang mengajukan (individu atau tim, sesuai data karyawan QM-GP).',
+                          '提交改善的个人或团队成员姓名与工牌号（与 QM-GP 员工档案一致）。'
+                        )}
+                      </li>
+                      <li>
+                        {tr(
+                          'Dokumentasi foto SEBELUM dan SESUDAH pelaksanaan proyek SCORE.',
+                          'SCORE 改善项目实施前与实施后的对比照片记录。'
+                        )}
+                      </li>
+                    </ul>
+                  ) : (
+                    <ul className="text-xs text-slate-200 space-y-1.5 list-disc list-inside leading-relaxed">
+                      <li>
+                        {tr(
+                          'Nama lengkap dan Nomor ID karyawan penerima penghargaan (individu atau tim, sesuai data karyawan QM-GP).',
+                          '获奖个人或团队成员姓名与工牌号（与 QM-GP 员工档案一致）。'
+                        )}
+                      </li>
+                      <li>
+                        {tr(
+                          'Dokumentasi foto karya SEBELUM dan SESUDAH pelaksanaan proyek SCORE.',
+                          'SCORE 获奖作品实施前与实施后的对比照片记录。'
+                        )}
+                      </li>
+                      <li>
+                        {tr(
+                          'Dokumentasi foto momen PENERIMAAN PENGHARGAAN.',
+                          '颁奖现场与获奖合影照片记录。'
+                        )}
+                      </li>
+                    </ul>
+                  )}
+                </div>
+
+                {activeMeta ? (
+                  <>
+                    {/* Focused Category Explanation */}
+                    <div className="rounded-xl bg-white/[0.04] border border-white/10 p-5 space-y-2.5">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span
+                          className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold border ${
+                            isJenis
+                              ? 'bg-sky-500/20 border-sky-400/40 text-sky-200'
+                              : 'bg-amber-500/20 border-amber-400/40 text-amber-200'
+                          }`}
+                        >
+                          {isJenis
+                            ? tr('Kategori Proyek Jenis', '改善项目类别')
+                            : tr('Kategori Penghargaan', '表彰奖项类别')}
+                        </span>
+                        <span className="font-mono text-xs text-slate-300">
+                          {matchingRecords.length}{' '}
+                          {tr('dokumentasi tersimpan', '条已录入记录')}
+                        </span>
+                      </div>
+                      <h4 className="font-display font-bold text-xl text-white">
+                        {isZh ? activeMeta.zhLabel : activeMeta.label}
+                      </h4>
+                      <p className="text-sm sm:text-[15px] text-slate-100 leading-relaxed">
+                        {isZh ? activeMeta.zhDescription : activeMeta.description}
+                      </p>
+                      <p className="text-xs text-slate-400 leading-relaxed">
+                        {isZh ? activeMeta.description : activeMeta.zhDescription}
+                      </p>
+                    </div>
+
+                    {/* Saved Submissions for this Category */}
+                    <div className="space-y-3">
+                      <div className="text-xs font-bold text-slate-200 uppercase tracking-wider">
+                        {tr('Daftar Dokumentasi pada Kategori Ini', '该类别已录入记录')}
+                      </div>
+                      {matchingRecords.length > 0 ? (
+                        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                          {matchingRecords.map((rec, idx) => (
+                            <button
+                              key={rec.id || `${rec.subCategory}-${idx}`}
+                              type="button"
+                              onClick={() => setZoomedScore(rec)}
+                              className="text-left rounded-xl bg-white/[0.04] hover:bg-white/[0.09] border border-white/10 hover:border-white/25 p-3 transition-all cursor-pointer group space-y-2.5"
+                            >
+                              <div
+                                className={`grid gap-1.5 ${
+                                  rec.section === 'PENGHARGAAN' ? 'grid-cols-3' : 'grid-cols-2'
+                                }`}
+                              >
+                                <div className="relative h-24 rounded-lg overflow-hidden bg-slate-950 border border-white/10">
+                                  <img
+                                    src={rec.beforePhotoUrl}
+                                    alt={tr('Sebelum', '改善前')}
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/80 text-white text-[9px] font-bold">
+                                    {tr('Sebelum', '前')}
+                                  </span>
+                                </div>
+                                <div className="relative h-24 rounded-lg overflow-hidden bg-slate-950 border border-emerald-400/35">
+                                  <img
+                                    src={rec.afterPhotoUrl}
+                                    alt={tr('Sesudah', '改善后')}
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-emerald-600 text-white text-[9px] font-bold">
+                                    {tr('Sesudah', '后')}
+                                  </span>
+                                </div>
+                                {rec.section === 'PENGHARGAAN' && (
+                                  <div className="relative h-24 rounded-lg overflow-hidden bg-slate-950 border border-amber-400/40">
+                                    <img
+                                      src={rec.awardPhotoUrl || rec.afterPhotoUrl}
+                                      alt={tr('Penghargaan', '颁奖')}
+                                      className="w-full h-full object-cover"
+                                    />
+                                    <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-amber-500 text-slate-950 text-[9px] font-bold">
+                                      {tr('Award', '颁奖')}
+                                    </span>
+                                  </div>
+                                )}
+                              </div>
+                              <div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-bold text-sm text-white group-hover:text-sky-200 line-clamp-1">
+                                    {rec.title}
+                                  </span>
+                                  <span className="font-mono text-[10px] text-slate-400 shrink-0">
+                                    {rec.eventDate}
+                                  </span>
+                                </div>
+                                {rec.description && (
+                                  <p className="text-xs text-slate-300 line-clamp-2 mt-1">
+                                    {rec.description}
+                                  </p>
+                                )}
+                                <div className="flex flex-wrap gap-1 mt-2">
+                                  {(rec.participants || []).slice(0, 3).map((p, pIdx) => (
+                                    <span
+                                      key={`${p.idCardNumber}-${pIdx}`}
+                                      className="px-1.5 py-0.5 rounded bg-white/10 text-[10px] text-slate-100"
+                                    >
+                                      {p.name}{' '}
+                                      <span className="font-mono text-sky-300">
+                                        ({p.idCardNumber})
+                                      </span>
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            </button>
+                          ))}
+                        </div>
+                      ) : (
+                        <div className="rounded-xl border border-dashed border-white/15 bg-white/[0.02] p-6 text-center text-xs text-slate-300">
+                          {tr(
+                            'Belum ada dokumentasi yang diinput untuk kategori ini.',
+                            '该类别暂时还没有已录入的记录。'
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  </>
+                ) : (
+                  /* Overview Grid of all 7 Jenis or all 3 Penghargaan */
+                  <div
+                    className={`grid grid-cols-1 gap-3 ${
+                      isJenis ? 'md:grid-cols-2' : 'md:grid-cols-3'
+                    }`}
+                  >
+                    {pool.map((c) => {
+                      const cnt = sectionRecords.filter((r) => r.subCategory === c.id).length;
+                      return (
+                        <button
+                          key={c.id}
+                          type="button"
+                          onClick={() =>
+                            setScoreInfoModal({
+                              section: scoreInfoModal.section,
+                              subCategory: c.id,
+                            })
+                          }
+                          className={`text-left rounded-xl p-4 border transition-all cursor-pointer group flex flex-col justify-between gap-2.5 ${
+                            isJenis
+                              ? 'bg-white/[0.04] hover:bg-sky-500/[0.12] border-white/10 hover:border-sky-400/50'
+                              : 'bg-amber-500/[0.06] hover:bg-amber-500/[0.15] border-amber-400/25 hover:border-amber-300/70'
+                          }`}
+                        >
+                          <div className="space-y-1.5">
+                            <div className="flex items-start justify-between gap-2">
+                              <h4 className="font-display font-bold text-sm text-white group-hover:text-sky-100 leading-snug">
+                                {isZh ? c.zhLabel : c.label}
+                              </h4>
+                              <span
+                                className={`px-2 py-0.5 rounded font-mono text-[11px] font-bold shrink-0 ${
+                                  isJenis
+                                    ? 'bg-sky-500/20 text-sky-200'
+                                    : 'bg-amber-500/25 text-amber-200'
+                                }`}
+                              >
+                                {cnt}
+                              </span>
+                            </div>
+                            <p className="text-xs text-slate-300 leading-relaxed">
+                              {isZh ? c.zhDescription : c.description}
+                            </p>
+                          </div>
+                          <div
+                            className={`text-[11px] font-semibold flex items-center justify-between pt-2 border-t border-white/10 ${
+                              isJenis ? 'text-sky-300' : 'text-amber-300'
+                            }`}
+                          >
+                            <span>{tr('Lihat detail & dokumentasi', '查看详情与记录')}</span>
+                            <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
+      {/* Collage Photo Notice Dashboard */}
+      {collageNoticeIndex !== null && (
+        <CollageNoticeDashboardModal
+          photos={effectiveCollage}
+          initialIndex={collageNoticeIndex}
+          isAdmin={isAdmin}
+          onClose={() => setCollageNoticeIndex(null)}
+          onOpenManager={
+            onOpenCollageManager
+              ? () => {
+                  setCollageNoticeIndex(null);
+                  onOpenCollageManager();
+                }
+              : undefined
+          }
+        />
       )}
     </div>
   );

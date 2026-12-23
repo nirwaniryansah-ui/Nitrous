@@ -1273,12 +1273,13 @@ service cloud.firestore {
             'createdBy', 'createdByName', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'organizationId', 'title', 'caption', 'imageUrl', 'storagePath',
+            'organizationId', 'title', 'caption', 'noticeDetail', 'imageUrl', 'storagePath',
             'sortOrder', 'createdBy', 'createdByName', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
           && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
           && (!('caption' in data) || (data.caption is string && data.caption.size() <= 300))
+          && (!('noticeDetail' in data) || (data.noticeDetail is string && data.noticeDetail.size() <= 1500))
           && data.imageUrl is string && data.imageUrl.size() >= 1 && data.imageUrl.size() <= 350000
           && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 300))
           && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
@@ -1303,6 +1304,70 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(photoId) && isAdmin();
+    }
+
+    // 21. SCORE Dashboard (Jenis Perbaikan & Penghargaan)
+    match /score_records/{scoreId} {
+      function isValidScoreRecord(data) {
+        return data.keys().hasAll([
+            'organizationId', 'section', 'subCategory', 'title',
+            'submissionType', 'participants', 'participantSummary',
+            'eventDate', 'beforePhotoUrl', 'afterPhotoUrl',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'section', 'subCategory', 'title',
+            'submissionType', 'teamName', 'groupUnit', 'participants',
+            'participantSummary', 'description', 'eventDate',
+            'beforePhotoUrl', 'afterPhotoUrl', 'awardPhotoUrl',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.section in ['JENIS', 'PENGHARGAAN']
+          && (
+            (data.section == 'JENIS' && data.subCategory in [
+              'perbaikan_teknis', 'resiko_kesehatan', 'resiko_keselamatan',
+              'manajemen_tetap', 'tanda_penanda', 'perhatian_perempuan', 'sop_visual'
+            ])
+            || (data.section == 'PENGHARGAAN' && data.subCategory in [
+              'saran_proyek', 'ide_emas', 'perbaikan_unggulan'
+            ])
+          )
+          && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+          && data.submissionType in ['INDIVIDU', 'TIM']
+          && (!('teamName' in data) || (data.teamName is string && data.teamName.size() <= 100))
+          && (!('groupUnit' in data) || (data.groupUnit is string && data.groupUnit.size() <= 60))
+          && data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 15
+          && data.participantSummary is string && data.participantSummary.size() >= 1 && data.participantSummary.size() <= 600
+          && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+          && data.eventDate is string && data.eventDate.size() == 10
+          && data.beforePhotoUrl is string && data.beforePhotoUrl.size() >= 1 && data.beforePhotoUrl.size() <= 250000
+          && data.afterPhotoUrl is string && data.afterPhotoUrl.size() >= 1 && data.afterPhotoUrl.size() <= 250000
+          && (
+            (data.section == 'PENGHARGAAN' && ('awardPhotoUrl' in data) && data.awardPhotoUrl is string && data.awardPhotoUrl.size() >= 1 && data.awardPhotoUrl.size() <= 250000)
+            || (data.section == 'JENIS' && (!('awardPhotoUrl' in data) || (data.awardPhotoUrl is string && data.awardPhotoUrl.size() <= 250000)))
+          )
+          && isValidId(data.createdBy)
+          && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(scoreId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(scoreId)
+        && canManageNcrCapa()
+        && isValidScoreRecord(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(scoreId)
+        && canManageNcrCapa()
+        && isValidScoreRecord(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(scoreId) && isAdmin();
     }
   }
 }

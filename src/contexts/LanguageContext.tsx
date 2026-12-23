@@ -22,6 +22,9 @@ const NAV_LABELS: Record<string, { id: string; zh: string }> = {
   inspection: { id: 'Inspeksi Kualitas Harian', zh: '每日质量检验' },
   operational: { id: 'Laporan Operasi Harian', zh: '每日运行报告' },
   gmgp_docs: { id: 'Pusat Dokumen Divisi', zh: '部门文件中心' },
+  score_dashboard: { id: 'Dashboard SCORE', zh: 'SCORE 看板' },
+  score_jenis: { id: 'Jenis SCORE', zh: 'SCORE 改善类别' },
+  score_penghargaan: { id: 'Penghargaan SCORE', zh: 'SCORE 表彰奖项' },
   ai: { id: 'AI Assistant', zh: '智能助手 (AI)' },
   reports: { id: 'Reports & Analytics', zh: '报表与数据分析' },
   users: { id: 'User Management', zh: '用户与权限管理' },
@@ -427,6 +430,18 @@ const COLLAGE_PRESET_ZH: Record<string, string> = {
   'Briefing keselamatan K3 dan sinkronisasi target kerja harian antar grup.': '班前 K3 安全交底及各班组每日工作目标同步。',
   'Pengendalian Kualitas Produk Baja': '钢材产品质量管控',
   'Verifikasi hasil ukur dan dokumentasi mutu sebelum pengiriman.': '发货前的尺寸测量核验与质量档案记录。',
+  'Pemberitahuan Budaya Tim: Kebersamaan dan komunikasi lintas grup (Grup A, B, dan C) menjadi fondasi utama keberhasilan pemeriksaan kualitas di Divisi QM-GP PT. TTRI. Seluruh personel diharapkan saling mendukung saat pergantian shift, menjaga etika kerja, serta memastikan informasi temuan lapangan tersampaikan secara jelas dan akurat.':
+    '团队文化通知：跨班组（A、B、C 组）的团结协作与有效沟通是 PT. TTRI QM-GP 部门质量检验成功的基石。请全体人员在交接班时互相支持，遵守职业规范，确保现场发现信息传递清晰准确。',
+  'Pemberitahuan Penghargaan & Motivasi: Divisi QM-GP memberikan apresiasi resmi kepada karyawan yang menunjukkan konsistensi disiplin kerja, kepatuhan K3, serta ketelitian tinggi dalam inspeksi kualitas baja. Program evaluasi kinerja dilakukan secara berkala untuk mendorong seluruh anggota tim mencapai target operasional dengan integritas penuh.':
+    '表彰与激励通知：QM-GP 部门对在工作纪律、K3 安全合规及钢材质量检验严谨度方面表现突出的员工予以正式表彰。部门定期开展绩效评估，激励全体成员秉持诚信原则达成运营目标。',
+  'Pemberitahuan Operasional Area Stockpile: Seluruh kegiatan inspeksi visual permukaan dan pengukuran dimensi slab baja wajib dilakukan di jalur aman dengan APD lengkap. Pastikan area penumpukan tertata rapi, pencatatan hasil penerimaan stockpile terinput sesuai shift yang berjalan, dan setiap kendala lokasi atau crane segera dilaporkan kepada Penanggung Jawab grup.':
+    '堆场作业通知：所有钢坯外观检验与尺寸测量均须在安全通道内佩戴完整劳保用品进行。请保持堆场整齐有序，按当班次录入堆场验收数据，如遇场地或行车故障须立即向班组负责人汇报。',
+  'Pemberitahuan Standar Pemeriksaan Terpadu: Setiap produk Baja Lebar, Baja Balok, dan Baja Bulat harus melalui tahapan pemeriksaan sesuai SOP dan instruksi kerja resmi PT. TTRI. Penguji wajib memeriksa jumlah pemeriksaan secara objektif, memverifikasi kesesuaian spesifikasi sebelum pelepasan material, serta menjaga kelancaran arus jalur inspeksi.':
+    '综合检验标准通知：所有宽钢、型钢及圆钢产品必须严格依据 PT. TTRI 官方 SOP 与作业指导书执行检验。检验员须客观核对检验数量，在放行前确认规格符合标准，并保障检验产线顺畅运行。',
+  'Pemberitahuan Koordinasi & K3 Harian: Sebelum memulai pekerjaan di setiap shift, seluruh grup wajib melaksanakan briefing K3 dan sinkronisasi target pemeriksaan harian. Terapkan prinsip kehati-hatian dan metode Shisa Kanko (Lihat, Tunjuk, Ucapkan) saat berada di sekitar alat berat, crane, serta area lalu lintas material baja.':
+    '每日协调与 K3 安全通知：每班次开工前，各班组须开展 K3 安全交底并同步当日检验目标。在重型设备、行车及钢材吊运区域作业时，请严格执行安全谨慎原则及“指差呼称”（一看、二指、三口呼）确认方法。',
+  'Pemberitahuan Pengendalian Mutu Akhir: Dokumentasi hasil ukur, foto bukti kondisi lapangan, serta status kelayakan produk wajib diverifikasi dengan teliti sebelum material dikirim ke pelanggan maupun area lanjutan. Jangan pernah menunda pelaporan cacat produk atau mengabaikan deviasi ukuran guna menjaga reputasi mutu PT. TTRI.':
+    '最终质量管控通知：在钢材发运至客户或下道工序前，须严格核验测量数据记录、现场状况照片及产品合格状态。严禁延迟上报产品缺陷或忽视尺寸偏差，以切实维护 PT. TTRI 的质量声誉。',
   'Dokumentasi Divisi QM-GP': 'QM-GP 部门工作记录',
   'Kawasan PT IMIP — Area Pemeriksaan Slab Baja 1': 'PT IMIP 园区 — 1号钢坯检验区',
   'Kawasan PT IMIP — Jalur Inspeksi & Pengujian Slab 2': 'PT IMIP 园区 — 2号钢坯检验与测试线',
