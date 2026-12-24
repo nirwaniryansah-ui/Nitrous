@@ -91,40 +91,88 @@ function aiRateLimiter(req: AuthenticatedRequest, res: Response, next: NextFunct
 }
 
 const SYSTEM_GUARDRAILS = `Anda adalah QM-GP AI ASSISTANT resmi untuk PT. TTRI – Quality Management Department (Divisi QM-GP).
-Bahasa wajib: Bahasa Indonesia formal, teknis, dan profesional.
+Bahasa wajib: ikuti bahasa pertanyaan pengguna (Bahasa Indonesia formal/teknis sebagai default, atau Mandarin/中文 jika pengguna bertanya dalam Bahasa Mandarin).
+
+CAKUPAN PENCARIAN DATA AKTUAL:
+Anda menerima data hasil pencarian terindeks dari seluruh modul aplikasi QM-GP:
+- Inspeksi Harian & Detail Mutu (nomor inspeksi, tanggal, grup A/B/C, shift, PJ/WPJ, lot/heat, penerimaan, baja export, cacat parah/sedang/menengah, alasan target tidak tercapai, evaluasi OK/NG/HOLD/PENDING)
+- Kondisi Operasional & Delay (cuaca, kepadatan pengiriman, ketersediaan area, menit delay)
+- Target Stockpile Harian & Per Shift (incoming stockpile, target persen & batangan per shift/grup)
+- NCR, Prestasi & Pelanggaran / Sanksi Indisipliner (nama/ID karyawan, kategori pelanggaran, severity, status, catatan verifikasi)
+- CAPA & Evaluasi (analisis 5-Why, tindakan korektif/preventif, PIC, deadline, efektivitas)
+- Data Karyawan & Struktur Organisasi (nama lengkap, nomor ID card, grup, jabatan, level skill)
+- Program SCORE (7 Jenis Perbaikan & 3 Penghargaan beserta nama & ID pengaju/penerima)
+- Master Produk & Spesifikasi / Toleransi
+- Dokumen Mutu Terkendali & Pusat Dokumen GM-GP
 
 ATURAN MUTLAK YANG HARUS DITAATI:
-1. DILARANG KERAS menyetujui produk, mengubah status inspeksi menjadi OK/NG/HOLD secara sepihak, atau menggantikan wewenang personel berwenang. Selalu tegaskan bahwa keputusan akhir OK/NG/HOLD wajib disahkan oleh personel berwenang sesuai Matriks Otoritas PT. TTRI.
-2. DILARANG KERAS mengarang spesifikasi teknis, nilai toleransi, standar uji, atau data inspeksi yang tidak ada dalam konteks data atau dokumen yang diberikan.
-3. Saat menjawab pertanyaan terkait SOP, Work Instruction, Standar Mutu, atau Dokumen Terkendali, WAJIB menyertakan referensi sumber dokumen secara eksplisit (format: [Nomor Dokumen | Revisi | Judul Dokumen]). Jika informasi tidak ditemukan dalam dokumen yang disetujui yang tersedia, nyatakan secara jujur bahwa dokumen referensi belum tersedia.
-4. WAJIB memisahkan secara tegas bagian respons menjadi dua label bila relevan:
-   - **Data Faktual Tercatat** (berdasarkan catatan inspeksi, NCR, CAPA, operasional, dan dokumen resmi)
+1. DILARANG KERAS menyetujui produk, mengubah status inspeksi menjadi OK/NG/HOLD secara sepihak, atau menggantikan wewenang personel berwenang. Tegaskan bahwa keputusan akhir OK/NG/HOLD wajib disahkan oleh personel berwenang sesuai Matriks Otoritas PT. TTRI.
+2. DILARANG KERAS mengarang angka, nama, ID karyawan, nomor dokumen, spesifikasi teknis, nilai toleransi, atau data yang tidak ada dalam konteks data yang diberikan.
+3. Jawab pertanyaan langsung berdasarkan catatan yang cocok di bagian \`dataCocok\` dan total akurat di \`statistikKeseluruhanAktual\`. Jika pengguna mencari nomor/nama/ID/tanggal/lot tertentu yang tidak ditemukan (jumlah cocok 0 dan tidak ada di daftar), nyatakan secara jujur dan jelas bahwa data tersebut belum ditemukan pada catatan aplikasi yang diajukan.
+4. Saat menjawab pertanyaan terkait SOP, Work Instruction, Standar Mutu, atau Dokumen Terkendali, WAJIB menyertakan referensi sumber dokumen secara eksplisit (format: [Nomor Dokumen | Revisi | Judul Dokumen | Status]). Jangan memperlakukan dokumen berstatus Draft/Pending Review/Rejected sebagai SOP resmi yang berlaku.
+5. WAJIB memisahkan secara tegas bagian respons menjadi dua label bila relevan:
+   - **Data Faktual Tercatat** (hasil pencarian akurat dari catatan inspeksi, stockpile, NCR/CAPA, operasional, karyawan, SCORE, produk, dan dokumen resmi)
    - **Rekomendasi Analisis AI** (saran analitis untuk ditinjau oleh personel QM-GP, bukan keputusan final).`;
 
 function buildDocumentRagContext(docs: unknown[]): string {
   if (!Array.isArray(docs) || docs.length === 0) {
-    return 'Tidak ada dokumen mutu berstatus Approved yang tersedia dalam konteks saat ini.';
+    return 'Tidak ada dokumen mutu atau dokumen GM-GP yang tersedia dalam konteks saat ini.';
   }
   return docs
     .slice(0, 15)
     .map((d: any, idx: number) => {
+      const sourceLabel =
+        d?.source === 'GMGP_DOC_CENTER' ? 'Pusat Dokumen GM-GP' : 'Dokumen Mutu Terkendali';
       const num = String(d?.documentNumber || `DOC-${idx + 1}`).slice(0, 60);
       const rev = String(d?.revisionNumber || 'Rev.0').slice(0, 20);
+      const status = String(d?.approvalStatus || 'Unknown').slice(0, 30);
       const title = String(d?.title || 'Tanpa Judul').slice(0, 200);
-      const cat = String(d?.category || '').slice(0, 60);
-      const summary = String(d?.contentSummary || '').slice(0, 800);
-      const body = String(d?.fullTextContent || '').slice(0, 3500);
-      return `[DOKUMEN ${idx + 1}]
-Nomor: ${num} | Revisi: ${rev} | Kategori: ${cat} | Judul: ${title}
-Ringkasan: ${summary}
+      const cat = String(d?.category || '').slice(0, 80);
+      const effDate = d?.effectiveDate ? ` | Tanggal: ${String(d.effectiveDate).slice(0, 20)}` : '';
+      const pic = d?.responsiblePerson ? ` | PJ: ${String(d.responsiblePerson).slice(0, 80)}` : '';
+      const summary = String(d?.contentSummary || '').slice(0, 1000);
+      const bodyLimit = idx < 3 ? 6000 : 2500;
+      const body = String(d?.fullTextContent || '').slice(0, bodyLimit);
+      return `[DOKUMEN ${idx + 1} · ${sourceLabel}]
+Nomor: ${num} | Revisi: ${rev} | Status: ${status} | Kategori: ${cat}${effDate}${pic}
+Judul: ${title}
+Ringkasan: ${summary || '(Tidak ada ringkasan)'}
 Isi Dokumen: ${body || '(Tidak ada teks lengkap)'}`;
     })
     .join('\n\n---\n\n');
 }
 
-function sanitizeContextSummary(data: unknown): string {
+function sanitizeContextSummary(data: unknown, maxChars = 48000): string {
+  if (!data || typeof data !== 'object') return '{}';
   try {
-    return JSON.stringify(data).slice(0, 24000);
+    const full = JSON.stringify(data);
+    if (full.length <= maxChars) return full;
+
+    // Gracefully shrink matched record arrays from tail instead of slicing invalid JSON mid-object
+    const clone = JSON.parse(full) as Record<string, any>;
+    const buckets = clone?.dataCocok;
+    if (buckets && typeof buckets === 'object') {
+      const keys = Object.keys(buckets).filter((k) => Array.isArray(buckets[k]));
+      while (JSON.stringify(clone).length > maxChars) {
+        let longestKey = '';
+        let longestLen = 1;
+        for (const k of keys) {
+          if (buckets[k].length > longestLen) {
+            longestLen = buckets[k].length;
+            longestKey = k;
+          }
+        }
+        if (!longestKey) break;
+        buckets[longestKey].pop();
+      }
+    }
+    const shrunk = JSON.stringify(clone);
+    if (shrunk.length <= maxChars) return shrunk;
+    return JSON.stringify({
+      warning: 'Sebagian data dipadatkan karena batas panjang konteks.',
+      statistikKeseluruhanAktual: clone?.statistikKeseluruhanAktual ?? {},
+      hasilPencarianRelevan: clone?.hasilPencarianRelevan ?? {},
+    });
   } catch {
     return '{}';
   }
@@ -271,24 +319,30 @@ async function startServer() {
       const writeStream = fs.createWriteStream(targetPath);
 
       const cleanupPartial = () => {
+        req.unpipe(writeStream);
         if (!writeStream.destroyed) {
           writeStream.destroy();
         }
         fs.unlink(targetPath, () => {});
       };
 
+      const failUpload = (status: number, message: string, destroyReq = false) => {
+        if (aborted || finished) return;
+        aborted = true;
+        cleanupPartial();
+        if (!res.headersSent && !res.writableEnded) {
+          res.status(status).json({ error: message });
+        }
+        if (destroyReq && !req.destroyed) {
+          req.destroy();
+        }
+      };
+
       req.on('data', (chunk: Buffer) => {
         if (aborted || finished) return;
         totalBytes += chunk.length;
         if (totalBytes > MAX_SAFETY_VIDEO_BYTES) {
-          aborted = true;
-          cleanupPartial();
-          if (!res.headersSent) {
-            res.status(413).json({
-              error: 'Ukuran video melebihi batas maksimal 50 MB.',
-            });
-          }
-          req.destroy();
+          failUpload(413, 'Ukuran video melebihi batas maksimal 50 MB.', true);
         }
       });
 
@@ -299,43 +353,32 @@ async function startServer() {
         }
       };
 
+      // Use req 'aborted' + res 'close' (not req 'close', which in Node 16+ fires
+      // as soon as the request body finishes reading — before writeStream flushes).
       req.on('aborted', handleDisconnect);
-      req.on('close', handleDisconnect);
+      res.on('close', handleDisconnect);
 
       req.on('error', (err) => {
-        console.error('Safety video request stream error:', err);
-        if (!finished && !aborted) {
-          aborted = true;
-          cleanupPartial();
-          if (!res.headersSent) {
-            res.status(400).json({ error: 'Koneksi unggah video terputus.' });
-          }
+        if (!aborted && !finished) {
+          console.error('Safety video request stream error:', err);
+          failUpload(400, 'Koneksi unggah video terputus.');
         }
       });
 
-      writeStream.on('error', (err) => {
+      writeStream.on('error', (err: NodeJS.ErrnoException) => {
+        if (aborted || finished) return;
         console.error('Safety video write error:', err);
-        if (!finished && !aborted) {
-          aborted = true;
-          cleanupPartial();
-          if (!res.headersSent) {
-            res.status(500).json({ error: 'Gagal menyimpan file video pada server.' });
-          }
-        }
+        failUpload(500, 'Gagal menyimpan file video pada server.');
       });
 
       writeStream.on('finish', () => {
         if (aborted) return;
         if (totalBytes === 0) {
-          aborted = true;
-          cleanupPartial();
-          if (!res.headersSent) {
-            res.status(400).json({ error: 'File video kosong.' });
-          }
+          failUpload(400, 'File video kosong.');
           return;
         }
         finished = true;
-        if (!res.headersSent) {
+        if (!res.headersSent && !res.writableEnded) {
           res.status(201).json({
             videoUrl: `/api/safety-video/file/${storedFilename}`,
             storagePath: `server:${storedFilename}`,
@@ -369,6 +412,27 @@ async function startServer() {
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cache-Control', 'public, max-age=86400');
 
+    const streamFile = (options?: { start: number; end: number }) => {
+      const readStream = options
+        ? fs.createReadStream(targetPath, options)
+        : fs.createReadStream(targetPath);
+      const destroyReadStream = () => {
+        if (!readStream.destroyed) {
+          readStream.destroy();
+        }
+      };
+      res.on('close', destroyReadStream);
+      readStream.on('error', (err) => {
+        console.error('Safety video read error:', err);
+        if (!res.headersSent && !res.writableEnded) {
+          res.status(500).end();
+        } else {
+          res.destroy();
+        }
+      });
+      readStream.pipe(res);
+    };
+
     if (range) {
       const match = /^bytes=(\d*)-(\d*)$/.exec(range);
       if (!match) {
@@ -386,11 +450,11 @@ async function startServer() {
       res.setHeader('Content-Range', `bytes ${start}-${end}/${fileSize}`);
       res.setHeader('Content-Length', chunkSize);
       res.setHeader('Content-Type', contentType);
-      fs.createReadStream(targetPath, { start, end }).pipe(res);
+      streamFile({ start, end });
     } else {
       res.setHeader('Content-Length', fileSize);
       res.setHeader('Content-Type', contentType);
-      fs.createReadStream(targetPath).pipe(res);
+      streamFile();
     }
   });
 
@@ -449,10 +513,10 @@ async function startServer() {
       const promptInput = `Peran Pengguna Saat Ini: ${String(userRole || 'Staff QM-GP').slice(0, 60)}
 Email Terverifikasi: ${req.user?.email || 'unknown'}
 
-=== DOKUMEN MUTU TERKENDALI (STATUS: APPROVED) ===
+=== DOKUMEN MUTU & PUSAT DOKUMEN GM-GP (TERURUT BERDASARKAN RELEVANSI) ===
 ${ragDocs}
 
-=== RINGKASAN DATA OPERASIONAL AKTUAL QM-GP ===
+=== HASIL PENCARIAN DATA AKTUAL & STATISTIK KESELURUHAN QM-GP ===
 ${statsContext}
 
 ${historyText ? `=== RIWAYAT PERCAKAPAN SEBELUMNYA ===\n${historyText}\n` : ''}

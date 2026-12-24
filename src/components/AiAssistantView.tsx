@@ -1,14 +1,32 @@
-import React, { useMemo, useState } from 'react';
-import { Bot, Send, FileText, ShieldAlert, Sparkles } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bot,
+  Database,
+  FileText,
+  RotateCcw,
+  Send,
+  ShieldAlert,
+  Sparkles,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
-  getInspectionGroupPicLabel,
+  buildAiQueryContext,
+  type AiMatchedSourcesSummary,
+} from '../lib/aiSearchContext';
+import { getUserGmgpDocAccess, listGmgpDocuments } from '../lib/gmgpDocService';
+import {
+  resolveDefaultGmgpDocRole,
   type CapaRecord,
+  type GmgpDocument,
   type InspectionRecord,
   type NcrRecord,
   type OperationalCondition,
+  type OrgMember,
+  type ProductMaster,
   type QualityDocument,
+  type ScoreRecord,
+  type StockpileTarget,
 } from '../types/qmgp';
 
 interface AiAssistantViewProps {
@@ -17,34 +35,43 @@ interface AiAssistantViewProps {
   ncrs: NcrRecord[];
   capas: CapaRecord[];
   documents: QualityDocument[];
+  orgMembers?: OrgMember[];
+  stockpileTargets?: StockpileTarget[];
+  scoreRecords?: ScoreRecord[];
+  products?: ProductMaster[];
 }
 
 interface ChatMessage {
   role: 'user' | 'assistant';
   text: string;
   timestamp: string;
+  matchedSources?: AiMatchedSourcesSummary;
 }
 
 const QUICK_PROMPTS: Array<{ id: string; zh: string }> = [
   {
-    id: 'Ringkas tren kualitas inspeksi dan distribusi OK/NG/HOLD saat ini.',
-    zh: '总结当前的检验质量趋势以及 OK/NG/HOLD 的分布情况。',
+    id: 'Ringkas tren kualitas inspeksi dan distribusi OK/NG/HOLD per grup saat ini.',
+    zh: '总结当前的检验质量趋势以及各班组 OK/NG/HOLD 的分布情况。',
+  },
+  {
+    id: 'Cari pencapaian target stockpile dan alasan target belum tercapai.',
+    zh: '查找堆场目标达成情况及未达标原因。',
   },
   {
     id: 'Apa faktor utama keterlambatan operasional inspeksi di lapangan?',
     zh: '导致现场检验运行延误的主要因素有哪些？',
   },
   {
+    id: 'Tampilkan daftar pelanggaran, prestasi, dan status NCR/CAPA yang tercatat.',
+    zh: '显示已记录的违规、表彰及 NCR/CAPA 状态列表。',
+  },
+  {
+    id: 'Tampilkan daftar proyek dan penghargaan SCORE beserta nama dan ID pengaju.',
+    zh: '显示已录入的 SCORE 改善项目和表彰奖项及提交人姓名与工牌号。',
+  },
+  {
     id: 'Berdasarkan dokumen SOP yang disetujui, apa ketentuan toleransi dan prosedur evaluasinya?',
     zh: '根据已批准的 SOP 文件，公差要求和评估流程是什么？',
-  },
-  {
-    id: 'Identifikasi masalah mutu berulang dari NCR dan CAPA yang tercatat.',
-    zh: '识别已记录的 NCR 和 CAPA 中重复出现的质量问题。',
-  },
-  {
-    id: 'Susun draf laporan mutu mingguan divisi QM-GP PT. TTRI.',
-    zh: '起草一份 PT. TTRI QM-GP 部门的周度质量报告。',
   },
 ];
 
@@ -54,65 +81,68 @@ export function AiAssistantView({
   ncrs,
   capas,
   documents,
+  orgMembers = [],
+  stockpileTargets = [],
+  scoreRecords = [],
+  products = [],
 }: AiAssistantViewProps) {
-  const { profile, getIdToken } = useAuth();
+  const { user, profile, getIdToken } = useAuth();
   const { tr, isZh, dateLocale } = useLanguage();
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [gmgpDocs, setGmgpDocs] = useState<GmgpDocument[]>([]);
+  const endRef = useRef<HTMLDivElement>(null);
 
-  const approvedDocuments = useMemo(
-    () => documents.filter((d) => d.approvalStatus === 'Approved'),
+  useEffect(() => {
+    let active = true;
+    if (!user || !profile) return;
+    (async () => {
+      try {
+        const access = await getUserGmgpDocAccess(user.uid, profile.role);
+        const role = access?.docRole || resolveDefaultGmgpDocRole(profile.role);
+        const rows = await listGmgpDocuments(role, 200);
+        if (active) setGmgpDocs(rows);
+      } catch {
+        // Non-blocking: other datasets remain fully searchable
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user, profile]);
+
+  useEffect(() => {
+    endRef.current?.scrollIntoView({ behavior: 'smooth' });
+  }, [messages, loading]);
+
+  const approvedDocumentsCount = useMemo(
+    () => documents.filter((d) => d.approvalStatus === 'Approved').length,
     [documents]
   );
 
-  const operationalSummary = useMemo(() => {
-    const okCount = inspections.filter((i) => i.evaluationStatus === 'OK').length;
-    const ngCount = inspections.filter((i) => i.evaluationStatus === 'NG').length;
-    const holdCount = inspections.filter((i) => i.evaluationStatus === 'HOLD').length;
-    const pendingCount = inspections.filter((i) => i.evaluationStatus === 'PENDING').length;
+  const officialGmgpDocsCount = useMemo(
+    () => gmgpDocs.filter((d) => d.status === 'Approved' || d.status === 'Published').length,
+    [gmgpDocs]
+  );
 
-    return {
-      totalInspections: inspections.length,
-      byStatus: { OK: okCount, NG: ngCount, HOLD: holdCount, PENDING: pendingCount },
-      byCategory: {
-        'BAJA LEBAR': inspections.filter((i) => i.category === 'BAJA LEBAR').length,
-        'BAJA BALOK': inspections.filter((i) => i.category === 'BAJA BALOK').length,
-        'BAJA BULAT': inspections.filter((i) => i.category === 'BAJA BULAT').length,
-      },
-      recentInspections: inspections.slice(0, 15).map((i) => ({
-        inspectionNumber: i.inspectionNumber,
-        date: i.inspectionDate,
-        category: i.category,
-        productName: i.productName,
-        lotNumber: i.lotNumber,
-        evaluationStatus: i.evaluationStatus,
-        penanggungJawabGrup: getInspectionGroupPicLabel(i),
-      })),
-      operationalDelays: operationalConditions.slice(0, 15).map((o) => ({
-        conditionNumber: o.conditionNumber,
-        weather: o.weather,
-        deliveryCongestion: o.deliveryCongestion,
-        inspectionAreaAvailability: o.inspectionAreaAvailability,
-        operationalImpact: o.operationalImpact,
-        delayMinutes: o.delayMinutes,
-      })),
-      openNcrs: ncrs.slice(0, 15).map((n) => ({
-        ncrNumber: n.ncrNumber,
-        productName: n.productName,
-        severity: n.severity,
-        status: n.status,
-        description: n.description,
-      })),
-      capas: capas.slice(0, 15).map((c) => ({
-        capaNumber: c.capaNumber,
-        ncrNumber: c.ncrNumber,
-        status: c.status,
-        correctiveAction: c.correctiveAction,
-      })),
-    };
-  }, [inspections, operationalConditions, ncrs, capas]);
+  const formatSourceChips = (src: AiMatchedSourcesSummary): string[] => {
+    const chips: string[] = [];
+    if (src.inspections > 0) chips.push(`${src.inspections} ${tr('Inspeksi', '条检验')}`);
+    if (src.stockpileTargets > 0)
+      chips.push(`${src.stockpileTargets} ${tr('Target Stockpile', '条堆场目标')}`);
+    if (src.operationalConditions > 0)
+      chips.push(`${src.operationalConditions} ${tr('Operasional', '条运行')}`);
+    if (src.ncrs > 0) chips.push(`${src.ncrs} ${tr('NCR/Sanksi', '条NCR')}`);
+    if (src.capas > 0) chips.push(`${src.capas} ${tr('CAPA/Evaluasi', '条CAPA')}`);
+    if (src.orgMembers > 0) chips.push(`${src.orgMembers} ${tr('Karyawan', '名员工')}`);
+    if (src.scoreRecords > 0) chips.push(`${src.scoreRecords} SCORE`);
+    if (src.products > 0) chips.push(`${src.products} ${tr('Produk', '项产品')}`);
+    if (src.documents > 0) chips.push(`${src.documents} ${tr('Dokumen SOP', '份SOP文件')}`);
+    if (src.gmgpDocs > 0) chips.push(`${src.gmgpDocs} ${tr('Dokumen GM-GP', '份部门文件')}`);
+    return chips;
+  };
 
   const sendMessage = async (textToSend: string) => {
     const trimmed = textToSend.trim();
@@ -122,13 +152,34 @@ export function AiAssistantView({
     const userMsg: ChatMessage = {
       role: 'user',
       text: trimmed,
-      timestamp: new Date().toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }),
+      timestamp: new Date().toLocaleTimeString(dateLocale, {
+        hour: '2-digit',
+        minute: '2-digit',
+      }),
     };
+    const priorHistory = messages.slice(-6);
     setMessages((prev) => [...prev, userMsg]);
     setInput('');
     setLoading(true);
 
     try {
+      const searchContext = buildAiQueryContext(
+        trimmed,
+        priorHistory.map((m) => m.text),
+        {
+          inspections,
+          operationalConditions,
+          ncrs,
+          capas,
+          documents,
+          gmgpDocs,
+          orgMembers,
+          stockpileTargets,
+          scoreRecords,
+          products,
+        }
+      );
+
       const token = await getIdToken();
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
@@ -138,16 +189,9 @@ export function AiAssistantView({
         },
         body: JSON.stringify({
           message: trimmed,
-          history: messages.slice(-6),
-          documents: approvedDocuments.map((d) => ({
-            documentNumber: d.documentNumber,
-            revisionNumber: d.revisionNumber,
-            title: d.title,
-            category: d.category,
-            contentSummary: d.contentSummary,
-            fullTextContent: d.fullTextContent,
-          })),
-          operationalSummary,
+          history: priorHistory.map((h) => ({ role: h.role, text: h.text })),
+          documents: searchContext.documents,
+          operationalSummary: searchContext.operationalSummary,
           userRole: profile?.role,
         }),
       });
@@ -160,7 +204,11 @@ export function AiAssistantView({
         {
           role: 'assistant',
           text: json.reply,
-          timestamp: new Date().toLocaleTimeString(dateLocale, { hour: '2-digit', minute: '2-digit' }),
+          timestamp: new Date().toLocaleTimeString(dateLocale, {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          matchedSources: searchContext.matchedSources,
         },
       ]);
     } catch (err: any) {
@@ -172,7 +220,7 @@ export function AiAssistantView({
 
   return (
     <div className="space-y-4 max-w-5xl mx-auto">
-      {/* Header & RAG Guardrail Notice */}
+      {/* Header & Indexed Data Summary */}
       <div className="bg-white border border-slate-200 rounded-xl p-5 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
@@ -185,27 +233,80 @@ export function AiAssistantView({
               </h2>
               <p className="text-xs text-slate-500">
                 {tr(
-                  'Asisten Analitik Mutu & Pencarian Dokumen Terkendali',
-                  '质量分析与受控文件检索助手'
+                  'Asisten Pencarian Data Aktual, Analitik Mutu & Dokumen Terkendali',
+                  '实时数据检索、质量分析与受控文件助手'
                 )}
               </p>
             </div>
           </div>
-          <div className="flex items-center gap-2 text-xs text-[#2563A6] font-medium">
-            <FileText className="w-4 h-4" />
-            <span>
-              {approvedDocuments.length}{' '}
-              {tr('Dokumen Approved Terindeks', '份已批准文件已索引')}
-            </span>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="flex items-center gap-1.5 text-xs text-[#2563A6] font-medium">
+              <FileText className="w-4 h-4 shrink-0" />
+              <span>
+                {approvedDocumentsCount + officialGmgpDocsCount}{' '}
+                {tr('Dokumen Resmi Terindeks', '份官方文件已索引')}
+              </span>
+            </div>
+            {messages.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setMessages([]);
+                  setErrorMsg(null);
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 hover:bg-slate-100 text-xs font-medium text-slate-700 cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                <span>{tr('Reset', '清空对话')}</span>
+              </button>
+            )}
           </div>
+        </div>
+
+        {/* Live Indexed Database Strip */}
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-[11px] text-slate-600 pt-1 border-t border-slate-100">
+          <span className="inline-flex items-center gap-1 font-semibold text-[#102A43]">
+            <Database className="w-3.5 h-3.5 text-[#2563A6]" />
+            {tr('Data Terindeks:', '已索引数据：')}
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{inspections.length}</strong>{' '}
+            {tr('Inspeksi', '检验')}
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{stockpileTargets.length}</strong>{' '}
+            {tr('Target Stockpile', '堆场目标')}
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{operationalConditions.length}</strong>{' '}
+            {tr('Operasional', '运行记录')}
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{ncrs.length}</strong> NCR/Sanksi
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{capas.length}</strong> CAPA
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{orgMembers.length}</strong>{' '}
+            {tr('Karyawan', '员工')}
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{scoreRecords.length}</strong> SCORE
+          </span>
+          <span>
+            <strong className="font-mono text-[#102A43]">{products.length}</strong>{' '}
+            {tr('Produk', '产品')}
+          </span>
         </div>
 
         <div className="p-3 rounded-lg bg-slate-50 border border-slate-200 flex items-start gap-2.5 text-xs text-slate-600">
           <ShieldAlert className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
           <p>
             {tr(
-              'AI membedakan Data Faktual Tercatat dan Rekomendasi Analisis AI, menyertakan referensi dokumen resmi, serta tidak berwenang menyetujui produk (OK/NG) atau mengubah standar spesifikasi.',
-              'AI 会区分“已记录的事实数据”与“AI 分析建议”，引用官方文件，且无权批准产品（OK/NG）或修改技术规格标准。'
+              'AI mencari langsung dari seluruh data yang telah diajukan (inspeksi, stockpile, operasional, NCR/CAPA, karyawan, SCORE, produk & SOP), membedakan Data Faktual Tercatat dan Rekomendasi Analisis AI, serta tidak berwenang menyetujui produk (OK/NG).',
+              'AI 会直接从所有已提交数据（检验、堆场、运行、NCR/CAPA、员工、SCORE、产品及 SOP）中检索匹配记录，区分“已记录的事实数据”与“AI 分析建议”，且无权批准产品（OK/NG）。'
             )}
           </p>
         </div>
@@ -220,14 +321,14 @@ export function AiAssistantView({
               <div>
                 <h3 className="font-display font-bold text-base text-[#102A43]">
                   {tr(
-                    'Ajukan Pertanyaan Mutu, Operasional, atau SOP',
-                    '提出有关质量、运行或 SOP 的问题'
+                    'Ajukan Pertanyaan Sesuai Data QM-GP yang Diajukan',
+                    '针对已提交的 QM-GP 数据提问或检索'
                   )}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
                   {tr(
-                    'Pilih contoh perintah cepat di bawah ini atau ketik pertanyaan Anda secara langsung.',
-                    '选择下方快捷问题，或直接输入您的问题。'
+                    'Cari berdasarkan nama/ID karyawan, nomor inspeksi/lot/NCR, tanggal, grup (A/B/C), target stockpile, proyek SCORE, atau isi dokumen SOP.',
+                    '可按员工姓名/工牌号、检验/炉号/NCR编号、日期、班组(A/B/C)、堆场目标、SCORE 项目或 SOP 内容检索。'
                   )}
                 </p>
               </div>
@@ -248,40 +349,72 @@ export function AiAssistantView({
               </div>
             </div>
           ) : (
-            messages.map((m, idx) => (
-              <div
-                key={idx}
-                className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
-              >
+            messages.map((m, idx) => {
+              const sourceChips = m.matchedSources ? formatSourceChips(m.matchedSources) : [];
+              return (
                 <div
-                  className={`max-w-[85%] rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
-                    m.role === 'user'
-                      ? 'bg-[#102A43] text-white'
-                      : 'bg-slate-50 border border-slate-200 text-slate-800'
-                  }`}
+                  key={idx}
+                  className={`flex ${m.role === 'user' ? 'justify-end' : 'justify-start'}`}
                 >
-                  <div>{m.text}</div>
                   <div
-                    className={`text-[10px] mt-1.5 ${
-                      m.role === 'user' ? 'text-slate-300' : 'text-slate-400'
+                    className={`max-w-[85%] rounded-xl px-4 py-3 text-sm leading-relaxed whitespace-pre-wrap ${
+                      m.role === 'user'
+                        ? 'bg-[#102A43] text-white'
+                        : 'bg-slate-50 border border-slate-200 text-slate-800'
                     }`}
                   >
-                    {m.timestamp}
+                    <div>{m.text}</div>
+
+                    {m.role === 'assistant' && m.matchedSources && (
+                      <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-1.5 text-[10px]">
+                        <span className="font-semibold text-slate-500">
+                          {sourceChips.length > 0
+                            ? tr('Sumber Data Cocok:', '匹配数据来源：')
+                            : tr('Sumber Data:', '数据来源：')}
+                        </span>
+                        {sourceChips.length > 0 ? (
+                          sourceChips.map((chip) => (
+                            <span
+                              key={chip}
+                              className="px-2 py-0.5 rounded bg-white border border-slate-200 text-[#102A43] font-medium"
+                            >
+                              {chip}
+                            </span>
+                          ))
+                        ) : (
+                          <span className="text-slate-500">
+                            {tr(
+                              'Ringkasan agregat seluruh database QM-GP',
+                              'QM-GP 全库汇总统计数据'
+                            )}
+                          </span>
+                        )}
+                      </div>
+                    )}
+
+                    <div
+                      className={`text-[10px] mt-1.5 ${
+                        m.role === 'user' ? 'text-slate-300' : 'text-slate-400'
+                      }`}
+                    >
+                      {m.timestamp}
+                    </div>
                   </div>
                 </div>
-              </div>
-            ))
+              );
+            })
           )}
           {loading && (
             <div className="flex justify-start">
               <div className="bg-slate-50 border border-slate-200 rounded-xl px-4 py-3 text-xs text-slate-500">
                 {tr(
-                  'Menganalisis data QM-GP & dokumen referensi...',
-                  '正在分析 QM-GP 数据与参考文件...'
+                  'Mencari data relevan & menganalisis seluruh catatan QM-GP...',
+                  '正在检索相关记录并分析 QM-GP 全部数据...'
                 )}
               </div>
             </div>
           )}
+          <div ref={endRef} />
         </div>
 
         {errorMsg && (
@@ -302,8 +435,8 @@ export function AiAssistantView({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             placeholder={tr(
-              'Tanyakan analisis inspeksi, delay operasional, NCR/CAPA, atau isi SOP...',
-              '询问检验分析、运行延误、NCR/CAPA 或 SOP 内容...'
+              'Cari nama/ID, inspeksi, lot, stockpile, delay, NCR/CAPA, SCORE, atau isi SOP...',
+              '检索姓名/工牌号、检验、批号、堆场、延误、NCR/CAPA、SCORE 或 SOP...'
             )}
             className="flex-1 px-4 py-2.5 text-sm border border-slate-300 rounded-lg focus:outline-none focus:border-[#2563A6] min-h-[44px]"
           />

@@ -604,6 +604,10 @@ function MainWorkspace() {
             ncrs={ncrs}
             capas={capas}
             documents={documents}
+            orgMembers={orgMembers}
+            stockpileTargets={stockpileTargets}
+            scoreRecords={scoreRecords}
+            products={products}
           />
         )}
 
