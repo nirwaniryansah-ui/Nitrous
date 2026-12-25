@@ -835,8 +835,8 @@ export function buildAiQueryContext(
         approvalStatus: d.approvalStatus,
         effectiveDate: d.effectiveDate,
         responsiblePerson: d.ownerName,
-        contentSummary: d.contentSummary || '',
-        fullTextContent: d.fullTextContent || '',
+        contentSummary: (d.contentSummary || '').slice(0, 1000),
+        fullTextContent: (d.fullTextContent || '').slice(0, 6000),
         relevanceScore: res.score + (isApproved ? 5 : 0),
       });
     }
@@ -884,7 +884,11 @@ export function buildAiQueryContext(
   }
 
   combinedDocs.sort((a, b) => b.relevanceScore - a.relevanceScore);
-  const topDocs = combinedDocs.slice(0, 15);
+  const topDocs = combinedDocs.slice(0, 15).map((doc, idx) => ({
+    ...doc,
+    contentSummary: doc.contentSummary.slice(0, 1000),
+    fullTextContent: doc.fullTextContent.slice(0, idx < 3 ? 6000 : 2500),
+  }));
   const matchedQualityDocs = combinedDocs.filter(
     (d) => d.source === 'QUALITY_DOC' && d.relevanceScore > 5
   ).length;

@@ -180,7 +180,14 @@ export function AiAssistantView({
         }
       );
 
-      const token = await getIdToken();
+      const rawToken = await getIdToken();
+      const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+      if (!token) {
+        throw new Error(
+          tr('Sesi login tidak valid. Silakan masuk ulang.', '登录会话无效，请重新登录。')
+        );
+      }
+
       const res = await fetch('/api/ai/chat', {
         method: 'POST',
         headers: {
@@ -195,9 +202,31 @@ export function AiAssistantView({
           userRole: profile?.role,
         }),
       });
-      const json = await res.json();
+      const rawBody = await res.text();
+      let json: any = null;
+      if (rawBody) {
+        try {
+          json = JSON.parse(rawBody);
+        } catch {
+          json = null;
+        }
+      }
       if (!res.ok) {
-        throw new Error(json.error || tr('Gagal memproses respons AI.', 'AI 响应处理失败。'));
+        throw new Error(
+          json?.error ||
+            tr(
+              `Server AI mengembalikan respons tidak valid (HTTP ${res.status}). Silakan coba lagi.`,
+              `AI 服务器返回了无效响应（HTTP ${res.status}），请重试。`
+            )
+        );
+      }
+      if (!json || typeof json.reply !== 'string') {
+        throw new Error(
+          tr(
+            'Format respons dari server AI tidak sesuai. Silakan coba kirim ulang.',
+            'AI 服务器响应格式异常，请重试。'
+          )
+        );
       }
       setMessages((prev) => [
         ...prev,

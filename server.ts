@@ -178,6 +178,133 @@ function sanitizeContextSummary(data: unknown, maxChars = 48000): string {
   }
 }
 
+const AI_MODEL_CHAIN = [
+  'gemini-helium',
+  'gemini-3.5-flash-lite',
+  'gemini-4-hydrogen',
+] as const;
+
+function isTransientAiError(err: any): boolean {
+  const status = Number(err?.status || err?.code || 0);
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    status === 503 ||
+    status === 500 ||
+    status === 502 ||
+    status === 504 ||
+    status === 429 ||
+    msg.includes('high demand') ||
+    msg.includes('unavailable') ||
+    msg.includes('overloaded') ||
+    msg.includes('temporarily') ||
+    msg.includes('fetch failed') ||
+    msg.includes('timeout') ||
+    msg.includes('econnreset')
+  );
+}
+
+function isAuthOrKeyAiError(err: any): boolean {
+  const status = Number(err?.status || 0);
+  const msg = String(err?.message || '').toLowerCase();
+  return (
+    status === 401 ||
+    status === 403 ||
+    msg.includes('api_key_invalid') ||
+    msg.includes('permission_denied') ||
+    msg.includes('api key not valid')
+  );
+}
+
+async function callGeminiWithFallback(
+  client: GoogleGenAI,
+  input: string,
+  systemInstruction: string
+): Promise<string> {
+  let lastError: any = null;
+
+  for (let i = 0; i < AI_MODEL_CHAIN.length; i++) {
+    const model = AI_MODEL_CHAIN[i];
+    const maxAttempts = i === 0 ? 2 : 1;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      try {
+        let timerId: ReturnType<typeof setTimeout> | undefined;
+        const interaction = await Promise.race([
+          client.interactions.create({
+            model,
+            input,
+            system_instruction: systemInstruction,
+            store: false,
+          }),
+          new Promise<never>((_, reject) => {
+            timerId = setTimeout(
+              () =>
+                reject(
+                  Object.assign(new Error('Waktu tunggu model AI habis.'), {
+                    status: 504,
+                  })
+                ),
+              20_000
+            );
+          }),
+        ]).finally(() => {
+          if (timerId !== undefined) clearTimeout(timerId);
+        });
+        const text = interaction.output_text?.trim();
+        if (text) return text;
+        lastError = Object.assign(new Error('Model AI tidak mengembalikan teks respons.'), {
+          status: 502,
+        });
+      } catch (err: any) {
+        lastError = err;
+        if (isAuthOrKeyAiError(err)) {
+          throw err;
+        }
+        if (!isTransientAiError(err)) {
+          throw err;
+        }
+        console.warn(
+          `Gemini transient error on ${model} (attempt ${attempt + 1}/${maxAttempts}):`,
+          err?.status || err?.code || '',
+          err?.message || err
+        );
+        if (attempt + 1 < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+        }
+      }
+    }
+  }
+
+  throw lastError || new Error('Layanan AI sedang sibuk. Silakan coba kembali beberapa saat lagi.');
+}
+
+function formatGeminiHttpError(error: any, fallbackMessage: string): { status: number; message: string } {
+  const status = Number(error?.status || 500);
+  const rawMsg = String(error?.message || fallbackMessage);
+  if (isAuthOrKeyAiError(error)) {
+    return {
+      status: status === 403 ? 403 : 400,
+      message: 'Konfigurasi kunci API Gemini tidak valid atau akses ditolak. Periksa pengaturan di panel Settings > Secrets.',
+    };
+  }
+  if (status === 429 || rawMsg.toLowerCase().includes('resource_exhausted')) {
+    return {
+      status: 429,
+      message: 'Kuota layanan AI sedang penuh sementara. Silakan tunggu beberapa saat lalu coba lagi.',
+    };
+  }
+  if (status === 503 || rawMsg.toLowerCase().includes('high demand') || rawMsg.toLowerCase().includes('unavailable')) {
+    return {
+      status: 503,
+      message: 'Layanan AI sedang mengalami trafik tinggi sementara di semua model. Silakan coba kirim ulang dalam beberapa detik.',
+    };
+  }
+  return {
+    status: status >= 400 && status < 600 ? status : 500,
+    message: rawMsg || fallbackMessage,
+  };
+}
+
 async function startServer() {
   const app = express();
   app.disable('x-powered-by');
@@ -523,18 +650,7 @@ ${historyText ? `=== RIWAYAT PERCAKAPAN SEBELUMNYA ===\n${historyText}\n` : ''}
 === PERTANYAAN / PERMINTAAN PENGGUNA ===
 ${message.trim().slice(0, 4000)}`;
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        input: promptInput,
-        system_instruction: SYSTEM_GUARDRAILS,
-        store: false,
-      });
-
-      const answer = interaction.output_text?.trim();
-      if (!answer) {
-        res.status(502).json({ error: 'Model AI tidak mengembalikan teks respons.' });
-        return;
-      }
+      const answer = await callGeminiWithFallback(ai, promptInput, SYSTEM_GUARDRAILS);
 
       res.json({
         reply: answer,
@@ -542,10 +658,8 @@ ${message.trim().slice(0, 4000)}`;
       });
     } catch (error: any) {
       console.error('Gemini AI Chat Error:', error);
-      const status = error?.status || 500;
-      res.status(status >= 400 && status < 600 ? status : 500).json({
-        error: error?.message || 'Gagal memproses permintaan AI pada server.',
-      });
+      const formatted = formatGeminiHttpError(error, 'Gagal memproses permintaan AI pada server.');
+      res.status(formatted.status).json({ error: formatted.message });
     }
   });
 
@@ -581,9 +695,9 @@ ${message.trim().slice(0, 4000)}`;
         taskDirective = `Susun ringkasan laporan eksekutif mutu (harian/mingguan/bulanan) dari data aktual QM-GP berikut: soroti tren inspeksi Baja Lebar/Balok/Bulat, distribusi OK/NG/HOLD, NCR terbuka, CAPA berjalan, dan hambatan operasional.`;
       }
 
-      const interaction = await ai.interactions.create({
-        model: 'gemini-4-hydrogen',
-        input: `Peran Pemohon: ${String(userRole || 'Staff QM-GP')}
+      const analysis = await callGeminiWithFallback(
+        ai,
+        `Peran Pemohon: ${String(userRole || 'Staff QM-GP')}
 Tugas: ${taskDirective}
 
 === DOKUMEN REFERENSI APPROVED ===
@@ -591,17 +705,47 @@ ${ragDocs}
 
 === DATA AKTUAL YANG DIANALISIS ===
 ${dataStr}`,
-        system_instruction: SYSTEM_GUARDRAILS,
-        store: false,
-      });
+        SYSTEM_GUARDRAILS
+      );
 
       res.json({
-        analysis: interaction.output_text?.trim() || '',
+        analysis,
         taskType,
       });
     } catch (error: any) {
       console.error('Gemini AI Analyze Error:', error);
-      res.status(500).json({ error: error?.message || 'Gagal menjalankan analisis AI.' });
+      const formatted = formatGeminiHttpError(error, 'Gagal menjalankan analisis AI.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  // Ensure unmatched /api/* routes and body-parser/runtime errors always return JSON (never HTML)
+  app.use('/api', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  });
+
+  app.use((err: any, req: Request, res: Response, next: NextFunction) => {
+    const isApiRequest = req.originalUrl?.startsWith('/api/') || req.path?.startsWith('/api/');
+    if (!isApiRequest) {
+      next(err);
+      return;
+    }
+    if (err?.type === 'entity.too.large' || err?.status === 413) {
+      res.status(413).json({
+        error: 'Ukuran data pertanyaan terlalu besar untuk diproses server. Coba perpendek pertanyaan.',
+      });
+      return;
+    }
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Format JSON permintaan tidak valid.' });
+      return;
+    }
+    console.error('Unhandled API Error:', err);
+    if (!res.headersSent) {
+      const status = Number(err?.status || 500);
+      res.status(status >= 400 && status < 600 ? status : 500).json({
+        error: 'Terjadi kesalahan internal pada server API.',
+      });
     }
   });
 
