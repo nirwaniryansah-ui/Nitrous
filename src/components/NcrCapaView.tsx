@@ -31,6 +31,7 @@ import {
   uploadEvidencePhoto,
 } from '../lib/dbService';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { postAiJson } from '../lib/aiSearchContext';
 import {
   ORG_GROUP_UNITS,
   VIOLATION_CATEGORIES,
@@ -393,45 +394,37 @@ export function NcrManagementView({
     setErrorMsg(null);
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/ai/analyze', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+      const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
+        taskType: 'ncr_draft',
+        userRole: profile?.role,
+        documents: approvedDocs.slice(0, 5),
+        payload: prefillInspection || {
+          jenisLaporan: reportType,
+          kategoriPenerima:
+            recipientScope === 'TIM'
+              ? reportType === 'Prestasi'
+                ? 'Prestasi Tim'
+                : 'Pelanggaran Tim'
+              : reportType === 'Prestasi'
+              ? 'Prestasi Karyawan'
+              : 'Pelanggaran Karyawan',
+          ...(reportType === 'Prestasi'
+            ? { tingkatPenghargaan: awardLevel }
+            : { lokasiKejadian: incidentLocation }),
+          penerima: employeeName,
+          idCard: employeeIdCard,
+          anggotaTim:
+            recipientScope === 'TIM' && selectedTeamMemberObjects.length > 0
+              ? selectedTeamMemberObjects.map((m) => `${m.fullName} (${m.idCardNumber})`).join(', ')
+              : undefined,
+          grup: groupUnit,
+          judul: reportTitle,
+          uraianAwal: description,
         },
-        body: JSON.stringify({
-          taskType: 'ncr_draft',
-          userRole: profile?.role,
-          documents: approvedDocs.slice(0, 5),
-          payload: prefillInspection || {
-            jenisLaporan: reportType,
-            kategoriPenerima:
-              recipientScope === 'TIM'
-                ? reportType === 'Prestasi'
-                  ? 'Prestasi Tim'
-                  : 'Pelanggaran Tim'
-                : reportType === 'Prestasi'
-                ? 'Prestasi Karyawan'
-                : 'Pelanggaran Karyawan',
-            ...(reportType === 'Prestasi'
-              ? { tingkatPenghargaan: awardLevel }
-              : { lokasiKejadian: incidentLocation }),
-            penerima: employeeName,
-            idCard: employeeIdCard,
-            anggotaTim:
-              recipientScope === 'TIM' && selectedTeamMemberObjects.length > 0
-                ? selectedTeamMemberObjects.map((m) => `${m.fullName} (${m.idCardNumber})`).join(', ')
-                : undefined,
-            grup: groupUnit,
-            judul: reportTitle,
-            uraianAwal: description,
-          },
-        }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || tr('Gagal menyusun draf laporan', '生成报告草稿失败'));
+      const analysisText = json.analysis || '';
       setDescription((prev) =>
-        (prev ? `${prev}\n\n${json.analysis}` : json.analysis).slice(0, 1900)
+        (prev ? `${prev}\n\n${analysisText}` : analysisText).slice(0, 1900)
       );
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal menghubungi layanan AI', '连接智能助手服务失败'));
@@ -2162,31 +2155,22 @@ export function CapaManagementView({
     setErrorMsg(null);
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/ai/analyze', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+      const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
+        taskType: 'five_why',
+        userRole: profile?.role,
+        documents: approvedDocs.slice(0, 5),
+        payload: linkedNcr || {
+          grup: selectedGroup,
+          penanggungJawab: picName ? `${picName}${picIdCard ? ` (${picIdCard})` : ''}` : '-',
+          wakilPenanggungJawab: wakilPicName
+            ? `${wakilPicName}${wakilPicIdCard ? ` (${wakilPicIdCard})` : ''}`
+            : '-',
+          karyawan: employeeName ? `${employeeName}${employeeIdCard ? ` (${employeeIdCard})` : ''}` : '-',
+          temuanPelanggaranTerkait: violationCategory,
+          faktorPenyebabLapangan: fieldCauseManual,
         },
-        body: JSON.stringify({
-          taskType: 'five_why',
-          userRole: profile?.role,
-          documents: approvedDocs.slice(0, 5),
-          payload: linkedNcr || {
-            grup: selectedGroup,
-            penanggungJawab: picName ? `${picName}${picIdCard ? ` (${picIdCard})` : ''}` : '-',
-            wakilPenanggungJawab: wakilPicName
-              ? `${wakilPicName}${wakilPicIdCard ? ` (${wakilPicIdCard})` : ''}`
-              : '-',
-            karyawan: employeeName ? `${employeeName}${employeeIdCard ? ` (${employeeIdCard})` : ''}` : '-',
-            temuanPelanggaranTerkait: violationCategory,
-            faktorPenyebabLapangan: fieldCauseManual,
-          },
-        }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || tr('Gagal menjalankan analisis', '分析执行失败'));
-      setAiSuggestion(json.analysis);
+      setAiSuggestion(json.analysis || '');
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal menghubungi asisten AI.', '连接智能助手失败。'));
     } finally {

@@ -30,6 +30,7 @@ import {
 } from '../lib/dbService';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { createClientLocalId, enqueueOfflineItem } from '../lib/offlineSync';
+import { postAiJson } from '../lib/aiSearchContext';
 import {
   ACTIVE_OPERATIONAL_IMPACTS,
   OPERATIONAL_AREA_LOCATIONS,
@@ -256,37 +257,28 @@ export function OperationalMonitoringView({
     setErrorMsg(null);
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/ai/analyze', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+      const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
+        taskType: 'delay_analysis',
+        userRole: profile?.role,
+        documents: approvedDocs.slice(0, 6),
+        payload: {
+          totalRecords: filteredConditions.length,
+          affectedRecords: stats.affected,
+          records: filteredConditions.slice(0, 40).map((c) => ({
+            conditionNumber: c.conditionNumber,
+            recordedAt: c.recordedAt,
+            shift: c.shift || detectShiftFromDateTime(c.recordedAt),
+            groupUnit: c.groupUnit || '-',
+            location: c.location,
+            weather: c.weather,
+            deliveryCongestion: c.deliveryCongestion,
+            inspectionAreaAvailability: c.inspectionAreaAvailability,
+            operationalImpact: normalizeOperationalImpact(c.operationalImpact),
+            remarks: c.remarks,
+          })),
         },
-        body: JSON.stringify({
-          taskType: 'delay_analysis',
-          userRole: profile?.role,
-          documents: approvedDocs.slice(0, 6),
-          payload: {
-            totalRecords: filteredConditions.length,
-            affectedRecords: stats.affected,
-            records: filteredConditions.slice(0, 40).map((c) => ({
-              conditionNumber: c.conditionNumber,
-              recordedAt: c.recordedAt,
-              shift: c.shift || detectShiftFromDateTime(c.recordedAt),
-              groupUnit: c.groupUnit || '-',
-              location: c.location,
-              weather: c.weather,
-              deliveryCongestion: c.deliveryCongestion,
-              inspectionAreaAvailability: c.inspectionAreaAvailability,
-              operationalImpact: normalizeOperationalImpact(c.operationalImpact),
-              remarks: c.remarks,
-            })),
-          },
-        }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || tr('Gagal menjalankan analisis AI', '执行 AI 分析失败'));
-      setAiAnalysis(json.analysis);
+      setAiAnalysis(json.analysis || '');
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal menghubungi asisten AI.', '连接智能助手失败。'));
     } finally {

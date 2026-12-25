@@ -952,3 +952,53 @@ export function buildAiQueryContext(
     },
   };
 }
+
+export async function postAiJson<T = Record<string, any>>(
+  endpoint: '/api/ai/chat' | '/api/ai/analyze',
+  rawToken: string,
+  body: Record<string, unknown>
+): Promise<T> {
+  const token = typeof rawToken === 'string' ? rawToken.trim() : '';
+  if (!token) {
+    throw new Error('Sesi login tidak valid. Silakan masuk ulang terlebih dahulu.');
+  }
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify(body),
+  });
+
+  const rawBody = await res.text();
+  let json: any = null;
+  if (rawBody) {
+    try {
+      json = JSON.parse(rawBody);
+    } catch {
+      json = null;
+    }
+  }
+
+  if (!res.ok) {
+    if (res.status === 404) {
+      throw new Error(
+        json?.error ||
+          `Layanan AI (${endpoint}) tidak ditemukan pada server (HTTP 404). Pastikan aplikasi dijalankan melalui server penuh (bukan halaman statis).`
+      );
+    }
+    throw new Error(
+      json?.error ||
+        `Server AI mengembalikan respons tidak valid (HTTP ${res.status}). Silakan coba lagi.`
+    );
+  }
+
+  if (!json || typeof json !== 'object') {
+    throw new Error('Format respons dari server AI tidak sesuai. Silakan coba kirim ulang.');
+  }
+
+  return json as T;
+}

@@ -10,6 +10,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { postAiJson } from '../lib/aiSearchContext';
 import {
   PRODUCT_CATEGORIES,
   detectShiftFromDateTime,
@@ -569,27 +570,18 @@ export function ReportsAnalyticsView({
     setGeneratingAi(true);
     try {
       const token = await getIdToken();
-      const res = await fetch('/api/ai/analyze', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
+      const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
+        taskType: 'quality_report',
+        userRole: profile?.role,
+        documents: documents.filter((d) => d.approvalStatus === 'Approved').slice(0, 5),
+        payload: {
+          reportCategory: reportType,
+          totalRows: tableModel.rows.length,
+          columns: tableModel.columns,
+          sampleRows: tableModel.rows.slice(0, 35),
         },
-        body: JSON.stringify({
-          taskType: 'quality_report',
-          userRole: profile?.role,
-          documents: documents.filter((d) => d.approvalStatus === 'Approved').slice(0, 5),
-          payload: {
-            reportCategory: reportType,
-            totalRows: tableModel.rows.length,
-            columns: tableModel.columns,
-            sampleRows: tableModel.rows.slice(0, 35),
-          },
-        }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || tr('Gagal menyusun ringkasan AI', '生成 AI 摘要失败'));
-      setAiNarrative(json.analysis);
+      setAiNarrative(json.analysis || '');
     } catch (err: any) {
       setAiNarrative(`${tr('Gagal membuat ringkasan AI', '生成 AI 摘要失败')}: ${err?.message || ''}`);
     } finally {

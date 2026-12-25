@@ -179,26 +179,30 @@ function sanitizeContextSummary(data: unknown, maxChars = 48000): string {
 }
 
 const AI_MODEL_CHAIN = [
-  'gemini-helium',
   'gemini-3.5-flash-lite',
+  'gemini-helium',
   'gemini-4-hydrogen',
 ] as const;
 
-function isTransientAiError(err: any): boolean {
+function isTransientOrFallbackAiError(err: any): boolean {
   const status = Number(err?.status || err?.code || 0);
   const msg = String(err?.message || '').toLowerCase();
   return (
+    status === 404 ||
     status === 503 ||
     status === 500 ||
     status === 502 ||
     status === 504 ||
     status === 429 ||
+    msg.includes('not_found') ||
+    msg.includes('not found') ||
     msg.includes('high demand') ||
     msg.includes('unavailable') ||
     msg.includes('overloaded') ||
     msg.includes('temporarily') ||
     msg.includes('fetch failed') ||
     msg.includes('timeout') ||
+    msg.includes('waktu tunggu') ||
     msg.includes('econnreset')
   );
 }
@@ -225,6 +229,7 @@ async function callGeminiWithFallback(
   for (let i = 0; i < AI_MODEL_CHAIN.length; i++) {
     const model = AI_MODEL_CHAIN[i];
     const maxAttempts = i === 0 ? 2 : 1;
+    const timeoutMs = i === 0 ? 20_000 : 25_000;
 
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       try {
@@ -234,6 +239,9 @@ async function callGeminiWithFallback(
             model,
             input,
             system_instruction: systemInstruction,
+            ...(model !== 'gemini-3.5-flash-lite'
+              ? { generation_config: { thinking_level: 'low' as const } }
+              : {}),
             store: false,
           }),
           new Promise<never>((_, reject) => {
@@ -244,7 +252,7 @@ async function callGeminiWithFallback(
                     status: 504,
                   })
                 ),
-              20_000
+              timeoutMs
             );
           }),
         ]).finally(() => {
@@ -260,16 +268,16 @@ async function callGeminiWithFallback(
         if (isAuthOrKeyAiError(err)) {
           throw err;
         }
-        if (!isTransientAiError(err)) {
+        if (!isTransientOrFallbackAiError(err)) {
           throw err;
         }
         console.warn(
-          `Gemini transient error on ${model} (attempt ${attempt + 1}/${maxAttempts}):`,
+          `Gemini fallback triggered on ${model} (attempt ${attempt + 1}/${maxAttempts}):`,
           err?.status || err?.code || '',
           err?.message || err
         );
         if (attempt + 1 < maxAttempts) {
-          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+          await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
         }
       }
     }
@@ -287,6 +295,12 @@ function formatGeminiHttpError(error: any, fallbackMessage: string): { status: n
       message: 'Konfigurasi kunci API Gemini tidak valid atau akses ditolak. Periksa pengaturan di panel Settings > Secrets.',
     };
   }
+  if (status === 404 || rawMsg.toLowerCase().includes('not_found')) {
+    return {
+      status: 502,
+      message: 'Model layanan AI sedang tidak tersedia sementara. Silakan coba kirim ulang pertanyaan Anda.',
+    };
+  }
   if (status === 429 || rawMsg.toLowerCase().includes('resource_exhausted')) {
     return {
       status: 429,
@@ -297,6 +311,12 @@ function formatGeminiHttpError(error: any, fallbackMessage: string): { status: n
     return {
       status: 503,
       message: 'Layanan AI sedang mengalami trafik tinggi sementara di semua model. Silakan coba kirim ulang dalam beberapa detik.',
+    };
+  }
+  if (status === 504 || rawMsg.toLowerCase().includes('waktu tunggu')) {
+    return {
+      status: 504,
+      message: 'Respons AI terlalu lama. Silakan coba ulangi pertanyaan Anda dengan lebih singkat.',
     };
   }
   return {
@@ -720,8 +740,10 @@ ${dataStr}`,
   });
 
   // Ensure unmatched /api/* routes and body-parser/runtime errors always return JSON (never HTML)
-  app.use('/api', (_req: Request, res: Response) => {
-    res.status(404).json({ error: 'Endpoint API tidak ditemukan.' });
+  app.use('/api', (req: Request, res: Response) => {
+    res.status(404).json({
+      error: `Endpoint API tidak ditemukan (${req.method} ${req.originalUrl}).`,
+    });
   });
 
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {

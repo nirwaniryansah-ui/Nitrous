@@ -12,6 +12,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
   buildAiQueryContext,
+  postAiJson,
   type AiMatchedSourcesSummary,
 } from '../lib/aiSearchContext';
 import { getUserGmgpDocAccess, listGmgpDocuments } from '../lib/gmgpDocService';
@@ -181,46 +182,15 @@ export function AiAssistantView({
       );
 
       const rawToken = await getIdToken();
-      const token = typeof rawToken === 'string' ? rawToken.trim() : '';
-      if (!token) {
-        throw new Error(
-          tr('Sesi login tidak valid. Silakan masuk ulang.', '登录会话无效，请重新登录。')
-        );
-      }
-
-      const res = await fetch('/api/ai/chat', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
-        body: JSON.stringify({
-          message: trimmed,
-          history: priorHistory.map((h) => ({ role: h.role, text: h.text })),
-          documents: searchContext.documents,
-          operationalSummary: searchContext.operationalSummary,
-          userRole: profile?.role,
-        }),
+      const json = await postAiJson<{ reply?: string }>('/api/ai/chat', rawToken || '', {
+        message: trimmed,
+        history: priorHistory.map((h) => ({ role: h.role, text: h.text })),
+        documents: searchContext.documents,
+        operationalSummary: searchContext.operationalSummary,
+        userRole: profile?.role,
       });
-      const rawBody = await res.text();
-      let json: any = null;
-      if (rawBody) {
-        try {
-          json = JSON.parse(rawBody);
-        } catch {
-          json = null;
-        }
-      }
-      if (!res.ok) {
-        throw new Error(
-          json?.error ||
-            tr(
-              `Server AI mengembalikan respons tidak valid (HTTP ${res.status}). Silakan coba lagi.`,
-              `AI 服务器返回了无效响应（HTTP ${res.status}），请重试。`
-            )
-        );
-      }
-      if (!json || typeof json.reply !== 'string') {
+      const replyText = json.reply;
+      if (typeof replyText !== 'string') {
         throw new Error(
           tr(
             'Format respons dari server AI tidak sesuai. Silakan coba kirim ulang.',
@@ -232,7 +202,7 @@ export function AiAssistantView({
         ...prev,
         {
           role: 'assistant',
-          text: json.reply,
+          text: replyText,
           timestamp: new Date().toLocaleTimeString(dateLocale, {
             hour: '2-digit',
             minute: '2-digit',
