@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
+import { AutoText } from './AutoText';
 import { saveMadingBulletin } from '../lib/dbService';
 import { resolveEffectiveCollagePhotos } from '../lib/collageService';
 import { CollageNoticeDashboardModal } from './CollageGallery';
@@ -1677,7 +1678,7 @@ export function ScreenSaverMode({
                       )}
                       {g.reasons.length > 0 && (
                         <div className="text-[11px] text-amber-200 pt-1 border-t border-white/10">
-                          {tr('Refleksi kendala', '未达标原因')}: {g.reasons[0]}
+                          {tr('Refleksi kendala', '未达标原因')}: <AutoText text={g.reasons[0]} />
                         </div>
                       )}
                     </div>

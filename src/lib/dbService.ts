@@ -16,7 +16,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
-import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import { auth, db, handleFirestoreError, OperationType, storage } from './firebase';
 import {
   getEmployeeAuthDocId,
   mapOrgPositionToLoginRole,
@@ -114,6 +114,9 @@ export async function recordActivityLog(params: {
   targetId?: string;
   details?: string;
 }): Promise<void> {
+  if (!auth.currentUser || auth.currentUser.uid !== params.userId) {
+    return;
+  }
   const id = generateDocId('log');
   const path = `activity_logs/${id}`;
   try {
@@ -826,7 +829,7 @@ export async function listUsers(isAdminUser: boolean): Promise<Array<UserProfile
     const q = query(
       collection(db, 'users'),
       where('division', '==', DIVISION_CODE),
-      limit(100)
+      limit(250)
     );
     const snap = await getDocs(q);
     const profiles = snap.docs.map((d) => d.data() as UserProfile);

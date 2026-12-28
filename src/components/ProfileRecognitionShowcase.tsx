@@ -17,6 +17,7 @@ import bgOrgChart from '../assets/images/bg_org_chart_1797903535722.jpg';
 import { useLanguage } from '../contexts/LanguageContext';
 import type { NcrRecord, OrgMember } from '../types/qmgp';
 import type { NavModuleId } from './Layout';
+import { AutoText } from './AutoText';
 
 export type ShowcaseTab = 'all' | 'Prestasi' | 'Pelanggaran';
 
@@ -372,10 +373,10 @@ export function ProfileRecognitionShowcase({
                     {/* Title & Excerpt */}
                     <div className="space-y-1.5">
                       <h4 className="font-display font-bold text-sm text-white leading-snug line-clamp-2 group-hover:text-cyan-200 transition-colors">
-                        {item.productName}
+                        <AutoText text={item.productName} />
                       </h4>
                       <p className="text-xs text-slate-300 leading-relaxed line-clamp-2">
-                        {item.description}
+                        <AutoText text={item.description} />
                       </p>
                     </div>
                   </div>
@@ -383,15 +384,18 @@ export function ProfileRecognitionShowcase({
                   {/* Clean Metadata Footer */}
                   <div className="pt-2.5 border-t border-white/10 flex items-center justify-between gap-2 text-[11px]">
                     <span className="text-slate-300 truncate">
-                      {awardOrLoc
-                        ? `${
-                            isPrestasi
-                              ? tr('Tingkat', '级别')
-                              : tr('Lokasi', '地点')
-                          }: ${awardOrLoc}`
-                        : item.violationCategory
-                        ? violationTitle(item.violationCategory)
-                        : item.ncrNumber}
+                      {awardOrLoc ? (
+                        <>
+                          {isPrestasi
+                            ? tr('Tingkat', '级别')
+                            : tr('Lokasi', '地点')}
+                          : <AutoText text={awardOrLoc} />
+                        </>
+                      ) : item.violationCategory ? (
+                        violationTitle(item.violationCategory)
+                      ) : (
+                        item.ncrNumber
+                      )}
                     </span>
                     <span
                       className={`inline-flex items-center gap-1 font-semibold shrink-0 transition-transform group-hover:translate-x-0.5 ${
@@ -568,7 +572,7 @@ export function ProfileRecognitionShowcase({
                   </span>
                 </h5>
                 <div className="p-4 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
-                  {selectedRecord.description || '-'}
+                  <AutoText text={selectedRecord.description} fallback="-" />
                 </div>
               </div>
 
@@ -581,7 +585,7 @@ export function ProfileRecognitionShowcase({
                       : tr('Analisis Awal / Akar Penyebab', '初步分析 / 根本原因')}
                   </h5>
                   <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap">
-                    {selectedRecord.rootCause}
+                    <AutoText text={selectedRecord.rootCause} />
                   </div>
                 </div>
               )}
@@ -593,7 +597,7 @@ export function ProfileRecognitionShowcase({
                     {tr('Catatan Verifikasi Pimpinan', '领导核实意见')}
                   </h5>
                   <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-950 leading-relaxed whitespace-pre-wrap">
-                    {selectedRecord.verificationNotes}
+                    <AutoText text={selectedRecord.verificationNotes} />
                     {selectedRecord.verifiedBy && (
                       <div className="text-[11px] text-emerald-800/80 mt-2 font-medium">
                         — {selectedRecord.verifiedBy}

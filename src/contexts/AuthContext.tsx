@@ -35,6 +35,7 @@ import {
   isInternalEmployeeEmail,
   normalizeEmployeeIdKey,
 } from '../lib/employeeAuth';
+import { registerAutoTranslateTokenProvider } from '../lib/autoTranslate';
 import {
   DEFAULT_NEW_USER_ROLE,
   DIVISION_CODE,
@@ -548,6 +549,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
     return unsubscribe;
   }, []);
+
+  useEffect(() => {
+    registerAutoTranslateTokenProvider(user ? () => user.getIdToken() : null);
+    return () => {
+      registerAutoTranslateTokenProvider(null);
+    };
+  }, [user]);
 
   const signInWithEmployeeId = async (rawEmployeeId: string, rawPassword: string) => {
     setAuthError(null);

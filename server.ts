@@ -691,11 +691,16 @@ async function startServer() {
       return;
     }
 
-    const { message, history, documents, operationalSummary, userRole } = req.body ?? {};
+    const { message, history, documents, operationalSummary, userRole, lang } = req.body ?? {};
     if (typeof message !== 'string' || !message.trim()) {
       res.status(400).json({ error: 'Pertanyaan atau instruksi tidak boleh kosong.' });
       return;
     }
+    const targetLang = lang === 'zh' ? 'zh' : 'id';
+    const langDirective =
+      targetLang === 'zh'
+        ? 'WAJIB: Antarmuka pengguna saat ini berbahasa Mandarin (中文). Tulis SELURUH jawaban (termasuk judul bagian seperti "### 已记录的事实数据" dan "### AI 分析建议", poin, ringkasan, dan alasan dari data sumber) dalam Bahasa Mandarin Sederhana (简体中文). Terjemahkan juga semua catatan Bahasa Indonesia (termasuk teks HURUF BESAR SEMUA) ke Bahasa Mandarin, sambil mempertahankan angka, tanggal, kode inspeksi/NCR/CAPA, ID karyawan, dan nama orang.'
+        : 'WAJIB: Antarmuka pengguna saat ini berbahasa Indonesia. Tulis SELURUH jawaban (termasuk judul bagian seperti "### Data Faktual Tercatat" dan "### Rekomendasi Analisis AI") dalam Bahasa Indonesia formal/teknis yang rapi. Rapikan typo dari catatan manual dan terjemahkan bila ada bagian berbahasa Mandarin.';
 
     try {
       const ragDocs = buildDocumentRagContext(documents);
@@ -709,6 +714,8 @@ async function startServer() {
 
       const promptInput = `Peran Pengguna Saat Ini: ${String(userRole || 'Staff QM-GP').slice(0, 60)}
 Email Terverifikasi: ${req.user?.email || 'unknown'}
+Bahasa Output Wajib: ${targetLang === 'zh' ? 'Bahasa Mandarin Sederhana (简体中文)' : 'Bahasa Indonesia'}
+${langDirective}
 
 === DOKUMEN MUTU & PUSAT DOKUMEN GM-GP (TERURUT BERDASARKAN RELEVANSI) ===
 ${ragDocs}
@@ -720,7 +727,7 @@ ${historyText ? `=== RIWAYAT PERCAKAPAN SEBELUMNYA ===\n${historyText}\n` : ''}
 === PERTANYAAN / PERMINTAAN PENGGUNA ===
 ${message.trim().slice(0, 4000)}`;
 
-      const answer = await callGeminiWithFallback(ai, promptInput, SYSTEM_GUARDRAILS);
+      const answer = await callGeminiWithFallback(ai, promptInput, `${SYSTEM_GUARDRAILS}\n${langDirective}`);
 
       res.json({
         reply: answer,
@@ -741,12 +748,17 @@ ${message.trim().slice(0, 4000)}`;
       return;
     }
 
-    const { taskType, payload, documents, userRole } = req.body ?? {};
+    const { taskType, payload, documents, userRole, lang } = req.body ?? {};
     const allowedTasks = ['five_why', 'delay_analysis', 'ncr_draft', 'capa_draft', 'quality_report'];
     if (!allowedTasks.includes(taskType)) {
       res.status(400).json({ error: 'Jenis tugas analisis AI tidak valid.' });
       return;
     }
+    const targetLang = lang === 'zh' ? 'zh' : 'id';
+    const langDirective =
+      targetLang === 'zh'
+        ? 'WAJIB: Tulis SELURUH hasil analisis dalam Bahasa Mandarin Sederhana (简体中文). Terjemahkan semua catatan/alasan Bahasa Indonesia (termasuk huruf besar semua/ALL-CAPS) dari data aktual ke Bahasa Mandarin dengan tetap mempertahankan angka, tanggal, kode dokumen/inspeksi/NCR/CAPA, ID karyawan, dan nama orang.'
+        : 'WAJIB: Tulis SELURUH hasil analisis dalam Bahasa Indonesia yang rapi dan profesional. Rapikan typo dari catatan manual jika ada.';
 
     try {
       const ragDocs = buildDocumentRagContext(documents);
@@ -754,20 +766,36 @@ ${message.trim().slice(0, 4000)}`;
 
       let taskDirective = '';
       if (taskType === 'five_why') {
-        taskDirective = `Susun draf analisis 5 Why dan Fishbone (Man, Machine, Material, Method, Measurement, Environment) untuk temuan NCR berikut. Berikan dalam format terstruktur berbahasa Indonesia dan jelaskan asumsi yang perlu diverifikasi di lapangan.`;
+        taskDirective =
+          targetLang === 'zh'
+            ? `请针对以下违规/NCR记录编制结构化的 5 Why 与鱼骨图（人、机、料、法、测、环）分析草案，并说明需要现场核实的假设。`
+            : `Susun draf analisis 5 Why dan Fishbone (Man, Machine, Material, Method, Measurement, Environment) untuk temuan NCR berikut. Berikan dalam format terstruktur berbahasa Indonesia dan jelaskan asumsi yang perlu diverifikasi di lapangan.`;
       } else if (taskType === 'delay_analysis') {
-        taskDirective = `Analisis faktor keterlambatan operasional inspeksi (cuaca, kepadatan area pengiriman, ketersediaan area inspeksi) dari data aktual berikut. Identifikasi akar hambatan produktivitas inspeksi (terpisah dari status mutu produk) dan rekomendasikan mitigasi operasional.`;
+        taskDirective =
+          targetLang === 'zh'
+            ? `请基于以下实际记录分析现场检验延误因素（天气、发货区拥堵、检验场地可用性），识别影响检验效率的根本瓶颈（与产品质量状态区分开）并给出改进建议。`
+            : `Analisis faktor keterlambatan operasional inspeksi (cuaca, kepadatan area pengiriman, ketersediaan area inspeksi) dari data aktual berikut. Identifikasi akar hambatan produktivitas inspeksi (terpisah dari status mutu produk) dan rekomendasikan mitigasi operasional.`;
       } else if (taskType === 'ncr_draft') {
-        taskDirective = `Susun draf Laporan Ketidaksesuaian (NCR) berdasarkan data inspeksi berikut. Jelaskan deskripsi ketidaksesuaian faktual, klasifikasi tingkat keparahan yang disarankan, dan rencana verifikasi yang perlu disetujui Supervisor/Manager.`;
+        taskDirective =
+          targetLang === 'zh'
+            ? `请基于以下检验数据编制违规/不合格报告（NCR）草案，包括事实描述、建议严重等级以及需主管/经理批准的核验计划。`
+            : `Susun draf Laporan Ketidaksesuaian (NCR) berdasarkan data inspeksi berikut. Jelaskan deskripsi ketidaksesuaian faktual, klasifikasi tingkat keparahan yang disarankan, dan rencana verifikasi yang perlu disetujui Supervisor/Manager.`;
       } else if (taskType === 'capa_draft') {
-        taskDirective = `Susun draf rekomendasi Tindakan Korektif dan Pencegahan (CAPA) berdasarkan data NCR berikut, lengkap dengan indikator verifikasi efektivitas.`;
+        taskDirective =
+          targetLang === 'zh'
+            ? `请基于以下 NCR 数据编制纠正与预防措施（CAPA）建议草案，并列出有效性验证指标。`
+            : `Susun draf rekomendasi Tindakan Korektif dan Pencegahan (CAPA) berdasarkan data NCR berikut, lengkap dengan indikator verifikasi efektivitas.`;
       } else {
-        taskDirective = `Susun ringkasan laporan eksekutif mutu (harian/mingguan/bulanan) dari data aktual QM-GP berikut: soroti tren inspeksi Baja Lebar/Balok/Bulat, distribusi OK/NG/HOLD, NCR terbuka, CAPA berjalan, dan hambatan operasional.`;
+        taskDirective =
+          targetLang === 'zh'
+            ? `请基于以下 QM-GP 实际数据撰写管理层质量执行摘要：重点说明宽幅钢/型钢/圆钢检验趋势、OK/NG/HOLD 分布、未结案 NCR、进行中 CAPA 及现场运行障碍。`
+            : `Susun ringkasan laporan eksekutif mutu (harian/mingguan/bulanan) dari data aktual QM-GP berikut: soroti tren inspeksi Baja Lebar/Balok/Bulat, distribusi OK/NG/HOLD, NCR terbuka, CAPA berjalan, dan hambatan operasional.`;
       }
 
       const analysis = await callGeminiWithFallback(
         ai,
         `Peran Pemohon: ${String(userRole || 'Staff QM-GP')}
+Bahasa Output Wajib: ${targetLang === 'zh' ? 'Bahasa Mandarin Sederhana (简体中文)' : 'Bahasa Indonesia'}
 Tugas: ${taskDirective}
 
 === DOKUMEN REFERENSI APPROVED ===
@@ -775,7 +803,7 @@ ${ragDocs}
 
 === DATA AKTUAL YANG DIANALISIS ===
 ${dataStr}`,
-        SYSTEM_GUARDRAILS
+        `${SYSTEM_GUARDRAILS}\n${langDirective}`
       );
 
       res.json({
@@ -785,6 +813,160 @@ ${dataStr}`,
     } catch (error: any) {
       console.error('Gemini AI Analyze Error:', error);
       const formatted = formatGeminiHttpError(error, 'Gagal menjalankan analisis AI.');
+      res.status(formatted.status).json({ error: formatted.message });
+    }
+  });
+
+  const serverTranslateCache = new Map<string, string>();
+  const MAX_SERVER_TRANSLATE_CACHE = 1500;
+  const stripJsonFences = (raw: string): string =>
+    raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+
+  app.post('/api/ai/translate', requireFirebaseAuth, aiRateLimiter, async (req: AuthenticatedRequest, res: Response) => {
+    if (!ai) {
+      res.status(503).json({
+        error: 'Layanan Gemini AI belum dikonfigurasi pada variabel lingkungan server (GEMINI_API_KEY).',
+      });
+      return;
+    }
+
+    const { targetLang, texts } = req.body ?? {};
+    if (targetLang !== 'id' && targetLang !== 'zh') {
+      res.status(400).json({ error: 'Bahasa tujuan tidak valid (harus id atau zh).' });
+      return;
+    }
+    if (!Array.isArray(texts) || texts.length === 0) {
+      res.status(400).json({ error: 'Daftar teks terjemahan tidak boleh kosong.' });
+      return;
+    }
+
+    const cleanTexts = texts
+      .slice(0, 12)
+      .map((t) => String(t ?? '').trim().slice(0, 4000));
+
+    // Serve cached entries immediately and only send uncached items to Gemini
+    const results: Array<string | null> = cleanTexts.map((t) => {
+      if (!t) return '';
+      const key = `${targetLang}::${t}`;
+      return serverTranslateCache.get(key) ?? null;
+    });
+    const uncachedIndices: number[] = [];
+    const uncachedTexts: string[] = [];
+    results.forEach((val, idx) => {
+      if (val === null) {
+        uncachedIndices.push(idx);
+        uncachedTexts.push(cleanTexts[idx]);
+      }
+    });
+
+    if (uncachedTexts.length === 0) {
+      res.json({ results: results.map((r, i) => r ?? cleanTexts[i]) });
+      return;
+    }
+
+    const systemInstruction =
+      targetLang === 'zh'
+        ? `Anda adalah penerjemah teknis & editor mutu industri baja PT. TTRI (Divisi QM-GP).
+Untuk setiap elemen dalam array JSON input:
+1. Deteksi teks Bahasa Indonesia/campuran termasuk yang ditulis HURUF BESAR SEMUA (ALL-CAPS), perbaiki typo/ejaan terlebih dahulu (contoh: "TIDAK AD" -> "tidak ada", "BRIFING" -> "briefing", "GRUB" -> "grup", "INSOEKSI" -> "inspeksi", "DI HARUSKAN" -> "diharuskan").
+2. Terjemahkan SELURUH kalimat (termasuk bagian teks panjang / hasil analisis AI yang mencampur Bahasa Indonesia dan Mandarin) ke Bahasa Mandarin Sederhana (简体中文) yang rapi, profesional, dan konsisten istilah manufaktur baja (contoh: "batang" -> "支", "lembar" -> "张", "ton" -> "吨", "grup" -> "班组", "inspeksi" -> "检验", "pelanggaran" -> "违规", "prestasi" -> "表彰", "tindak lanjut" -> "跟进整改", "penerimaan" -> "入库检验", "lokasi minim" -> "场地不足", "crane rusak" -> "吊车故障").
+3. Pertahankan angka, tanggal, nomor dokumen/inspeksi/NCR/CAPA, ID karyawan, kode produk, lot/heat, serta nama orang apa adanya tanpa diterjemahkan.
+4. Jangan menambah komentar, penjelasan, atau mengubah jumlah/urutan elemen array.`
+        : `Anda adalah editor & penerjemah teknis mutu industri baja PT. TTRI (Divisi QM-GP).
+Untuk setiap elemen dalam array JSON input:
+1. Deteksi dan perbaiki kesalahan ketik/ejaan (typo) maupun kalimat kurang rapi termasuk teks huruf besar semua (contoh: "insoeksi" -> "inspeksi", "grub" -> "grup", "mencapaui" -> "mencapai", "urain" -> "uraian", "tidak ad" -> "tidak ada", "brifing" -> "briefing").
+2. Jika teks mengandung Bahasa Mandarin (中文), terjemahkan secara alami ke Bahasa Indonesia formal/teknis yang tepat. Jika sudah berbahasa Indonesia, rapikan ejaan dan tata bahasanya tanpa mengubah makna.
+3. Pertahankan angka, tanggal, nomor dokumen/inspeksi/NCR/CAPA, ID karyawan, kode produk, lot/heat, serta nama orang apa adanya.
+4. Jangan menambah komentar, penjelasan, atau mengubah jumlah/urutan elemen array.`;
+
+    const totalChars = uncachedTexts.reduce((acc, s) => acc + s.length, 0);
+    const deadlineMs = Date.now() + 38_000;
+    const perAttemptMs = totalChars > 1200 ? 24_000 : 18_000;
+
+    try {
+      let lastError: any = null;
+      let parsedBatch: string[] | null = null;
+
+      for (const model of AI_MODEL_CHAIN.slice(0, 2)) {
+        const remainingMs = deadlineMs - Date.now();
+        if (remainingMs < 4_000) break;
+        const attemptTimeoutMs = Math.min(perAttemptMs, remainingMs);
+
+        try {
+          let timerId: ReturnType<typeof setTimeout> | undefined;
+          const interaction = await Promise.race([
+            ai.interactions.create({
+              model,
+              input: JSON.stringify(uncachedTexts),
+              system_instruction: systemInstruction,
+              ...(model !== 'gemini-3.5-flash-lite'
+                ? { generation_config: { thinking_level: 'minimal' as const } }
+                : {}),
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: {
+                  type: 'array',
+                  items: { type: 'string' },
+                },
+              },
+              store: false,
+            }),
+            new Promise<never>((_, reject) => {
+              timerId = setTimeout(
+                () =>
+                  reject(
+                    Object.assign(new Error('Waktu tunggu terjemahan AI habis.'), {
+                      status: 504,
+                    })
+                  ),
+                attemptTimeoutMs
+              );
+            }),
+          ]).finally(() => {
+            if (timerId !== undefined) clearTimeout(timerId);
+          });
+
+          const rawJson = stripJsonFences(interaction.output_text?.trim() || '[]');
+          const parsed = JSON.parse(rawJson);
+          if (Array.isArray(parsed) && parsed.length === uncachedTexts.length) {
+            parsedBatch = parsed.map((v, i) =>
+              typeof v === 'string' && v.trim() ? v.trim() : uncachedTexts[i]
+            );
+            break;
+          }
+          lastError = new Error('Format hasil terjemahan AI tidak sesuai.');
+        } catch (err: any) {
+          lastError = err;
+          if (isAuthOrKeyAiError(err)) throw err;
+          if (!isTransientOrFallbackAiError(err) && !(err instanceof SyntaxError)) throw err;
+        }
+      }
+
+      if (!parsedBatch) {
+        throw lastError || new Error('Gagal menerjemahkan teks.');
+      }
+
+      uncachedIndices.forEach((origIdx, batchIdx) => {
+        const translated = parsedBatch![batchIdx];
+        results[origIdx] = translated;
+        if (cleanTexts[origIdx] && translated) {
+          if (serverTranslateCache.size >= MAX_SERVER_TRANSLATE_CACHE) {
+            const firstKey = serverTranslateCache.keys().next().value;
+            if (firstKey) serverTranslateCache.delete(firstKey);
+          }
+          serverTranslateCache.set(`${targetLang}::${cleanTexts[origIdx]}`, translated);
+        }
+      });
+
+      res.json({ results: results.map((r, i) => r ?? cleanTexts[i]) });
+    } catch (error: any) {
+      const formatted = formatGeminiHttpError(error, 'Gagal menerjemahkan teks otomatis.');
+      if (formatted.status === 504 || formatted.status === 503) {
+        console.warn('Gemini AI Translate Timeout/Busy:', error?.message || error);
+      } else {
+        console.error('Gemini AI Translate Error:', error);
+      }
       res.status(formatted.status).json({ error: formatted.message });
     }
   });

@@ -457,13 +457,12 @@ export async function listGmgpDocuments(
   docRole: GmgpDocAccessRole,
   maxDocs = 250
 ): Promise<GmgpDocument[]> {
-  const isViewerOnly = docRole === 'Viewer';
-  const buildConstraints = (withOrder: boolean): QueryConstraint[] => {
+  const buildConstraints = (withOrder: boolean, publishedOnly: boolean): QueryConstraint[] => {
     const parts: QueryConstraint[] = [
       where('organizationId', '==', ORG_ID),
       where('division', '==', GMGP_DIVISION_CODE),
     ];
-    if (isViewerOnly) {
+    if (publishedOnly) {
       parts.push(where('status', '==', 'Published'));
     }
     if (withOrder) {
@@ -473,20 +472,36 @@ export async function listGmgpDocuments(
     return parts;
   };
 
-  try {
-    const snap = await getDocs(query(collection(db, 'gmgp_documents'), ...buildConstraints(true)));
-    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as GmgpDocument) }));
-  } catch (error: any) {
-    const code = String(error?.code || '').toLowerCase();
-    const msg = String(error?.message || '').toLowerCase();
-    if (code === 'failed-precondition' || msg.includes('requires an index')) {
-      try {
+  const runQuery = async (publishedOnly: boolean): Promise<GmgpDocument[]> => {
+    try {
+      const snap = await getDocs(
+        query(collection(db, 'gmgp_documents'), ...buildConstraints(true, publishedOnly))
+      );
+      return snap.docs.map((d) => ({ id: d.id, ...(d.data() as GmgpDocument) }));
+    } catch (error: any) {
+      const code = String(error?.code || '').toLowerCase();
+      const msg = String(error?.message || '').toLowerCase();
+      if (code === 'failed-precondition' || msg.includes('requires an index')) {
         const snap = await getDocs(
-          query(collection(db, 'gmgp_documents'), ...buildConstraints(false))
+          query(collection(db, 'gmgp_documents'), ...buildConstraints(false, publishedOnly))
         );
         return snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as GmgpDocument) }))
           .sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
+      }
+      throw error;
+    }
+  };
+
+  const isViewerOnly = docRole === 'Viewer';
+  try {
+    return await runQuery(isViewerOnly);
+  } catch (error: any) {
+    const code = String(error?.code || '').toLowerCase();
+    // If client role state briefly lags behind Firestore role rules, safely fall back to Published documents
+    if (!isViewerOnly && code === 'permission-denied') {
+      try {
+        return await runQuery(true);
       } catch (fbErr) {
         handleFirestoreError(fbErr, OperationType.LIST, 'gmgp_documents');
       }

@@ -10,6 +10,8 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { AutoText } from './AutoText';
+import { normalizeIndustrialTextSync } from '../lib/autoTranslate';
 import { postAiJson } from '../lib/aiSearchContext';
 import {
   PRODUCT_CATEGORIES,
@@ -60,6 +62,7 @@ export function ReportsAnalyticsView({
 }: ReportsAnalyticsViewProps) {
   const { profile, getIdToken } = useAuth();
   const {
+    lang,
     tr,
     dateLocale,
     productCategoryLabel,
@@ -386,11 +389,15 @@ export function ReportsAnalyticsView({
             ? tr('Tercapai', '已达标')
             : i.targetEvaluation.shortfallReason || tr('Belum Mencapai Target', '未达标')
           : '-',
-        i.dailyInspection ? `${i.dailyInspection.penerimaan} ${i.unit || ''}` : '-',
-        i.dailyInspection ? `${i.dailyInspection.bajaExport} ${i.unit || ''}` : '-',
         i.dailyInspection
-          ? `${i.dailyInspection.totalHarian} ${i.unit || ''}`
-          : `${i.quantity} ${i.unit || ''}`,
+          ? `${i.dailyInspection.penerimaan} ${normalizeIndustrialTextSync(i.unit || '', lang)}`
+          : '-',
+        i.dailyInspection
+          ? `${i.dailyInspection.bajaExport} ${normalizeIndustrialTextSync(i.unit || '', lang)}`
+          : '-',
+        i.dailyInspection
+          ? `${i.dailyInspection.totalHarian} ${normalizeIndustrialTextSync(i.unit || '', lang)}`
+          : `${i.quantity} ${normalizeIndustrialTextSync(i.unit || '', lang)}`,
         i.defectSummary
           ? `${tr('P', '重')}:${i.defectSummary.tingkatParah} / ${tr('S', '中')}:${i.defectSummary.tingkatSedang} / ${tr('M', '轻')}:${i.defectSummary.tingkatMenengah}`
           : '-',
@@ -405,6 +412,7 @@ export function ReportsAnalyticsView({
     filteredNcrs,
     filteredCapas,
     filteredOps,
+    lang,
     tr,
     productCategoryLabel,
     groupUnitLabel,
@@ -573,6 +581,7 @@ export function ReportsAnalyticsView({
       const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
         taskType: 'quality_report',
         userRole: profile?.role,
+        lang,
         documents: documents.filter((d) => d.approvalStatus === 'Approved').slice(0, 5),
         payload: {
           reportCategory: reportType,
@@ -740,7 +749,7 @@ export function ReportsAnalyticsView({
             </button>
           </div>
           <div className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-            {aiNarrative}
+            <AutoText text={aiNarrative} />
           </div>
         </div>
       )}
@@ -796,7 +805,11 @@ export function ReportsAnalyticsView({
                         colName.includes('status target') ||
                         colName.includes('原因') ||
                         colName.includes('catatan') ||
-                        colName.includes('备注');
+                        colName.includes('备注') ||
+                        colName.includes('tindakan') ||
+                        colName.includes('措施') ||
+                        colName.includes('judul') ||
+                        colName.includes('标题');
                       return (
                         <td
                           key={cIdx}
@@ -806,7 +819,11 @@ export function ReportsAnalyticsView({
                               : ''
                           }`}
                         >
-                          {cell}
+                          {isReasonCol && typeof cell === 'string' && cell !== '-' ? (
+                            <AutoText text={cell} />
+                          ) : (
+                            cell
+                          )}
                         </td>
                       );
                     })}

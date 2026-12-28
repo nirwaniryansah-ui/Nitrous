@@ -11,6 +11,7 @@ import {
   TrendingDown,
 } from 'lucide-react';
 import { PieChart3D } from './PieChart3D';
+import { AutoText } from './AutoText';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { saveStockpileTarget } from '../lib/dbService';
@@ -1814,7 +1815,12 @@ export function InspectionTargetDashboard({
                         {row.reasons.length > 0 ? (
                           <div className="text-[11px] text-slate-700 max-w-xs">
                             <strong>{tr('Alasan', '原因')}:</strong>{' '}
-                            {row.reasons.map((r) => r.text).join('; ')}
+                            {row.reasons.map((r, idx) => (
+                              <React.Fragment key={`${r.id}-${idx}`}>
+                                {idx > 0 ? '; ' : ''}
+                                <AutoText text={r.text} />
+                              </React.Fragment>
+                            ))}
                           </div>
                         ) : (
                           <div className="text-[11px] text-red-700 font-medium">
@@ -1881,11 +1887,17 @@ export function InspectionTargetDashboard({
                   </div>
                   {item.missedTargets.length > 0 && (
                     <div className="text-[11px] font-medium text-red-700">
-                      {tr('Target Belum Tercapai', '未达标项目')}: {item.missedTargets.join(' | ')}
+                      {tr('Target Belum Tercapai', '未达标项目')}:{' '}
+                      {item.missedTargets.map((mt, idx) => (
+                        <React.Fragment key={idx}>
+                          {idx > 0 ? ' | ' : ''}
+                          <AutoText text={mt} />
+                        </React.Fragment>
+                      ))}
                     </div>
                   )}
                   <div className="text-xs text-slate-700">
-                    <strong>{tr('Alasan', '原因')}:</strong> {item.reason}
+                    <strong>{tr('Alasan', '原因')}:</strong> <AutoText text={item.reason} />
                   </div>
                 </div>
               ))}

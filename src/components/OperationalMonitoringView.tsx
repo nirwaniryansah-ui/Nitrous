@@ -29,6 +29,7 @@ import {
   uploadEvidencePhoto,
 } from '../lib/dbService';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { AutoText } from './AutoText';
 import { createClientLocalId, enqueueOfflineItem } from '../lib/offlineSync';
 import { postAiJson } from '../lib/aiSearchContext';
 import {
@@ -77,6 +78,7 @@ export function OperationalMonitoringView({
 }: OperationalMonitoringViewProps) {
   const { profile, permissions, getIdToken } = useAuth();
   const {
+    isZh,
     tr,
     weatherLabel,
     congestionLabel,
@@ -260,6 +262,7 @@ export function OperationalMonitoringView({
       const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
         taskType: 'delay_analysis',
         userRole: profile?.role,
+        lang: isZh ? 'zh' : 'id',
         documents: approvedDocs.slice(0, 6),
         payload: {
           totalRecords: filteredConditions.length,
@@ -402,7 +405,7 @@ export function OperationalMonitoringView({
             </button>
           </div>
           <div className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
-            {aiAnalysis}
+            <AutoText text={aiAnalysis} />
           </div>
         </div>
       )}
@@ -808,7 +811,7 @@ export function OperationalMonitoringView({
                           </span>
                           {c.remarks && (
                             <div className="text-[11px] text-slate-500 mt-1 line-clamp-2">
-                              {c.remarks}
+                              <AutoText text={c.remarks} />
                             </div>
                           )}
                         </td>

@@ -17,12 +17,19 @@ import {
   deleteCollectionRecord,
   listActivityLogs,
   listApprovalRecords,
+  listOrgMembers,
   listUsers,
   saveProduct,
   saveSystemSettings,
   syncEmployeeAuthDirectoryFromMembers,
   updateUserRoleAndStatus,
 } from '../lib/dbService';
+import {
+  EMPLOYEE_DOC_PREFIX,
+  extractEmployeeDocIdFromEmail,
+  isInternalEmployeeEmail,
+} from '../lib/employeeAuth';
+import { AutoText } from './AutoText';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import {
   DEFAULT_AUTHORITY_MATRIX,
@@ -48,6 +55,7 @@ export function UserManagementView() {
   const { profile, permissions, isEmployeeAccount, changeEmployeePassword } = useAuth();
   const { tr, userRoleLabel } = useLanguage();
   const [users, setUsers] = useState<Array<UserProfile & { privateInfo?: UserPrivateInfo }>>([]);
+  const [orgMemberIdByName, setOrgMemberIdByName] = useState<Map<string, string>>(new Map());
   const [loading, setLoading] = useState(true);
   const [savingUid, setSavingUid] = useState<string | null>(null);
   const [syncingDirectory, setSyncingDirectory] = useState(false);
@@ -61,7 +69,19 @@ export function UserManagementView() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const data = await listUsers(profile?.role === 'Administrator');
+      const [data, members] = await Promise.all([
+        listUsers(profile?.role === 'Administrator'),
+        listOrgMembers().catch(() => []),
+      ]);
+      const idMap = new Map<string, string>();
+      for (const m of members) {
+        const key = String(m.fullName || '').trim().toLowerCase();
+        const code = String(m.idCardNumber || '').trim();
+        if (key && code && !idMap.has(key)) {
+          idMap.set(key, code);
+        }
+      }
+      setOrgMemberIdByName(idMap);
       setUsers(data);
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal memuat daftar pengguna.', '加载用户列表失败。'));
@@ -73,6 +93,25 @@ export function UserManagementView() {
   useEffect(() => {
     load();
   }, [profile?.role]);
+
+  const resolveEmployeeId = (u: UserProfile & { privateInfo?: UserPrivateInfo }): string => {
+    const direct = String(u.privateInfo?.employeeCode || '').trim();
+    if (direct) return direct;
+    const email = u.privateInfo?.email;
+    if (email && isInternalEmployeeEmail(email)) {
+      const docId = extractEmployeeDocIdFromEmail(email);
+      if (docId) {
+        return docId.startsWith(EMPLOYEE_DOC_PREFIX)
+          ? docId.slice(EMPLOYEE_DOC_PREFIX.length).toUpperCase()
+          : docId.toUpperCase();
+      }
+    }
+    const nameKey = String(u.displayName || '').trim().toLowerCase();
+    if (nameKey && orgMemberIdByName.has(nameKey)) {
+      return orgMemberIdByName.get(nameKey) || '';
+    }
+    return '';
+  };
 
   const handleUpdateUser = async (
     target: UserProfile & { privateInfo?: UserPrivateInfo },
@@ -130,32 +169,46 @@ export function UserManagementView() {
             )}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={async () => {
-            const url = window.location.origin;
-            try {
-              await navigator.clipboard.writeText(url);
-              setFeedback(
-                tr(
-                  `Tautan login karyawan berhasil disalin: ${url}`,
-                  `员工登录链接已复制：${url}`
-                )
-              );
-            } catch {
-              setFeedback(
-                tr(
-                  `Bagikan tautan login perusahaan ini: ${url}`,
-                  `请分享以下公司登录链接：${url}`
-                )
-              );
-            }
-          }}
-          className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium text-[#102A43] hover:bg-slate-50 cursor-pointer shrink-0"
-        >
-          <Share2 className="w-4 h-4 text-[#2563A6]" />
-          <span>{tr('Salin Link Login Karyawan', '复制员工登录链接')}</span>
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <span className="inline-flex items-center px-2.5 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold text-[#102A43]">
+            {users.length} {tr('Akun Terdaftar', '个已登录账号')}
+          </span>
+          <button
+            type="button"
+            onClick={load}
+            disabled={loading}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 text-xs font-medium text-[#102A43] hover:bg-slate-50 cursor-pointer disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 text-[#2563A6] ${loading ? 'animate-spin' : ''}`} />
+            <span>{tr('Muat Ulang', '刷新')}</span>
+          </button>
+          <button
+            type="button"
+            onClick={async () => {
+              const url = window.location.origin;
+              try {
+                await navigator.clipboard.writeText(url);
+                setFeedback(
+                  tr(
+                    `Tautan login karyawan berhasil disalin: ${url}`,
+                    `员工登录链接已复制：${url}`
+                  )
+                );
+              } catch {
+                setFeedback(
+                  tr(
+                    `Bagikan tautan login perusahaan ini: ${url}`,
+                    `请分享以下公司登录链接：${url}`
+                  )
+                );
+              }
+            }}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium text-[#102A43] hover:bg-slate-50 cursor-pointer shrink-0"
+          >
+            <Share2 className="w-4 h-4 text-[#2563A6]" />
+            <span>{tr('Salin Link Login Karyawan', '复制员工登录链接')}</span>
+          </button>
+        </div>
       </div>
 
       {permissions.canManageUsers && (
@@ -403,6 +456,7 @@ export function UserManagementView() {
                   <UserRow
                     key={u.uid}
                     user={u}
+                    employeeId={resolveEmployeeId(u)}
                     canManage={permissions.canManageUsers}
                     isSuperAdmin={profile?.role === 'Administrator'}
                     showEmailCol={profile?.role === 'Administrator'}
@@ -421,6 +475,7 @@ export function UserManagementView() {
 
 function UserRow({
   user,
+  employeeId,
   canManage,
   isSuperAdmin,
   showEmailCol,
@@ -428,6 +483,7 @@ function UserRow({
   onSave,
 }: {
   user: UserProfile & { privateInfo?: UserPrivateInfo };
+  employeeId: string;
   canManage: boolean;
   isSuperAdmin: boolean;
   showEmailCol: boolean;
@@ -457,7 +513,11 @@ function UserRow({
     <tr className="hover:bg-slate-50">
       <td className="py-3 px-4">
         <div className="font-medium text-[#102A43]">{user.displayName}</div>
-        <div className="text-[11px] font-mono text-slate-400">{user.uid}</div>
+        <div className="text-[11px] font-mono text-slate-500">
+          {employeeId
+            ? `${tr('ID Karyawan', '工号')}: ${employeeId}`
+            : tr('ID belum terhubung', '未绑定工号')}
+        </div>
       </td>
       {showEmailCol && (
         <td className="py-3 px-4 text-xs text-slate-600">
@@ -2073,11 +2133,17 @@ export function SettingsView({
               ) : (
                 logs.map((l) => (
                   <div key={l.id} className="py-2.5">
-                    <div className="font-semibold text-[#102A43]">{l.action}</div>
+                    <div className="font-semibold text-[#102A43]">
+                      <AutoText text={l.action} />
+                    </div>
                     <div className="text-slate-500">
                       {l.userName} ({userRoleLabel(l.userRole)}) · {l.module}
                     </div>
-                    {l.details && <div className="text-slate-600 mt-0.5">{l.details}</div>}
+                    {l.details && (
+                      <div className="text-slate-600 mt-0.5">
+                        <AutoText text={l.details} />
+                      </div>
+                    )}
                   </div>
                 ))
               )}

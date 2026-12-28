@@ -166,7 +166,10 @@ export function GlobalDatabaseSearch({
     setGmgpDocsError(null);
     try {
       const access = await getUserGmgpDocAccess(user.uid, profile.role);
-      const role = access?.docRole || resolveDefaultGmgpDocRole(profile.role);
+      const role =
+        profile.role === 'Administrator' || profile.role === 'Admin Statistik'
+          ? 'Administrator'
+          : access?.docRole || resolveDefaultGmgpDocRole(profile.role);
       const rows = await listGmgpDocuments(role, 200);
       setGmgpDocs(rows);
       setGmgpDocsLoaded(true);

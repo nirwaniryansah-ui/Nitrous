@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { AutoText } from './AutoText';
 import {
   buildAiQueryContext,
   postAiJson,
@@ -102,7 +103,10 @@ export function AiAssistantView({
     (async () => {
       try {
         const access = await getUserGmgpDocAccess(user.uid, profile.role);
-        const role = access?.docRole || resolveDefaultGmgpDocRole(profile.role);
+        const role =
+          profile.role === 'Administrator' || profile.role === 'Admin Statistik'
+            ? 'Administrator'
+            : access?.docRole || resolveDefaultGmgpDocRole(profile.role);
         const rows = await listGmgpDocuments(role, 200);
         if (active) setGmgpDocs(rows);
       } catch {
@@ -188,6 +192,7 @@ export function AiAssistantView({
         documents: searchContext.documents,
         operationalSummary: searchContext.operationalSummary,
         userRole: profile?.role,
+        lang: isZh ? 'zh' : 'id',
       });
       const replyText = json.reply;
       if (typeof replyText !== 'string') {
@@ -362,7 +367,7 @@ export function AiAssistantView({
                         : 'bg-slate-50 border border-slate-200 text-slate-800'
                     }`}
                   >
-                    <div>{m.text}</div>
+                    <div>{m.role === 'assistant' ? <AutoText text={m.text} /> : m.text}</div>
 
                     {m.role === 'assistant' && m.matchedSources && (
                       <div className="mt-2.5 pt-2 border-t border-slate-200/80 flex flex-wrap items-center gap-1.5 text-[10px]">

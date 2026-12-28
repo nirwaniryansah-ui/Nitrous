@@ -954,7 +954,7 @@ export function buildAiQueryContext(
 }
 
 export async function postAiJson<T = Record<string, any>>(
-  endpoint: '/api/ai/chat' | '/api/ai/analyze',
+  endpoint: '/api/ai/chat' | '/api/ai/analyze' | '/api/ai/translate',
   rawToken: string,
   body: Record<string, unknown>
 ): Promise<T> {

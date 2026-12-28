@@ -30,6 +30,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { AutoText } from './AutoText';
 import { listUsers } from '../lib/dbService';
 import {
   deleteGmgpDocument,
@@ -664,7 +665,7 @@ export function GmgpDocumentCenterView() {
                         </span>
                       </div>
                       <div className="text-[#102A43] font-medium mt-0.5 line-clamp-2">
-                        {l.details}
+                        <AutoText text={l.details} />
                       </div>
                       <div className="text-[11px] text-slate-500 mt-0.5">
                         {tr('Oleh', '操作人')}: {l.userName} ({docRoleLabel(l.userDocRole as GmgpDocAccessRole)})
@@ -1161,7 +1162,9 @@ export function GmgpDocumentCenterView() {
                           {docRoleLabel(l.userDocRole as GmgpDocAccessRole)}
                         </div>
                       </td>
-                      <td className="py-2.5 px-3 text-slate-700">{l.details}</td>
+                      <td className="py-2.5 px-3 text-slate-700">
+                        <AutoText text={l.details} />
+                      </td>
                     </tr>
                   ))
                 )}

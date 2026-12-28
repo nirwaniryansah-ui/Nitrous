@@ -130,13 +130,13 @@ service cloud.firestore {
     }
 
     function gmgpDocRole() {
-      return isAdminOrAdminStatistik()
+      return isAdmin() || userRole() == 'Admin Statistik'
         ? 'Administrator'
         : hasGmgpDocAccessDoc()
           ? get(/databases/$(database)/documents/gmgp_doc_access/$(request.auth.uid)).data.docRole
           : userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']
             ? 'Approver'
-            : isSekretaris()
+            : userRole() == 'Sekretaris'
               ? 'Pengelola Dokumen'
               : 'Viewer';
     }
@@ -1146,15 +1146,15 @@ service cloud.firestore {
         && isActiveUser()
         && existing().division == 'GM-GP'
         && (
-          gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver'] ||
-          existing().status in ['Published', 'Approved']
+          existing().status in ['Published', 'Approved'] ||
+          gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver']
         );
       allow list: if isActiveUser()
         && existing().organizationId == 'PT_TTRI_QMGP'
         && existing().division == 'GM-GP'
         && (
-          gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver'] ||
-          existing().status == 'Published'
+          existing().status == 'Published' ||
+          gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver']
         );
       allow create: if isValidId(docId)
         && isValidGmgpDocument(incoming())

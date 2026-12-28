@@ -19,6 +19,10 @@ import {
   Clock,
   IdCard,
   Upload,
+  Eye,
+  FileText,
+  Calendar,
+  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -31,6 +35,7 @@ import {
   uploadEvidencePhoto,
 } from '../lib/dbService';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { AutoText } from './AutoText';
 import { postAiJson } from '../lib/aiSearchContext';
 import {
   ORG_GROUP_UNITS,
@@ -93,13 +98,431 @@ function PhotoLightboxModal({
                 className="w-full max-h-80 object-contain bg-slate-900"
               />
               <div className="p-2.5 text-xs space-y-0.5">
-                <div className="font-semibold text-[#102A43] truncate">{p.caption || p.fileName}</div>
+                <div className="font-semibold text-[#102A43] truncate">
+                  <AutoText text={p.caption || p.fileName} />
+                </div>
                 <div className="text-[11px] text-slate-500">
                   {p.uploadedByName} · {(p.uploadedAt || '').slice(0, 16).replace('T', ' ')}
                 </div>
               </div>
             </div>
           ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ==================== FULL DETAIL MODAL (PAPAN APRESIASI STYLE) ====================
+function RecordChronologyModal({
+  ncr,
+  capa,
+  orgMembers,
+  photoMap,
+  onClose,
+  onOpenPhotos,
+}: {
+  ncr?: NcrRecord | null;
+  capa?: CapaRecord | null;
+  orgMembers: OrgMember[];
+  photoMap: Map<string, InspectionPhoto>;
+  onClose: () => void;
+  onOpenPhotos: (title: string, items: InspectionPhoto[]) => void;
+}) {
+  const {
+    tr,
+    ncrStatusLabel,
+    capaStatusLabel,
+    severityLabel,
+    groupUnitLabel,
+    violationTitle,
+    locationLabel,
+  } = useLanguage();
+
+  const formatAwardLevel = (val?: string) => {
+    const up = String(val || '').toUpperCase();
+    if (up === 'DIVISI' || up === 'DIVIS') return tr('Divisi', '部门级');
+    if (up === 'DEPARTEMEN') return tr('Departemen', '公司部门级');
+    if (up === 'KAWASAN') return tr('Kawasan', '园区级');
+    return val || '-';
+  };
+
+  if (!ncr && !capa) return null;
+
+  const isPrestasi = ncr?.reportType === 'Prestasi';
+  const idCard = ncr?.employeeIdCard || ncr?.lotNumber || capa?.employeeIdCard || '-';
+  const isTeam =
+    String(idCard || '').trim().toUpperCase().startsWith('TIM') ||
+    Boolean(String(ncr?.teamMembers || capa?.teamMembers || '').trim());
+  const personName = ncr?.responsiblePerson || capa?.employeeName || capa?.picName || '-';
+  const teamMembers = ncr?.teamMembers || capa?.teamMembers || '';
+  const groupUnit =
+    ncr?.groupUnit || (capa?.capaNumber && capa.capaNumber !== 'PIMPINAN & STAT' ? capa.capaNumber : '');
+  const refNumber = ncr?.ncrNumber || capa?.ncrNumber || '-';
+  const dateStr = ncr?.targetDate || capa?.deadline || '-';
+  const violationCat = ncr?.violationCategory || capa?.violationCategory || '';
+  const isAward =
+    isPrestasi &&
+    ['DIVISI', 'DIVIS', 'DEPARTEMEN', 'KAWASAN'].includes(
+      String(ncr?.inspectionNumber || '').toUpperCase()
+    );
+
+  const member = !isTeam
+    ? orgMembers.find(
+        (m) =>
+          (idCard && idCard !== '-' && m.idCardNumber === idCard) ||
+          (personName && m.fullName.trim().toLowerCase() === personName.trim().toLowerCase())
+      )
+    : undefined;
+
+  const initials = personName
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((p) => p[0]?.toUpperCase())
+    .join('') || '?';
+
+  const evidencePhotos = Array.from(new Set(ncr?.photoIds || []))
+    .map((pid) => photoMap.get(pid))
+    .filter(Boolean) as InspectionPhoto[];
+  const sanctionPhotos = Array.from(
+    new Set([...(ncr?.sanctionPhotoIds || []), ...(capa?.sanctionPhotoIds || [])])
+  )
+    .map((pid) => photoMap.get(pid))
+    .filter(Boolean) as InspectionPhoto[];
+  const evalPhotos = Array.from(new Set(capa?.evaluationPhotoIds || []))
+    .map((pid) => photoMap.get(pid))
+    .filter(Boolean) as InspectionPhoto[];
+
+  const renderPhotoSection = (
+    title: string,
+    items: InspectionPhoto[],
+    accent: 'slate' | 'red' | 'sky'
+  ) => {
+    if (items.length === 0) return null;
+    const borderCls =
+      accent === 'red'
+        ? 'border-red-200 bg-red-50/40'
+        : accent === 'sky'
+        ? 'border-sky-200 bg-sky-50/40'
+        : 'border-slate-200 bg-slate-50/60';
+    const titleCls =
+      accent === 'red'
+        ? 'text-red-800'
+        : accent === 'sky'
+        ? 'text-[#2563A6]'
+        : 'text-slate-700';
+    return (
+      <div className={`p-4 rounded-xl border ${borderCls} space-y-2.5`}>
+        <div className="flex items-center justify-between gap-2">
+          <h5 className={`text-xs font-bold uppercase tracking-wide ${titleCls}`}>
+            {title} ({items.length})
+          </h5>
+          <button
+            type="button"
+            onClick={() => onOpenPhotos(`${title} · ${refNumber}`, items)}
+            className="text-[11px] font-semibold text-[#2563A6] hover:underline cursor-pointer"
+          >
+            {tr('Perbesar Semua', '放大查看')}
+          </button>
+        </div>
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+          {items.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onOpenPhotos(`${title} · ${refNumber}`, items)}
+              className="group rounded-lg overflow-hidden border border-slate-200 bg-white text-left hover:shadow-md transition-all cursor-pointer"
+            >
+              <img
+                src={p.storageUrl}
+                alt={p.caption || p.fileName}
+                className="w-full h-28 object-cover bg-slate-900 group-hover:scale-[1.02] transition-transform"
+              />
+              <div className="p-2 text-[11px] text-slate-700 truncate font-medium">
+                <AutoText text={p.caption || p.fileName} />
+              </div>
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-slate-950/70 backdrop-blur-[2px] flex items-center justify-center p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white rounded-2xl border border-slate-200 shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Papan Apresiasi-style Navy Hero Header */}
+        <div
+          className={`px-6 py-5 text-white relative ${
+            isPrestasi
+              ? 'bg-gradient-to-br from-[#0d3b2e] via-[#102A43] to-[#102A43]'
+              : 'bg-gradient-to-br from-[#102A43] via-[#1b3650] to-[#3f1d27]'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute top-4 right-4 p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+
+          <div className="flex flex-wrap items-center gap-2 mb-3 pr-10">
+            <span
+              className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[11px] font-bold ${
+                isPrestasi
+                  ? 'bg-emerald-500/25 border border-emerald-400/50 text-emerald-200'
+                  : 'bg-red-500/25 border border-red-400/50 text-red-200'
+              }`}
+            >
+              {isPrestasi ? <Award className="w-3 h-3" /> : <AlertTriangle className="w-3 h-3" />}
+              <span>
+                {isPrestasi
+                  ? tr('Prestasi & Penghargaan', '表彰与奖励')
+                  : tr('Pelanggaran & Tindak Lanjut', '违规与整改跟进')}
+              </span>
+            </span>
+            <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 font-mono text-[11px] text-slate-200">
+              {refNumber}
+            </span>
+            {ncr && (
+              <span className="px-2 py-0.5 rounded-md bg-white/10 border border-white/15 text-[11px] font-semibold text-white">
+                {severityLabel(ncr.reportType, ncr.severity)}
+              </span>
+            )}
+            <span className="px-2 py-0.5 rounded-md bg-cyan-500/20 border border-cyan-300/35 text-[11px] font-semibold text-cyan-100">
+              {capa ? capaStatusLabel(capa.status) : ncr ? ncrStatusLabel(ncr.status) : '-'}
+            </span>
+          </div>
+
+          <div className="flex items-start gap-4 pr-8">
+            <div className="w-16 h-16 rounded-xl overflow-hidden bg-white/15 border border-white/25 flex items-center justify-center shrink-0">
+              {member?.photoUrl ? (
+                <img src={member.photoUrl} alt={personName} className="w-full h-full object-cover" />
+              ) : isTeam ? (
+                <Users className="w-8 h-8 text-cyan-200" />
+              ) : (
+                <span className="font-display font-bold text-xl text-white">{initials}</span>
+              )}
+            </div>
+            <div className="min-w-0 flex-1 space-y-1">
+              <h3 className="font-display font-bold text-lg sm:text-xl text-white leading-snug">
+                {ncr ? (
+                  <AutoText text={ncr.productName} />
+                ) : (
+                  violationTitle(violationCat || refNumber)
+                )}
+              </h3>
+              <div className="text-sm font-semibold text-cyan-100 flex flex-wrap items-center gap-x-2 gap-y-0.5">
+                <span>{personName}</span>
+                {idCard && idCard !== '-' && (
+                  <span className="font-mono text-xs text-slate-200/90">
+                    ({isTeam ? (isPrestasi ? tr('Tim', '团队') : tr('Pelanggaran Tim', '团队违规')) : idCard})
+                  </span>
+                )}
+                {groupUnit && (
+                  <span className="text-xs text-slate-200">· {groupUnitLabel(groupUnit)}</span>
+                )}
+              </div>
+              {teamMembers && (
+                <div className="text-xs text-slate-200/90">
+                  {tr('Anggota', '成员')}: {teamMembers}
+                </div>
+              )}
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-300 pt-1">
+                <span className="inline-flex items-center gap-1 font-mono">
+                  <Calendar className="w-3.5 h-3.5 text-cyan-300" />
+                  <span>{dateStr}</span>
+                </span>
+                {ncr?.inspectionNumber && (
+                  <span className="inline-flex items-center gap-1">
+                    {isAward ? (
+                      <Award className="w-3.5 h-3.5 text-emerald-300" />
+                    ) : (
+                      <MapPin className="w-3.5 h-3.5 text-cyan-300" />
+                    )}
+                    <span>
+                      {isAward ? (
+                        formatAwardLevel(ncr.inspectionNumber)
+                      ) : (
+                        <AutoText text={locationLabel(ncr.inspectionNumber)} />
+                      )}
+                    </span>
+                  </span>
+                )}
+                {violationCat && (
+                  <span className="inline-flex items-center gap-1">
+                    <ShieldAlert className="w-3.5 h-3.5 text-amber-300" />
+                    <span>{violationTitle(violationCat)}</span>
+                  </span>
+                )}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        {/* Scrollable Detail Body */}
+        <div className="flex-1 overflow-y-auto p-6 space-y-5">
+          {/* 1. Complete Chronology */}
+          <div className="space-y-1.5">
+            <h5 className="text-xs font-bold uppercase tracking-wide text-[#102A43] inline-flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-[#2563A6]" />
+              <span>
+                {isPrestasi
+                  ? tr('Uraian & Kronologi Prestasi', '表彰详情与经过')
+                  : tr('Kronologi Kejadian Lengkap', '完整事件经过')}
+              </span>
+            </h5>
+            <div className="p-4 rounded-xl bg-white border border-slate-200 text-sm text-slate-800 leading-relaxed whitespace-pre-wrap">
+              <AutoText
+                text={ncr?.description || capa?.correctiveAction}
+                fallback={tr('Belum ada uraian kronologi tercatat.', '暂无事件经过记录。')}
+              />
+            </div>
+          </div>
+
+          {/* 2. Root Cause / Supporting Factors */}
+          {(ncr?.rootCause?.trim() || capa?.rootCauseAnalysis?.trim()) && (
+            <div className="space-y-1.5">
+              <h5 className="text-xs font-bold uppercase tracking-wide text-slate-700">
+                {isPrestasi
+                  ? tr('Faktor Pendukung / Dampak Positif', '支持因素 / 积极影响')
+                  : tr('Faktor Penyebab / Akar Masalah', '原因分析 / 根本原因')}
+              </h5>
+              <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed whitespace-pre-wrap space-y-1.5">
+                {ncr?.rootCause?.trim() && (
+                  <div>
+                    <AutoText text={ncr.rootCause} />
+                  </div>
+                )}
+                {capa?.rootCauseAnalysis?.trim() &&
+                  capa.rootCauseAnalysis.trim() !== ncr?.rootCause?.trim() && (
+                    <div>
+                      <AutoText text={capa.rootCauseAnalysis} />
+                    </div>
+                  )}
+              </div>
+            </div>
+          )}
+
+          {/* 3. Follow-Up & Corrective/Preventive Steps */}
+          {capa && (
+            <div className="p-4 rounded-xl bg-sky-50/70 border border-sky-200 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h5 className="text-xs font-bold uppercase tracking-wide text-[#102A43] inline-flex items-center gap-1.5">
+                  <GitPullRequest className="w-4 h-4 text-[#2563A6]" />
+                  <span>{tr('Langkah Tindak Lanjut yang Dilakukan', '已采取的整改跟进措施')}</span>
+                </h5>
+                <span className="text-[11px] font-mono text-[#2563A6]">
+                  {tr('Target Evaluasi', '评估日期')}: {capa.deadline}
+                </span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs sm:text-sm">
+                <div className="p-3 rounded-lg bg-white border border-sky-100 space-y-1">
+                  <div className="text-[11px] font-bold text-[#2563A6] uppercase">
+                    {tr('Tindakan Pembinaan / Korektif', '纠正与辅导措施')}
+                  </div>
+                  <div className="text-slate-800 whitespace-pre-wrap leading-relaxed">
+                    <AutoText text={capa.correctiveAction} fallback="-" />
+                  </div>
+                </div>
+                <div className="p-3 rounded-lg bg-white border border-sky-100 space-y-1">
+                  <div className="text-[11px] font-bold text-[#2563A6] uppercase">
+                    {tr('Tindakan Pencegahan', '预防措施')}
+                  </div>
+                  <div className="text-slate-800 whitespace-pre-wrap leading-relaxed">
+                    <AutoText text={capa.preventiveAction} fallback="-" />
+                  </div>
+                </div>
+              </div>
+              <div className="text-xs text-slate-600 flex flex-wrap gap-x-4 gap-y-1">
+                <span>
+                  <strong>PJ:</strong> {capa.picName}
+                  {capa.picIdCard ? ` (${capa.picIdCard})` : ''}
+                </span>
+                {capa.wakilPicName && (
+                  <span>
+                    <strong>{tr('Wakil PJ', '副负责人')}:</strong> {capa.wakilPicName}
+                    {capa.wakilPicIdCard ? ` (${capa.wakilPicIdCard})` : ''}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 4. Evaluation Result & Leadership Verification */}
+          {(capa?.effectivenessResult?.trim() || ncr?.verificationNotes?.trim()) && (
+            <div className="space-y-1.5">
+              <h5 className="text-xs font-bold uppercase tracking-wide text-emerald-800 inline-flex items-center gap-1.5">
+                <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                <span>{tr('Hasil Evaluasi & Verifikasi Pimpinan', '评估结果与领导核实意见')}</span>
+              </h5>
+              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs sm:text-sm text-emerald-950 leading-relaxed whitespace-pre-wrap space-y-2">
+                {capa?.effectivenessResult?.trim() && (
+                  <div>
+                    <AutoText text={capa.effectivenessResult} />
+                  </div>
+                )}
+                {ncr?.verificationNotes?.trim() && (
+                  <div>
+                    <AutoText text={ncr.verificationNotes} />
+                    {ncr.verifiedBy && (
+                      <div className="text-[11px] text-emerald-800/80 mt-1 font-medium">
+                        — {ncr.verifiedBy}
+                        {ncr.verifiedAt ? ` · ${ncr.verifiedAt}` : ''}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* 5. Complete Photo Evidence & Follow-Up Galleries */}
+          {renderPhotoSection(
+            tr('Foto Dokumentasi Evaluasi Tindak Lanjut', '整改跟进评估照片'),
+            evalPhotos,
+            'sky'
+          )}
+          {renderPhotoSection(
+            tr('Foto Sanksi Indisipliner', '违纪处分照片'),
+            sanctionPhotos,
+            'red'
+          )}
+          {renderPhotoSection(
+            isPrestasi
+              ? tr('Foto Bukti Prestasi', '表彰佐证照片')
+              : tr('Foto Bukti Temuan Pelanggaran', '违规佐证照片'),
+            evidencePhotos,
+            'slate'
+          )}
+
+          {evalPhotos.length === 0 && sanctionPhotos.length === 0 && evidencePhotos.length === 0 && (
+            <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-center text-xs text-slate-500">
+              {tr(
+                'Belum ada foto dokumentasi terlampir pada catatan ini.',
+                '该记录暂无附件照片。'
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Footer */}
+        <div className="px-6 py-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-end">
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-4 py-2 rounded-lg bg-[#102A43] text-white text-xs font-semibold hover:bg-[#1b3c5c] cursor-pointer"
+          >
+            {tr('Tutup Detail', '关闭详情')}
+          </button>
         </div>
       </div>
     </div>
@@ -138,7 +561,7 @@ export function NcrManagementView({
     mode === 'prestasi' ? 'LPR' : mode === 'pelanggaran' ? 'LPL' : 'LPP';
 
   const { profile, permissions, getIdToken } = useAuth();
-  const { tr, ncrStatusLabel, severityLabel, groupUnitLabel, orgPositionLabel, locationLabel } =
+  const { lang, tr, ncrStatusLabel, severityLabel, groupUnitLabel, orgPositionLabel, locationLabel } =
     useLanguage();
   const [showForm, setShowForm] = useState(Boolean(prefillInspection && mode !== 'prestasi'));
   const [search, setSearch] = useState('');
@@ -215,6 +638,7 @@ export function NcrManagementView({
   verifySanctionFilesRef.current = verifySanctionFiles;
 
   const [lightboxData, setLightboxData] = useState<{ title: string; items: InspectionPhoto[] } | null>(null);
+  const [detailRecord, setDetailRecord] = useState<NcrRecord | null>(null);
 
   useEffect(() => {
     return () => {
@@ -397,6 +821,7 @@ export function NcrManagementView({
       const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
         taskType: 'ncr_draft',
         userRole: profile?.role,
+        lang,
         documents: approvedDocs.slice(0, 5),
         payload: prefillInspection || {
           jenisLaporan: reportType,
@@ -1483,7 +1908,11 @@ export function NcrManagementView({
                   const isPrestasi = n.reportType === 'Prestasi';
                   const idCard = n.employeeIdCard || n.lotNumber || '-';
                   return (
-                    <tr key={n.id} className="hover:bg-slate-50">
+                    <tr
+                      key={n.id}
+                      onClick={() => setDetailRecord(n)}
+                      className="hover:bg-sky-50/40 cursor-pointer transition-colors"
+                    >
                       <td className="py-3 px-4 font-mono text-xs font-semibold text-[#102A43] whitespace-nowrap">
                         {n.ncrNumber}
                       </td>
@@ -1521,7 +1950,9 @@ export function NcrManagementView({
                         )}
                       </td>
                       <td className="py-3 px-4">
-                        <div className="font-medium text-[#102A43]">{n.productName}</div>
+                        <div className="font-medium text-[#102A43]">
+                          <AutoText text={n.productName} />
+                        </div>
                         {n.inspectionNumber && (
                           <div
                             className={`inline-flex items-center gap-1 text-[11px] font-medium mt-0.5 ${
@@ -1542,14 +1973,20 @@ export function NcrManagementView({
                               <>
                                 <MapPin className="w-3 h-3" />
                                 <span>
-                                  {tr('Lokasi', '地点')}: {locationLabel(n.inspectionNumber)}
+                                  {tr('Lokasi', '地点')}:{' '}
+                                  <AutoText text={locationLabel(n.inspectionNumber)} />
                                 </span>
                               </>
                             )}
                           </div>
                         )}
-                        <div className="text-xs text-slate-500 truncate max-w-md">{n.description}</div>
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        <div className="text-xs text-slate-500 truncate max-w-md">
+                          <AutoText text={n.description} />
+                        </div>
+                        <div
+                          className="flex flex-wrap items-center gap-1.5 mt-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {(n.photoIds?.length || 0) > 0 && (
                             <button
                               type="button"
@@ -1619,8 +2056,19 @@ export function NcrManagementView({
                       <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
                         {ncrStatusLabel(n.status)}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDetailRecord(n)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-[#102A43] hover:bg-slate-100 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{tr('Detail', '详情')}</span>
+                          </button>
                           {permissions.canManageCapa && !isPrestasi && n.status !== 'Closed' && (
                             <button
                               type="button"
@@ -1792,6 +2240,17 @@ export function NcrManagementView({
         onConfirm={handleConfirmDeleteNcr}
       />
 
+      {detailRecord && (
+        <RecordChronologyModal
+          ncr={detailRecord}
+          capa={detailRecord.id ? linkedCapaByNcrId.get(detailRecord.id) || null : null}
+          orgMembers={orgMembers}
+          photoMap={photoMap}
+          onClose={() => setDetailRecord(null)}
+          onOpenPhotos={(title, items) => setLightboxData({ title, items })}
+        />
+      )}
+
       {lightboxData && (
         <PhotoLightboxModal
           title={lightboxData.title}
@@ -1839,7 +2298,7 @@ export function CapaManagementView({
   onRefresh,
 }: CapaManagementViewProps) {
   const { profile, permissions, getIdToken } = useAuth();
-  const { tr, capaStatusLabel, violationTitle, violationDesc, groupUnitLabel, orgPositionLabel } =
+  const { lang, tr, capaStatusLabel, violationTitle, violationDesc, groupUnitLabel, orgPositionLabel } =
     useLanguage();
   const [showForm, setShowForm] = useState(Boolean(prefillNcr));
   const [submitting, setSubmitting] = useState(false);
@@ -1848,6 +2307,7 @@ export function CapaManagementView({
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [deleteTargetCapa, setDeleteTargetCapa] = useState<CapaRecord | null>(null);
   const [deletingCapa, setDeletingCapa] = useState(false);
+  const [detailCapa, setDetailCapa] = useState<CapaRecord | null>(null);
   const [lightboxData, setLightboxData] = useState<{ title: string; items: InspectionPhoto[] } | null>(
     null
   );
@@ -2158,6 +2618,7 @@ export function CapaManagementView({
       const json = await postAiJson<{ analysis?: string }>('/api/ai/analyze', token || '', {
         taskType: 'five_why',
         userRole: profile?.role,
+        lang,
         documents: approvedDocs.slice(0, 5),
         payload: linkedNcr || {
           grup: selectedGroup,
@@ -2521,7 +2982,7 @@ export function CapaManagementView({
                   'AI 分析建议（请结合现场实际复核）：'
                 )}
               </div>
-              {aiSuggestion}
+              <AutoText text={aiSuggestion} />
             </div>
           )}
 
@@ -2638,7 +3099,9 @@ export function CapaManagementView({
                 </div>
                 <div>
                   <span className="text-slate-500">{tr('Lokasi', '地点')}:</span>{' '}
-                  <span className="font-semibold">{linkedNcr.inspectionNumber || '-'}</span>
+                  <span className="font-semibold">
+                    <AutoText text={linkedNcr.inspectionNumber} fallback="-" />
+                  </span>
                 </div>
                 <div>
                   <span className="text-slate-500">{tr('Tanggal Kejadian', '发生日期')}:</span>{' '}
@@ -2646,8 +3109,10 @@ export function CapaManagementView({
                 </div>
               </div>
               <div className="text-slate-700">
-                <span className="font-semibold text-[#102A43]">{linkedNcr.productName}</span> —{' '}
-                {linkedNcr.description}
+                <span className="font-semibold text-[#102A43]">
+                  <AutoText text={linkedNcr.productName} />
+                </span>{' '}
+                — <AutoText text={linkedNcr.description} />
               </div>
               {((linkedNcr.photoIds?.length || 0) > 0 || (linkedNcr.sanctionPhotoIds?.length || 0) > 0) && (
                 <div className="flex flex-wrap gap-2 pt-1">
@@ -3232,7 +3697,11 @@ export function CapaManagementView({
                   const evalIds = c.evaluationPhotoIds || [];
                   const evidenceIds = sourceNcr?.photoIds || [];
                   return (
-                    <tr key={c.id} className="hover:bg-slate-50">
+                    <tr
+                      key={c.id}
+                      onClick={() => setDetailCapa(c)}
+                      className="hover:bg-sky-50/40 cursor-pointer transition-colors"
+                    >
                       <td className="py-3 px-4 font-mono text-xs font-bold text-[#102A43] whitespace-nowrap">
                         {c.capaNumber === 'PIMPINAN & STAT'
                           ? tr('PIMPINAN & STAT', '管理层与统计行政')
@@ -3269,21 +3738,24 @@ export function CapaManagementView({
                       <td className="py-3 px-4 text-xs text-slate-700 max-w-md">
                         {c.rootCauseAnalysis && (
                           <div className="text-slate-600 truncate">
-                            {tr('Penyebab', '原因')}: {c.rootCauseAnalysis}
+                            {tr('Penyebab', '原因')}: <AutoText text={c.rootCauseAnalysis} />
                           </div>
                         )}
                         <div className="font-medium truncate">
-                          {tr('Pembinaan', '纠正措施')}: {c.correctiveAction}
+                          {tr('Pembinaan', '纠正措施')}: <AutoText text={c.correctiveAction} />
                         </div>
                         <div className="text-slate-500 truncate">
-                          {tr('Pencegahan', '预防措施')}: {c.preventiveAction}
+                          {tr('Pencegahan', '预防措施')}: <AutoText text={c.preventiveAction} />
                         </div>
                         {c.effectivenessResult && (
                           <div className="text-emerald-700 truncate mt-0.5">
-                            {tr('Hasil Evaluasi', '评估结果')}: {c.effectivenessResult}
+                            {tr('Hasil Evaluasi', '评估结果')}: <AutoText text={c.effectivenessResult} />
                           </div>
                         )}
-                        <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
+                        <div
+                          className="flex flex-wrap items-center gap-1.5 mt-1.5"
+                          onClick={(e) => e.stopPropagation()}
+                        >
                           {evalIds.length > 0 && (
                             <button
                               type="button"
@@ -3364,8 +3836,19 @@ export function CapaManagementView({
                       <td className="py-3 px-4 text-xs font-semibold whitespace-nowrap">
                         {capaStatusLabel(c.status)}
                       </td>
-                      <td className="py-3 px-4 text-right whitespace-nowrap">
+                      <td
+                        className="py-3 px-4 text-right whitespace-nowrap"
+                        onClick={(e) => e.stopPropagation()}
+                      >
                         <div className="inline-flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => setDetailCapa(c)}
+                            className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-slate-200 text-xs font-medium text-[#102A43] hover:bg-slate-100 cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5" />
+                            <span>{tr('Detail', '详情')}</span>
+                          </button>
                           {c.status !== 'Closed' &&
                             (permissions.canApproveCapa || permissions.canManageCapa) && (
                               <button
@@ -3581,6 +4064,21 @@ export function CapaManagementView({
         onCancel={() => setDeleteTargetCapa(null)}
         onConfirm={handleConfirmDeleteCapa}
       />
+
+      {detailCapa && (
+        <RecordChronologyModal
+          ncr={
+            detailCapa.ncrId && detailCapa.ncrId !== 'MANUAL'
+              ? ncrById.get(detailCapa.ncrId) || null
+              : null
+          }
+          capa={detailCapa}
+          orgMembers={orgMembers}
+          photoMap={photoMap}
+          onClose={() => setDetailCapa(null)}
+          onOpenPhotos={(title, items) => setLightboxData({ title, items })}
+        />
+      )}
 
       {lightboxData && (
         <PhotoLightboxModal

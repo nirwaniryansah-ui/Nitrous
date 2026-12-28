@@ -28,6 +28,8 @@ import {
   uploadEvidencePhoto,
 } from '../lib/dbService';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
+import { AutoText } from './AutoText';
+import { normalizeIndustrialTextSync } from '../lib/autoTranslate';
 import { InspectionTargetDashboard } from './InspectionTargetDashboard';
 import { createClientLocalId, enqueueOfflineItem } from '../lib/offlineSync';
 import {
@@ -97,8 +99,10 @@ export function QualityInspectionView({
   onCreateNcrFromInspection,
 }: QualityInspectionViewProps) {
   const { profile, permissions } = useAuth();
-  const { tr, dateLocale, productCategoryLabel, groupUnitLabel, evalStatusLabel, locationLabel } =
+  const { lang, tr, dateLocale, productCategoryLabel, groupUnitLabel, evalStatusLabel, locationLabel } =
     useLanguage();
+  const unitLabel = (raw?: string | null) =>
+    raw ? normalizeIndustrialTextSync(raw, lang) : '';
   const [showForm, setShowForm] = useState(false);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<string>('ALL');
@@ -1359,7 +1363,9 @@ export function QualityInspectionView({
                 <div className="space-y-2 pt-1">
                   <ul className="list-disc pl-5 text-xs text-red-800 space-y-0.5">
                     {liveTargetEval.missedTargets.map((m, idx) => (
-                      <li key={idx}>{m}</li>
+                      <li key={idx}>
+                        <AutoText text={m} />
+                      </li>
                     ))}
                   </ul>
                   <label className="block">
@@ -1836,7 +1842,7 @@ export function QualityInspectionView({
                       {ins.dailyInspection ? (
                         <div>
                           <div className="font-mono font-semibold text-[#102A43] tabular-nums">
-                            {ins.dailyInspection.totalHarian} {ins.unit || ''}
+                            {ins.dailyInspection.totalHarian} {unitLabel(ins.unit)}
                           </div>
                           <div className="text-[11px] text-slate-500 font-mono tabular-nums">
                             {tr('P', '入')}: {ins.dailyInspection.penerimaan} · {tr('E', '出')}: {ins.dailyInspection.bajaExport}
@@ -1844,7 +1850,7 @@ export function QualityInspectionView({
                         </div>
                       ) : (
                         <span className="font-mono tabular-nums">
-                          {ins.quantity} {ins.unit || ''}
+                          {ins.quantity} {unitLabel(ins.unit)}
                         </span>
                       )}
                     </td>
@@ -1861,7 +1867,10 @@ export function QualityInspectionView({
                                 ? 'bg-red-700 text-white'
                                 : 'bg-red-100 text-red-800 border border-red-200'
                             }`}
-                            title={ins.targetEvaluation.shortfallReason || ''}
+                            title={normalizeIndustrialTextSync(
+                              ins.targetEvaluation.shortfallReason || '',
+                              lang
+                            )}
                           >
                             {ins.targetEvaluation.hasBelowHalfTarget
                               ? tr('< 50% Target', '< 目标 50%')
@@ -2074,14 +2083,16 @@ export function QualityInspectionView({
                   selectedInspection.targetEvaluation.missedTargets.length > 0 && (
                     <ul className="list-disc pl-5 space-y-0.5">
                       {selectedInspection.targetEvaluation.missedTargets.map((t, i) => (
-                        <li key={i}>{t}</li>
+                        <li key={i}>
+                          <AutoText text={t} />
+                        </li>
                       ))}
                     </ul>
                   )}
                 {selectedInspection.targetEvaluation.shortfallReason && (
                   <div>
                     <strong>{tr('Alasan Tidak Mencapai Target', '未达标原因')}:</strong>{' '}
-                    {selectedInspection.targetEvaluation.shortfallReason}
+                    <AutoText text={selectedInspection.targetEvaluation.shortfallReason} />
                   </div>
                 )}
               </div>
@@ -2096,24 +2107,24 @@ export function QualityInspectionView({
                     <div className="flex justify-between">
                       <span className="text-slate-600">{tr('1. Penerimaan:', '1. 入库检验：')}</span>
                       <span className="font-mono font-semibold tabular-nums">
-                        {selectedInspection.dailyInspection.penerimaan} {selectedInspection.unit || ''}
+                        {selectedInspection.dailyInspection.penerimaan} {unitLabel(selectedInspection.unit)}
                       </span>
                     </div>
                     <div className="flex justify-between">
                       <span className="text-slate-600">{tr('2. Baja Export:', '2. 出口钢材：')}</span>
                       <span className="font-mono font-semibold tabular-nums">
-                        {selectedInspection.dailyInspection.bajaExport} {selectedInspection.unit || ''}
+                        {selectedInspection.dailyInspection.bajaExport} {unitLabel(selectedInspection.unit)}
                       </span>
                     </div>
                     <div className="flex justify-between pt-1 border-t border-slate-200">
                       <span className="font-semibold text-[#102A43]">{tr('Total Harian:', '当日合计：')}</span>
                       <span className="font-mono font-bold text-[#2563A6] tabular-nums">
-                        {selectedInspection.dailyInspection.totalHarian} {selectedInspection.unit || ''}
+                        {selectedInspection.dailyInspection.totalHarian} {unitLabel(selectedInspection.unit)}
                       </span>
                     </div>
                     {selectedInspection.dailyInspection.notes && (
                       <div className="text-slate-600 pt-1">
-                        {tr('Catatan', '备注')}: {selectedInspection.dailyInspection.notes}
+                        {tr('Catatan', '备注')}: <AutoText text={selectedInspection.dailyInspection.notes} />
                       </div>
                     )}
                   </>
@@ -2121,7 +2132,7 @@ export function QualityInspectionView({
                   <div>
                     {tr('Kuantitas', '数量')}:{' '}
                     <span className="font-mono font-semibold">
-                      {selectedInspection.quantity} {selectedInspection.unit || ''}
+                      {selectedInspection.quantity} {unitLabel(selectedInspection.unit)}
                     </span>
                   </div>
                 )}
@@ -2421,7 +2432,7 @@ export function QualityInspectionView({
                   {previewPhoto.fileName || tr('Pratinjau Foto Dokumentasi', '照片记录预览')}
                 </div>
                 <div className="text-[11px] text-slate-500">
-                  {previewPhoto.caption || tr('Dokumentasi', '记录照片')} · {previewPhoto.uploadedByName}
+                  <AutoText text={previewPhoto.caption} fallback={tr('Dokumentasi', '记录照片')} /> · {previewPhoto.uploadedByName}
                 </div>
               </div>
               <div className="flex items-center gap-2">
