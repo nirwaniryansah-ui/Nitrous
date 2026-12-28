@@ -8,6 +8,8 @@ import {
   Clock,
   Share2,
   Trash2,
+  KeyRound,
+  RefreshCw,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -18,6 +20,7 @@ import {
   listUsers,
   saveProduct,
   saveSystemSettings,
+  syncEmployeeAuthDirectoryFromMembers,
   updateUserRoleAndStatus,
 } from '../lib/dbService';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
@@ -42,11 +45,15 @@ import {
 
 // ==================== USER MANAGEMENT ====================
 export function UserManagementView() {
-  const { profile, permissions } = useAuth();
+  const { profile, permissions, isEmployeeAccount, changeEmployeePassword } = useAuth();
   const { tr, userRoleLabel } = useLanguage();
   const [users, setUsers] = useState<Array<UserProfile & { privateInfo?: UserPrivateInfo }>>([]);
   const [loading, setLoading] = useState(true);
   const [savingUid, setSavingUid] = useState<string | null>(null);
+  const [syncingDirectory, setSyncingDirectory] = useState(false);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [changingPassword, setChangingPassword] = useState(false);
   const [feedback, setFeedback] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -152,25 +159,133 @@ export function UserManagementView() {
       </div>
 
       {permissions.canManageUsers && (
-        <div className="p-4 rounded-xl bg-sky-50/80 border border-sky-200 text-xs text-[#102A43] leading-relaxed">
-          <span className="font-semibold">
-            {tr('Alur Penggunaan Perusahaan:', '企业使用流程：')}
-          </span>{' '}
-          {tr(
-            'Karyawan yang baru masuk dengan akun Google terverifikasi otomatis berstatus aktif sebagai ',
-            '新员工使用已验证的 Google 账号登录后将自动注册并启用为 '
-          )}
-          <span className="font-semibold">{userRoleLabel('Penguji Billet')}</span>
-          {tr(
-            '. Hanya Administrator yang dapat mengubah peran pengguna ke ',
-            '。仅系统管理员可将其角色调整为 '
-          )}
-          <span className="font-semibold">{userRoleLabel('Penanggung Jawab')}</span>,{' '}
-          <span className="font-semibold">{userRoleLabel('Wakil Penanggung Jawab')}</span>,{' '}
-          <span className="font-semibold">{userRoleLabel('Supervisor')}</span>
-          {tr(', atau ', ' 或 ')}
-          <span className="font-semibold">{userRoleLabel('Administrator')}</span>
-          {tr(' melalui tabel di bawah.', '。')}
+        <div className="p-4 rounded-xl bg-sky-50/80 border border-sky-200 text-xs text-[#102A43] space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="leading-relaxed">
+              <div className="font-semibold text-sm mb-1 flex items-center gap-1.5">
+                <KeyRound className="w-4 h-4 text-[#2563A6]" />
+                <span>{tr('Aktivasi Login ID Karyawan (Tanpa Akun Google)', '员工工号登录启用（无需 Google 账号）')}</span>
+              </div>
+              <p>
+                {tr(
+                  'Sinkronkan seluruh data ID Karyawan dari Struktur Organisasi agar karyawan dapat langsung masuk menggunakan ID Karyawan & sandi. Pastikan metode Email/Password telah aktif di Firebase Console (Authentication → Sign-in method). Anda juga dapat mengatur sandi standar aktivasi awal melalui variabel server EMPLOYEE_DEFAULT_PASSWORD di menu Settings > Secrets.',
+                  '将组织架构中的所有员工工号同步至登录白名单，员工即可使用工号与密码直接登录。请确保已在 Firebase 控制台启用 Email/Password 登录方式，并可在 Settings > Secrets 中设置初始激活密码 EMPLOYEE_DEFAULT_PASSWORD。'
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              disabled={syncingDirectory}
+              onClick={async () => {
+                if (!profile) return;
+                setSyncingDirectory(true);
+                setFeedback(null);
+                setErrorMsg(null);
+                try {
+                  const res = await syncEmployeeAuthDirectoryFromMembers({
+                    uid: profile.uid,
+                    name: profile.displayName,
+                    role: profile.role,
+                  });
+                  setFeedback(
+                    tr(
+                      `Sinkronisasi selesai: ${res.synced} ID Karyawan aktif untuk login${res.skipped > 0 ? ` (${res.skipped} dilewati)` : ''}.`,
+                      `同步完成：已启用 ${res.synced} 个员工工号登录${res.skipped > 0 ? `（跳过 ${res.skipped} 个）` : ''}。`
+                    )
+                  );
+                } catch (err: any) {
+                  setErrorMsg(
+                    err?.message ||
+                      tr('Gagal menyinkronkan direktori ID Karyawan.', '同步员工工号登录名单失败。')
+                  );
+                } finally {
+                  setSyncingDirectory(false);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#193b5c] text-white text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingDirectory ? 'animate-spin' : ''}`} />
+              <span>
+                {syncingDirectory
+                  ? tr('Menyinkronkan...', '同步中...')
+                  : tr('Sinkronkan ID Karyawan', '同步员工工号')}
+              </span>
+            </button>
+          </div>
+          <p className="text-[11px] text-slate-600 border-t border-sky-200/80 pt-2">
+            {tr(
+              'Akun karyawan yang masuk melalui ID Karyawan otomatis memperoleh peran sesuai jabatannya (maksimal Supervisor) dan hanya Administrator yang dapat mengubah peran melalui tabel di bawah.',
+              '使用工号登录的员工将按职务自动匹配角色（最高至主管），仅系统管理员可在下表调整权限。'
+            )}
+          </p>
+        </div>
+      )}
+
+      {isEmployeeAccount && (
+        <div className="bg-white border border-slate-200 rounded-xl p-5">
+          <h3 className="font-display font-bold text-sm text-[#102A43] flex items-center gap-2 mb-1">
+            <KeyRound className="w-4 h-4 text-[#2563A6]" />
+            <span>{tr('Ganti Sandi Login Saya', '修改我的登录密码')}</span>
+          </h3>
+          <p className="text-xs text-slate-500 mb-3">
+            {tr(
+              'Demi keamanan akun Anda, ganti sandi standar awal dengan sandi pribadi minimal 6 karakter.',
+              '为保障账号安全，请将初始密码修改为至少 6 位的个人密码。'
+            )}
+          </p>
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              setFeedback(null);
+              setErrorMsg(null);
+              if (newPassword.trim().length < 6) {
+                setErrorMsg(tr('Sandi baru minimal 6 karakter.', '新密码至少 6 位。'));
+                return;
+              }
+              if (newPassword !== confirmPassword) {
+                setErrorMsg(tr('Konfirmasi sandi tidak sama.', '两次输入的密码不一致。'));
+                return;
+              }
+              setChangingPassword(true);
+              try {
+                await changeEmployeePassword(newPassword);
+                setNewPassword('');
+                setConfirmPassword('');
+                setFeedback(tr('Sandi login berhasil diperbarui.', '登录密码已成功更新。'));
+              } catch (err: any) {
+                setErrorMsg(err?.message || tr('Gagal mengganti sandi.', '修改密码失败。'));
+              } finally {
+                setChangingPassword(false);
+              }
+            }}
+            className="flex flex-col sm:flex-row gap-2.5"
+          >
+            <input
+              type="password"
+              value={newPassword}
+              onChange={(e) => setNewPassword(e.target.value)}
+              placeholder={tr('Sandi baru (min. 6 karakter)', '新密码（至少 6 位）')}
+              className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+              minLength={6}
+              required
+            />
+            <input
+              type="password"
+              value={confirmPassword}
+              onChange={(e) => setConfirmPassword(e.target.value)}
+              placeholder={tr('Ulangi sandi baru', '确认新密码')}
+              className="flex-1 px-3 py-2 rounded-lg border border-slate-300 text-xs focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+              minLength={6}
+              required
+            />
+            <button
+              type="submit"
+              disabled={changingPassword}
+              className="px-4 py-2 rounded-lg bg-[#2563A6] hover:bg-[#1e5086] text-white text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              {changingPassword ? tr('Menyimpan...', '保存中...') : tr('Simpan Sandi', '保存密码')}
+            </button>
+          </form>
         </div>
       )}
 

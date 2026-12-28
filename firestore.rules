@@ -19,8 +19,28 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isInternalEmployeeAuth() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'password'
+        && request.auth.token.email is string
+        && request.auth.token.email.matches('^emp_[a-z0-9_\\-]{2,40}@qmgp\\.ttri\\.internal$');
+    }
+
+    function internalEmployeeDocId() {
+      return request.auth.token.email.split('@')[0];
+    }
+
+    function isRegisteredInternalEmployee() {
+      return isInternalEmployeeAuth()
+        && exists(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId()))
+        && get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.status == 'Active';
+    }
+
     function isVerified() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() && (
+        request.auth.token.email_verified == true ||
+        isRegisteredInternalEmployee()
+      );
     }
 
     function isValidId(id) {
@@ -32,7 +52,9 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerified() && request.auth.token.email == 'nirwaniryansah@gmail.com';
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && request.auth.token.email == 'nirwaniryansah@gmail.com';
     }
 
     function hasUserProfile() {
@@ -55,10 +77,12 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isVerified() && (
-        isBootstrappedAdmin() ||
-        (hasUserProfile() && getUserData().role == 'Administrator' && getUserData().status == 'Active')
-      );
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          isBootstrappedAdmin() ||
+          (hasUserProfile() && getUserData().role == 'Administrator' && getUserData().status == 'Active')
+        );
     }
 
     function isManagerOrSupervisorOrAdmin() {
@@ -142,7 +166,14 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isBootstrappedAdmin() && incoming().uid == request.auth.uid) ||
-          (isOwner(userId) && incoming().role == 'Penguji Billet' && incoming().status == 'Active') ||
+          (isOwner(userId) && request.auth.token.email_verified == true && incoming().role == 'Penguji Billet' && incoming().status == 'Active') ||
+          (
+            isRegisteredInternalEmployee()
+            && request.auth.uid == userId
+            && incoming().status == 'Active'
+            && incoming().role in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Supervisor']
+            && incoming().role == get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.defaultRole
+          ) ||
           isAdmin()
         );
       allow update: if isValidId(userId)
@@ -1369,5 +1400,62 @@ service cloud.firestore {
         && incoming().updatedAt == request.time;
       allow delete: if isValidId(scoreId) && isAdmin();
     }
+
+    // 22. Non-PII Employee ID Login Allowlist (mapped from org_members)
+    match /employee_auth_directory/{employeeDocId} {
+      function isValidEmployeeAuthEntry(data) {
+        return data.keys().hasAll([
+            'organizationId', 'employeeKey', 'defaultRole', 'status',
+            'claimed', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'employeeKey', 'defaultRole', 'status',
+            'claimed', 'claimedByUid', 'createdBy', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.employeeKey is string
+          && data.employeeKey.size() >= 2
+          && data.employeeKey.size() <= 40
+          && data.employeeKey.matches('^[a-z0-9_\\-]+$')
+          && data.defaultRole in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Supervisor']
+          && data.status in ['Active', 'Suspended']
+          && data.claimed is bool
+          && (!('claimedByUid' in data) || isValidId(data.claimedByUid))
+          && isValidId(data.createdBy)
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      // Single-document point get by exact ID only (no PII fields stored); list restricted to managers/admin
+      allow get: if isValidId(employeeDocId);
+      allow list: if isAdmin() || (canEvaluateQuality() && existing().organizationId == 'PT_TTRI_QMGP');
+      allow create: if isValidId(employeeDocId)
+        && employeeDocId.matches('^emp_[a-z0-9_\\-]{2,40}$')
+        && canEvaluateQuality()
+        && isValidEmployeeAuthEntry(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(employeeDocId)
+        && isValidEmployeeAuthEntry(incoming())
+        && incoming().employeeKey == existing().employeeKey
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          canEvaluateQuality() ||
+          (
+            isInternalEmployeeAuth()
+            && internalEmployeeDocId() == employeeDocId
+            && existing().status == 'Active'
+            && existing().claimed == false
+            && incoming().claimed == true
+            && incoming().claimedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedByUid', 'updatedAt'])
+          )
+        );
+      allow delete: if isValidId(employeeDocId) && isAdmin();
+    }
   }
 }
+

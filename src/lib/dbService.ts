@@ -18,6 +18,11 @@ import {
 import { getDownloadURL, ref, uploadBytes } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
 import {
+  getEmployeeAuthDocId,
+  mapOrgPositionToLoginRole,
+  normalizeEmployeeIdKey,
+} from './employeeAuth';
+import {
   DAILY_INSPECTION_TARGETS,
   DEFAULT_AUTHORITY_MATRIX,
   DEFAULT_LOCATIONS,
@@ -1583,6 +1588,13 @@ export async function saveOrgMember(
       });
     }
 
+    // Keep non-PII Employee ID login directory in sync (best effort)
+    try {
+      await upsertEmployeeAuthEntry(idCardNumber, member.position, 'Active', actor);
+    } catch {
+      // Non-blocking: admin can re-sync manually from User Management
+    }
+
     await recordActivityLog({
       userId: actor.uid,
       userName: actor.name,
@@ -1597,6 +1609,80 @@ export async function saveOrgMember(
   } catch (error) {
     handleFirestoreError(error, isSafeWriteType(member.id), path);
   }
+}
+
+export async function upsertEmployeeAuthEntry(
+  rawIdCardNumber: string,
+  position: OrgMember['position'] | string,
+  status: 'Active' | 'Suspended',
+  actor: { uid: string; name: string; role: string }
+): Promise<boolean> {
+  const employeeKey = normalizeEmployeeIdKey(rawIdCardNumber);
+  const employeeDocId = getEmployeeAuthDocId(rawIdCardNumber);
+  if (!employeeKey || !employeeDocId) return false;
+
+  const refDoc = doc(db, 'employee_auth_directory', employeeDocId);
+  const existing = await getDoc(refDoc);
+  const defaultRole = mapOrgPositionToLoginRole(position);
+
+  if (existing.exists()) {
+    const prev = existing.data();
+    await updateDoc(refDoc, {
+      organizationId: ORG_ID,
+      employeeKey,
+      defaultRole,
+      status,
+      claimed: Boolean(prev.claimed),
+      ...(prev.claimedByUid ? { claimedByUid: prev.claimedByUid } : {}),
+      updatedAt: serverTimestamp(),
+    });
+  } else {
+    await setDoc(refDoc, {
+      organizationId: ORG_ID,
+      employeeKey,
+      defaultRole,
+      status,
+      claimed: false,
+      createdBy: actor.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+  }
+  return true;
+}
+
+export async function syncEmployeeAuthDirectoryFromMembers(actor: {
+  uid: string;
+  name: string;
+  role: string;
+}): Promise<{ synced: number; skipped: number }> {
+  const members = await listOrgMembers();
+  let synced = 0;
+  let skipped = 0;
+
+  for (const m of members) {
+    try {
+      const ok = await upsertEmployeeAuthEntry(m.idCardNumber, m.position, 'Active', actor);
+      if (ok) synced += 1;
+      else skipped += 1;
+    } catch {
+      skipped += 1;
+    }
+  }
+
+  await recordActivityLog({
+    userId: actor.uid,
+    userName: actor.name,
+    userRole: actor.role,
+    action: 'Sinkronisasi Akses Login ID Karyawan',
+    module: 'User Management',
+    details: `Berhasil menyinkronkan ${synced} ID Karyawan ke direktori login (dilewati: ${skipped}).`.slice(
+      0,
+      950
+    ),
+  });
+
+  return { synced, skipped };
 }
 
 function isSafeWriteType(id?: string): OperationType {

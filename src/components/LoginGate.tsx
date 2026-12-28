@@ -1,28 +1,52 @@
-import React from 'react';
-import { ShieldCheck, Lock, ArrowRight } from 'lucide-react';
+import React, { useState } from 'react';
+import {
+  ShieldCheck,
+  Lock,
+  ArrowRight,
+  IdCard,
+  Eye,
+  EyeOff,
+  KeyRound,
+} from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
 import { PWAInstallButton } from './PWAInstallButton';
 
 export function LoginGate() {
-  const { signInWithGoogle, authError } = useAuth();
+  const { signInWithEmployeeId, signInWithGoogle, authError, clearAuthError } = useAuth();
   const { tr } = useLanguage();
-  const [signingIn, setSigningIn] = React.useState(false);
-  const [copiedDomain, setCopiedDomain] = React.useState(false);
+  const [employeeId, setEmployeeId] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [signingInGoogle, setSigningInGoogle] = useState(false);
+  const [copiedDomain, setCopiedDomain] = useState(false);
 
-  const handleLogin = async () => {
+  const handleEmployeeLogin = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (signingIn || signingInGoogle) return;
     setSigningIn(true);
+    try {
+      await signInWithEmployeeId(employeeId, password);
+    } finally {
+      setSigningIn(false);
+    }
+  };
+
+  const handleGoogleLogin = async () => {
+    if (signingIn || signingInGoogle) return;
+    setSigningInGoogle(true);
     try {
       await signInWithGoogle();
     } finally {
-      setSigningIn(false);
+      setSigningInGoogle(false);
     }
   };
 
   return (
     <div className="min-h-screen bg-[#F3F6FA] flex flex-col lg:flex-row">
       {/* Left Industrial Showcase */}
-      <div className="relative lg:w-7/12 min-h-[300px] lg:min-h-screen bg-[#102A43] overflow-hidden flex flex-col justify-between p-8 lg:p-14">
+      <div className="relative lg:w-7/12 min-h-[260px] lg:min-h-screen bg-[#102A43] overflow-hidden flex flex-col justify-between p-7 lg:p-14">
         <img
           src="/bg-imip-slab-1.jpg"
           alt="Kawasan PT IMIP Bagian Pemeriksaan Slab Baja"
@@ -52,26 +76,26 @@ export function LoginGate() {
           <LanguageSwitcher variant="dark" />
         </div>
 
-        <div className="relative z-10 max-w-xl mt-12 lg:mt-0">
+        <div className="relative z-10 max-w-xl mt-10 lg:mt-0">
           <p className="text-sky-300 text-xs font-semibold tracking-wider mb-3">
             {tr(
               'SISTEM PROFIL DIVISI & MANAJEMEN MUTU TERPADU',
               '部门概况与综合质量管理系统'
             )}
           </p>
-          <h1 className="text-white font-display text-3xl lg:text-4xl font-bold leading-tight mb-4 [text-wrap:balance]">
+          <h1 className="text-white font-display text-2xl sm:text-3xl lg:text-4xl font-bold leading-tight mb-4 [text-wrap:balance]">
             {tr(
               'Profil Divisi QM-GP, Kompetensi Personel & Pengendalian Mutu Slab Baja',
               'QM-GP 部门概况、人员技能与钢坯质量管控平台'
             )}
           </h1>
-          <p className="text-slate-200 text-sm lg:text-base leading-relaxed mb-8">
+          <p className="text-slate-200 text-sm lg:text-base leading-relaxed mb-6 lg:mb-8">
             {tr(
               'Platform internal Divisi QM-GP PT. TTRI untuk struktur organisasi karyawan, tingkat skill 1–5, laporan prestasi & pelanggaran, evaluasi tindak lanjut lapangan, serta inspeksi baja.',
               'PT. TTRI QM-GP 部门内部管理平台，涵盖组织架构、1–5 级技能评定、表彰与违规记录、现场整改评估及每日钢材质量检验。'
             )}
           </p>
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-white/15 pt-6 text-white">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-white/15 pt-5 text-white">
             <div>
               <div className="text-xs text-slate-300">{tr('Kategori Produk', '产品类别')}</div>
               <div className="font-semibold text-sm mt-1">
@@ -81,7 +105,7 @@ export function LoginGate() {
             <div>
               <div className="text-xs text-slate-300">{tr('Kontrol Akses', '权限控制')}</div>
               <div className="font-semibold text-sm mt-1">
-                {tr('6 Tingkat Otoritas Peran', '6 级角色权限体系')}
+                {tr('5 Tingkat Otoritas Peran', '5 级角色权限体系')}
               </div>
             </div>
             <div>
@@ -97,7 +121,7 @@ export function LoginGate() {
       {/* Right Sign-In Panel */}
       <div className="lg:w-5/12 flex items-center justify-center p-6 sm:p-10 lg:p-14 bg-white">
         <div className="w-full max-w-md">
-          <div className="mb-8">
+          <div className="mb-6">
             <div className="inline-flex items-center gap-2 text-xs font-medium text-[#2563A6] mb-2">
               <Lock className="w-3.5 h-3.5" />
               <span>{tr('Akses Internal Terverifikasi', '经验证的内部访问')}</span>
@@ -107,14 +131,14 @@ export function LoginGate() {
             </h2>
             <p className="text-sm text-slate-600 mt-2">
               {tr(
-                'Gunakan akun Google resmi perusahaan Anda untuk mengakses data inspeksi, laporan prestasi/pelanggaran, evaluasi tindak lanjut, dan dokumen divisi PT. TTRI.',
-                '请使用您的公司官方 Google 账号登录，以访问检验数据、表彰/违规报告、整改评估及部门文件中心。'
+                'Masukkan ID Karyawan yang terdaftar pada database Divisi QM-GP beserta sandi Anda untuk masuk tanpa akun Google.',
+                '请输入已在 QM-GP 部门数据库登记的员工工号与密码直接登录，无需 Google 账号。'
               )}
             </p>
           </div>
 
           {authError && (
-            <div className="mb-6 p-4 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm space-y-2 break-words">
+            <div className="mb-5 p-4 rounded-lg bg-red-50 border border-red-200 text-red-800 text-sm space-y-2 break-words">
               <p>{authError}</p>
               {authError.includes('Authorized domains') && typeof window !== 'undefined' && (
                 <button
@@ -138,33 +162,115 @@ export function LoginGate() {
             </div>
           )}
 
+          {/* Primary Login: Employee ID + Password */}
+          <form onSubmit={handleEmployeeLogin} className="space-y-4">
+            <div>
+              <label
+                htmlFor="login-employee-id"
+                className="block text-xs font-semibold text-[#102A43] mb-1.5"
+              >
+                {tr('ID Karyawan', '员工工号')}
+              </label>
+              <div className="relative">
+                <IdCard className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="login-employee-id"
+                  type="text"
+                  autoComplete="username"
+                  required
+                  value={employeeId}
+                  onChange={(e) => {
+                    setEmployeeId(e.target.value);
+                    if (authError) clearAuthError();
+                  }}
+                  placeholder={tr('Contoh: 8812345', '例如：8812345')}
+                  className="w-full pl-10 pr-4 py-3 rounded-lg border border-slate-300 bg-white text-sm text-[#102A43] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563A6] focus:border-[#2563A6] min-h-[46px]"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label
+                htmlFor="login-employee-password"
+                className="block text-xs font-semibold text-[#102A43] mb-1.5"
+              >
+                {tr('Sandi / Password', '登录密码')}
+              </label>
+              <div className="relative">
+                <KeyRound className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  id="login-employee-password"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  required
+                  minLength={6}
+                  value={password}
+                  onChange={(e) => {
+                    setPassword(e.target.value);
+                    if (authError) clearAuthError();
+                  }}
+                  placeholder={tr('Masukkan sandi (minimal 6 karakter)', '请输入密码（至少 6 位）')}
+                  className="w-full pl-10 pr-11 py-3 rounded-lg border border-slate-300 bg-white text-sm text-[#102A43] placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-[#2563A6] focus:border-[#2563A6] min-h-[46px]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? tr('Sembunyikan sandi', '隐藏密码') : tr('Lihat sandi', '显示密码')}
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1.5 text-slate-400 hover:text-[#102A43] cursor-pointer"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+            </div>
+
+            <button
+              type="submit"
+              disabled={signingIn || signingInGoogle || !employeeId.trim() || password.length < 6}
+              className="w-full flex items-center justify-between px-5 py-3.5 bg-[#102A43] hover:bg-[#193b5c] text-white rounded-lg font-medium text-sm transition-colors disabled:opacity-60 cursor-pointer min-h-[48px]"
+            >
+              <span className="flex items-center gap-2.5">
+                <IdCard className="w-4 h-4 shrink-0" />
+                <span>
+                  {signingIn
+                    ? tr('Memverifikasi ID Karyawan...', '正在验证员工工号...')
+                    : tr('Masuk dengan ID Karyawan', '使用员工工号登录')}
+                </span>
+              </span>
+              <ArrowRight className="w-4 h-4 shrink-0" />
+            </button>
+          </form>
+
+          {/* Secondary Fallback for Administrator (Google Sign-In) */}
+          <div className="my-5 flex items-center gap-3 text-[11px] text-slate-400">
+            <div className="h-px flex-1 bg-slate-200" />
+            <span>{tr('atau khusus Administrator', '或管理员专用')}</span>
+            <div className="h-px flex-1 bg-slate-200" />
+          </div>
+
           <button
             type="button"
-            onClick={handleLogin}
-            disabled={signingIn}
-            className="w-full flex items-center justify-between px-5 py-3.5 bg-[#102A43] hover:bg-[#193b5c] text-white rounded-lg font-medium text-sm transition-colors disabled:opacity-60 cursor-pointer min-h-[48px]"
+            onClick={handleGoogleLogin}
+            disabled={signingIn || signingInGoogle}
+            className="w-full flex items-center justify-center gap-2.5 px-4 py-2.5 bg-white hover:bg-slate-50 border border-slate-300 text-[#102A43] rounded-lg font-medium text-xs transition-colors disabled:opacity-60 cursor-pointer min-h-[42px]"
           >
-            <span className="flex items-center gap-3">
-              <svg className="w-5 h-5 shrink-0" viewBox="0 0 24 24">
-                <path
-                  fill="#ffffff"
-                  d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
-                />
-              </svg>
-              <span>
-                {signingIn
-                  ? tr('Memverifikasi Akun...', '正在验证账号...')
-                  : tr('Masuk dengan Akun Google', '使用 Google 账号登录')}
-              </span>
+            <svg className="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+              <path
+                fill="#4285F4"
+                d="M21.35 11.1h-9.17v2.73h6.51c-.33 3.81-3.5 5.44-6.5 5.44C8.36 19.27 5 16.25 5 12c0-4.1 3.2-7.27 7.2-7.27c3.09 0 4.9 1.97 4.9 1.97L19 4.72S16.56 2 12.1 2C6.42 2 2.03 6.8 2.03 12c0 5.05 4.13 10 10.22 10c5.35 0 9.25-3.67 9.25-9.09c0-1.15-.15-1.81-.15-1.81Z"
+              />
+            </svg>
+            <span>
+              {signingInGoogle
+                ? tr('Memverifikasi Akun Google...', '正在验证 Google 账号...')
+                : tr('Masuk Admin dengan Akun Google', '管理员使用 Google 账号登录')}
             </span>
-            <ArrowRight className="w-4 h-4 shrink-0" />
           </button>
 
           <div className="mt-3">
             <PWAInstallButton variant="card" />
           </div>
 
-          <div className="mt-8 pt-6 border-t border-slate-200 space-y-3 text-xs text-slate-500">
+          <div className="mt-7 pt-5 border-t border-slate-200 space-y-3 text-xs text-slate-500">
             <div className="flex items-start gap-2.5">
               <ShieldCheck className="w-4 h-4 text-[#2563A6] shrink-0 mt-0.5" />
               <p>

@@ -22,6 +22,7 @@ import {
   compressProfilePhotoToDataUrl,
   deleteCollectionRecord,
   saveOrgMember,
+  upsertEmployeeAuthEntry,
 } from '../lib/dbService';
 import {
   getValidPositionsForUnit,
@@ -316,6 +317,12 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
           details: `Hapus ${deleteTarget.fullName} (${deleteTarget.idCardNumber}) dari ${deleteTarget.groupUnit} - Alasan: ${reason}`,
         }
       );
+      await upsertEmployeeAuthEntry(
+        deleteTarget.idCardNumber,
+        deleteTarget.position,
+        'Suspended',
+        { uid: profile.uid, name: profile.displayName, role: profile.role }
+      ).catch(() => {});
       setFeedback({
         type: 'ok',
         text: `${deleteTarget.fullName} (${deleteTarget.idCardNumber}) telah dihapus dari struktur organisasi.`,

@@ -31,6 +31,8 @@ interface AuthenticatedRequest extends Request {
   user?: DecodedIdToken;
 }
 
+const INTERNAL_EMPLOYEE_EMAIL_RE = /^emp_[a-z0-9_-]{2,40}@qmgp\.ttri\.internal$/;
+
 async function requireFirebaseAuth(
   req: AuthenticatedRequest,
   res: Response,
@@ -48,7 +50,12 @@ async function requireFirebaseAuth(
   }
   try {
     const decoded = await adminAuth.verifyIdToken(token);
-    if (!decoded.email_verified) {
+    const email = String(decoded.email || '').toLowerCase();
+    const isInternalEmployee =
+      decoded.firebase?.sign_in_provider === 'password' &&
+      INTERNAL_EMPLOYEE_EMAIL_RE.test(email);
+
+    if (!decoded.email_verified && !isInternalEmployee) {
       res.status(403).json({ error: 'Email akun belum terverifikasi.' });
       return;
     }
@@ -58,6 +65,28 @@ async function requireFirebaseAuth(
     console.error('Token verification failed:', err);
     res.status(401).json({ error: 'Sesi login tidak valid atau kedaluwarsa.' });
   }
+}
+
+const passcodeRateBuckets = new Map<string, number[]>();
+function passcodeRateLimiter(req: Request, res: Response, next: NextFunction): void {
+  const key = req.ip || 'unknown';
+  const now = Date.now();
+  const fresh = (passcodeRateBuckets.get(key) || []).filter((ts) => ts > now - 60_000);
+  if (fresh.length >= 15) {
+    res.status(429).json({
+      error: 'Terlalu banyak percobaan aktivasi. Silakan tunggu 1 menit lalu coba lagi.',
+    });
+    return;
+  }
+  fresh.push(now);
+  passcodeRateBuckets.set(key, fresh);
+  next();
+}
+
+function timingSafeTextEqual(a: string, b: string): boolean {
+  const hashA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const hashB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(hashA, hashB);
 }
 
 const AI_RATE_WINDOW_MS = 60_000;
@@ -345,8 +374,29 @@ async function startServer() {
       projectId: firebaseConfig.projectId,
       environment: process.env.NODE_ENV || 'development',
       aiConfigured: Boolean(process.env.GEMINI_API_KEY),
+      employeePasscodeConfigured: Boolean(process.env.EMPLOYEE_DEFAULT_PASSWORD),
       timestamp: new Date().toISOString(),
     });
+  });
+
+  app.post('/api/auth/verify-initial-passcode', passcodeRateLimiter, (req: Request, res: Response) => {
+    const rawPassword = typeof req.body?.password === 'string' ? req.body.password : '';
+    if (rawPassword.length < 6) {
+      res.status(400).json({ error: 'Sandi minimal terdiri dari 6 karakter.' });
+      return;
+    }
+    const configuredPasscode = (process.env.EMPLOYEE_DEFAULT_PASSWORD || '').trim();
+    if (!configuredPasscode) {
+      res.json({ ok: true, mode: 'first_claim' });
+      return;
+    }
+    if (!timingSafeTextEqual(rawPassword, configuredPasscode)) {
+      res.status(401).json({
+        error: 'Sandi awal aktivasi tidak sesuai. Gunakan sandi standar perusahaan atau hubungi Admin.',
+      });
+      return;
+    }
+    res.json({ ok: true, mode: 'default_passcode' });
   });
 
   // --- K3 Safety Video Upload & Range Streaming (avoids unavailable Firebase Storage bucket) ---

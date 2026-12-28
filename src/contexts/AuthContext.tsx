@@ -1,13 +1,27 @@
 import React, { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import {
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  signInWithEmailAndPassword,
   signInWithPopup,
   signInWithRedirect,
   signOut as firebaseSignOut,
+  updatePassword,
   type User,
 } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+} from 'firebase/firestore';
 import {
   auth,
   db,
@@ -16,9 +30,17 @@ import {
   OperationType,
 } from '../lib/firebase';
 import {
+  employeeIdToEmail,
+  extractEmployeeDocIdFromEmail,
+  isInternalEmployeeEmail,
+  normalizeEmployeeIdKey,
+} from '../lib/employeeAuth';
+import {
   DEFAULT_NEW_USER_ROLE,
   DIVISION_CODE,
+  ORG_ID,
   normalizeUserRole,
+  type OrgMember,
   type UserPrivateInfo,
   type UserProfile,
   type UserRole,
@@ -155,7 +177,11 @@ interface AuthContextValue {
   privateInfo: UserPrivateInfo | null;
   permissions: RolePermissions;
   authError: string | null;
+  isEmployeeAccount: boolean;
+  clearAuthError: () => void;
+  signInWithEmployeeId: (employeeId: string, password: string) => Promise<void>;
   signInWithGoogle: () => Promise<void>;
+  changeEmployeePassword: (newPassword: string) => Promise<void>;
   signOut: () => Promise<void>;
   refreshProfile: () => Promise<void>;
   getIdToken: () => Promise<string>;
@@ -164,6 +190,36 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 const BOOTSTRAPPED_ADMIN_EMAIL = 'nirwaniryansah@gmail.com';
+const SAFE_EMPLOYEE_ROLES = new Set<UserRole>([
+  'Penguji Billet',
+  'Penanggung Jawab',
+  'Wakil Penanggung Jawab',
+  'Supervisor',
+]);
+
+async function verifyInitialPasscodeOnServer(password: string): Promise<void> {
+  const res = await fetch('/api/auth/verify-initial-passcode', {
+    method: 'POST',
+    credentials: 'same-origin',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ password }),
+  });
+  const rawBody = await res.text();
+  let json: any = null;
+  if (rawBody) {
+    try {
+      json = JSON.parse(rawBody);
+    } catch {
+      json = null;
+    }
+  }
+  if (!res.ok) {
+    throw new Error(
+      json?.error ||
+        `Gagal memverifikasi sandi awal (HTTP ${res.status}). Silakan coba lagi.`
+    );
+  }
+}
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [authReady, setAuthReady] = useState(false);
@@ -172,13 +228,95 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [privateInfo, setPrivateInfo] = useState<UserPrivateInfo | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
 
+  const hydrateEmployeeMemberDetails = async (
+    uid: string,
+    employeeKey: string,
+    currentDisplayName: string
+  ): Promise<{ displayName: string; employeeCode?: string }> => {
+    try {
+      const snap = await getDocs(
+        query(
+          collection(db, 'org_members'),
+          where('organizationId', '==', ORG_ID),
+          limit(150)
+        )
+      );
+      const matched = snap.docs
+        .map((d) => d.data() as OrgMember)
+        .find((m) => normalizeEmployeeIdKey(m.idCardNumber) === employeeKey);
+
+      if (!matched) {
+        return { displayName: currentDisplayName };
+      }
+
+      const nextName = matched.fullName.trim().slice(0, 120);
+      if (nextName && nextName !== currentDisplayName) {
+        await updateDoc(doc(db, 'users', uid), {
+          displayName: nextName,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
+      return {
+        displayName: nextName || currentDisplayName,
+        employeeCode: matched.idCardNumber.trim().slice(0, 40),
+      };
+    } catch {
+      return { displayName: currentDisplayName };
+    }
+  };
+
   const loadOrCreateUserProfile = async (firebaseUser: User) => {
     const uid = firebaseUser.uid;
     const publicRef = doc(db, 'users', uid);
     const privateRef = doc(db, 'users', uid, 'private', 'info');
+    const isEmployeeLogin = isInternalEmployeeEmail(firebaseUser.email);
 
     try {
+      let employeeDefaultRole: UserRole = DEFAULT_NEW_USER_ROLE;
+      let employeeKey = '';
+
+      if (isEmployeeLogin) {
+        const employeeDocId = extractEmployeeDocIdFromEmail(firebaseUser.email);
+        if (!employeeDocId) {
+          await firebaseSignOut(auth);
+          setAuthError('Format ID Karyawan tidak valid.');
+          return;
+        }
+
+        const dirRef = doc(db, 'employee_auth_directory', employeeDocId);
+        const dirSnap = await getDoc(dirRef);
+        if (!dirSnap.exists()) {
+          await firebaseSignOut(auth);
+          setAuthError(
+            'ID Karyawan belum terdaftar di database. Hubungi Admin untuk menyinkronkan data karyawan.'
+          );
+          return;
+        }
+
+        const dirData = dirSnap.data();
+        if (dirData.status !== 'Active') {
+          await firebaseSignOut(auth);
+          setAuthError('Akses login untuk ID Karyawan ini sedang dinonaktifkan oleh Admin.');
+          return;
+        }
+
+        employeeKey = String(dirData.employeeKey || employeeDocId.replace(/^emp_/, ''));
+        const candidateRole = normalizeUserRole(String(dirData.defaultRole || ''));
+        employeeDefaultRole = SAFE_EMPLOYEE_ROLES.has(candidateRole)
+          ? candidateRole
+          : 'Penguji Billet';
+
+        if (!dirData.claimed) {
+          await updateDoc(dirRef, {
+            claimed: true,
+            claimedByUid: uid,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      }
+
       const isBootAdmin =
+        !isEmployeeLogin &&
         firebaseUser.email?.toLowerCase() === BOOTSTRAPPED_ADMIN_EMAIL &&
         firebaseUser.emailVerified;
 
@@ -188,8 +326,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       if (!publicSnap.exists()) {
         const newProfile: UserProfile = {
           uid,
-          displayName: firebaseUser.displayName?.trim() || firebaseUser.email?.split('@')[0] || 'Personel QM-GP',
-          role: isBootAdmin ? 'Administrator' : DEFAULT_NEW_USER_ROLE,
+          displayName: isEmployeeLogin
+            ? `ID ${employeeKey.toUpperCase()}`.slice(0, 120)
+            : firebaseUser.displayName?.trim() ||
+              firebaseUser.email?.split('@')[0] ||
+              'Personel QM-GP',
+          role: isBootAdmin
+            ? 'Administrator'
+            : isEmployeeLogin
+            ? employeeDefaultRole
+            : DEFAULT_NEW_USER_ROLE,
           division: DIVISION_CODE,
           status: 'Active',
         };
@@ -201,7 +347,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         resolvedProfile = newProfile;
       } else {
         const existingData = publicSnap.data() as UserProfile;
-        if (isBootAdmin && (existingData.role !== 'Administrator' || existingData.status !== 'Active')) {
+        if (
+          isBootAdmin &&
+          (existingData.role !== 'Administrator' || existingData.status !== 'Active')
+        ) {
           await updateDoc(publicRef, {
             role: 'Administrator',
             status: 'Active',
@@ -220,12 +369,33 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         }
       }
 
+      if (resolvedProfile.status !== 'Active') {
+        await firebaseSignOut(auth);
+        setAuthError('Akun Anda sedang dinonaktifkan. Hubungi Administrator Divisi QM-GP.');
+        return;
+      }
+
+      let resolvedEmployeeCode: string | undefined;
+      if (isEmployeeLogin && employeeKey) {
+        const hydrated = await hydrateEmployeeMemberDetails(
+          uid,
+          employeeKey,
+          resolvedProfile.displayName
+        );
+        resolvedProfile = {
+          ...resolvedProfile,
+          displayName: hydrated.displayName,
+        };
+        resolvedEmployeeCode = hydrated.employeeCode || employeeKey.toUpperCase();
+      }
+
       const privateSnap = await getDoc(privateRef);
       let resolvedPrivate: UserPrivateInfo;
       if (!privateSnap.exists()) {
         const newPrivate: UserPrivateInfo = {
           uid,
           email: firebaseUser.email || '',
+          ...(resolvedEmployeeCode ? { employeeCode: resolvedEmployeeCode } : {}),
         };
         await setDoc(privateRef, {
           ...newPrivate,
@@ -233,7 +403,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         });
         resolvedPrivate = newPrivate;
       } else {
-        resolvedPrivate = privateSnap.data() as UserPrivateInfo;
+        const existingPrivate = privateSnap.data() as UserPrivateInfo;
+        if (
+          resolvedEmployeeCode &&
+          existingPrivate.employeeCode !== resolvedEmployeeCode
+        ) {
+          await updateDoc(privateRef, {
+            employeeCode: resolvedEmployeeCode,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+          resolvedPrivate = {
+            ...existingPrivate,
+            employeeCode: resolvedEmployeeCode,
+          };
+        } else {
+          resolvedPrivate = existingPrivate;
+        }
       }
 
       setProfile(resolvedProfile);
@@ -245,7 +430,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const formatAuthError = (error: any): string => {
+  const formatGoogleAuthError = (error: any): string => {
     const code = error?.code || '';
     const host = typeof window !== 'undefined' ? window.location.hostname : '';
     if (code === 'auth/unauthorized-domain') {
@@ -265,17 +450,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return error?.message || 'Gagal masuk dengan akun Google.';
   };
 
+  const formatEmployeeAuthError = (error: any): string => {
+    const code = error?.code || '';
+    if (code === 'auth/operation-not-allowed') {
+      return 'Metode login Email/Password belum diaktifkan pada Firebase Console (Authentication → Sign-in method → Email/Password). Hubungi Admin untuk mengaktifkannya.';
+    }
+    if (
+      code === 'auth/invalid-credential' ||
+      code === 'auth/wrong-password' ||
+      code === 'auth/user-not-found' ||
+      code === 'auth/invalid-email'
+    ) {
+      return 'ID Karyawan atau sandi salah.';
+    }
+    if (code === 'auth/weak-password') {
+      return 'Sandi terlalu lemah. Gunakan minimal 6 karakter.';
+    }
+    if (code === 'auth/too-many-requests') {
+      return 'Terlalu banyak percobaan login yang gagal. Silakan tunggu beberapa menit lalu coba lagi.';
+    }
+    if (code === 'auth/network-request-failed') {
+      return 'Koneksi internet bermasalah. Periksa jaringan lalu coba lagi.';
+    }
+    return error?.message || 'Gagal masuk dengan ID Karyawan.';
+  };
+
   useEffect(() => {
     getRedirectResult(auth).catch((error: any) => {
       if (error?.code && error.code !== 'auth/popup-closed-by-user') {
-        setAuthError(formatAuthError(error));
+        setAuthError(formatGoogleAuthError(error));
       }
     });
 
     const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       setUser(firebaseUser);
       if (firebaseUser) {
-        if (!firebaseUser.emailVerified) {
+        const isEmployeeLogin = isInternalEmployeeEmail(firebaseUser.email);
+        if (!isEmployeeLogin && !firebaseUser.emailVerified) {
           setAuthError('Email akun Google Anda belum terverifikasi.');
           setProfile(null);
           setPrivateInfo(null);
@@ -296,6 +507,68 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, []);
 
+  const signInWithEmployeeId = async (rawEmployeeId: string, rawPassword: string) => {
+    setAuthError(null);
+    const mapped = employeeIdToEmail(rawEmployeeId);
+    if (!mapped) {
+      setAuthError('Masukkan ID Karyawan yang valid (minimal 2 karakter huruf/angka).');
+      return;
+    }
+    const password = rawPassword.trim();
+    if (password.length < 6) {
+      setAuthError('Sandi minimal terdiri dari 6 karakter.');
+      return;
+    }
+
+    try {
+      // 1. Verify employee ID exists in non-PII allowlist directory (exact single-doc get)
+      const dirSnap = await getDoc(doc(db, 'employee_auth_directory', mapped.employeeDocId));
+      if (!dirSnap.exists()) {
+        setAuthError(
+          'ID Karyawan belum terdaftar di database. Hubungi Admin untuk menyinkronkan daftar karyawan.'
+        );
+        return;
+      }
+      const dirData = dirSnap.data();
+      if (dirData.status !== 'Active') {
+        setAuthError('Akses login untuk ID Karyawan ini sedang dinonaktifkan oleh Admin.');
+        return;
+      }
+
+      // 2. Attempt normal sign-in first
+      try {
+        await signInWithEmailAndPassword(auth, mapped.email, password);
+        return;
+      } catch (signInErr: any) {
+        const code = signInErr?.code || '';
+        if (code === 'auth/operation-not-allowed') {
+          setAuthError(formatEmployeeAuthError(signInErr));
+          return;
+        }
+        const maybeUncreated =
+          code === 'auth/user-not-found' || code === 'auth/invalid-credential';
+        if (!maybeUncreated || dirData.claimed === true) {
+          setAuthError(formatEmployeeAuthError(signInErr));
+          return;
+        }
+      }
+
+      // 3. First-time activation for registered, unclaimed Employee ID
+      await verifyInitialPasscodeOnServer(password);
+      try {
+        await createUserWithEmailAndPassword(auth, mapped.email, password);
+      } catch (createErr: any) {
+        if (createErr?.code === 'auth/email-already-in-use') {
+          setAuthError('ID Karyawan atau sandi salah.');
+          return;
+        }
+        setAuthError(formatEmployeeAuthError(createErr));
+      }
+    } catch (error: any) {
+      setAuthError(formatEmployeeAuthError(error));
+    }
+  };
+
   const signInWithGoogle = async () => {
     setAuthError(null);
     try {
@@ -308,11 +581,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           await signInWithRedirect(auth, googleProvider);
         } catch (redirectErr: any) {
-          setAuthError(formatAuthError(redirectErr));
+          setAuthError(formatGoogleAuthError(redirectErr));
         }
       } else {
-        setAuthError(formatAuthError(error));
+        setAuthError(formatGoogleAuthError(error));
       }
+    }
+  };
+
+  const changeEmployeePassword = async (newPassword: string) => {
+    const trimmed = newPassword.trim();
+    if (trimmed.length < 6) {
+      throw new Error('Sandi baru minimal terdiri dari 6 karakter.');
+    }
+    if (!auth.currentUser || !isInternalEmployeeEmail(auth.currentUser.email)) {
+      throw new Error('Perubahan sandi hanya tersedia untuk akun login ID Karyawan.');
+    }
+    try {
+      await updatePassword(auth.currentUser, trimmed);
+    } catch (err: any) {
+      if (err?.code === 'auth/requires-recent-login') {
+        throw new Error('Demi keamanan, silakan keluar lalu masuk kembali sebelum mengganti sandi.');
+      }
+      throw new Error(formatEmployeeAuthError(err));
     }
   };
 
@@ -340,6 +631,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     [profile]
   );
 
+  const isEmployeeAccount = useMemo(
+    () => isInternalEmployeeEmail(user?.email),
+    [user?.email]
+  );
+
   return (
     <AuthContext.Provider
       value={{
@@ -349,7 +645,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         privateInfo,
         permissions,
         authError,
+        isEmployeeAccount,
+        clearAuthError: () => setAuthError(null),
+        signInWithEmployeeId,
         signInWithGoogle,
+        changeEmployeePassword,
         signOut,
         refreshProfile,
         getIdToken,
