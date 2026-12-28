@@ -1,11 +1,40 @@
+function formatFallbackSummary(rawContext, userText) {
+  if (!rawContext || (typeof rawContext === 'string' && !rawContext.trim())) {
+    return `Hasil pencarian untuk "${userText}": tidak ada data tambahan yang diterima dari aplikasi.`;
+  }
+
+  let text = '';
+  if (typeof rawContext === 'string') {
+    text = rawContext.trim();
+  } else if (Array.isArray(rawContext)) {
+    text = rawContext
+      .map((item, i) => `${i + 1}. ${typeof item === 'object' ? JSON.stringify(item) : item}`)
+      .join('\n');
+  } else if (typeof rawContext === 'object') {
+    text = Object.entries(rawContext)
+      .map(([key, val]) => {
+        const displayVal = typeof val === 'object' ? JSON.stringify(val) : val;
+        return `- ${key}: ${displayVal}`;
+      })
+      .join('\n');
+  }
+
+  // Batasi panjang agar tetap rapi di gelembung chat
+  if (text.length > 2500) {
+    text = text.slice(0, 2500) + '\n... (data dipotong sebagian)';
+  }
+
+  return (
+    `📋 **Rangkuman Data Faktual (Mode Langsung)**\n` +
+    `Pertanyaan: "${userText}"\n\n` +
+    `${text}\n\n` +
+    `*(Catatan: Menampilkan data langsung dari pencarian database tanpa pemrosesan model AI eksternal.)*`
+  );
+}
+
 export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Gunakan metode POST' });
-  }
-
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    return res.status(500).json({ error: 'GEMINI_API_KEY belum diatur di Vercel' });
   }
 
   try {
@@ -21,8 +50,15 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Pesan tidak boleh kosong' });
     }
 
-    // Gabungkan data inspeksi / konteks dari frontend jika dikirim
     const rawContext = context || data || '';
+    const apiKey = process.env.GEMINI_API_KEY;
+
+    // Jika API Key tidak ada atau masih format non-standar, langsung tampilkan data pencarian
+    if (!apiKey || !apiKey.startsWith('AIza')) {
+      const reply = formatFallbackSummary(rawContext, userText);
+      return res.status(200).json({ reply, text: reply, message: reply });
+    }
+
     const contextText =
       typeof rawContext === 'string'
         ? rawContext
@@ -38,7 +74,14 @@ export default async function handler(req, res) {
 
     if (systemInstruction) {
       payload.systemInstruction = {
-        parts: [{ text: typeof systemInstruction === 'string' ? systemInstruction : JSON.stringify(systemInstruction) }]
+        parts: [
+          {
+            text:
+              typeof systemInstruction === 'string'
+                ? systemInstruction
+                : JSON.stringify(systemInstruction)
+          }
+        ]
       };
     }
 
@@ -52,12 +95,28 @@ export default async function handler(req, res) {
     );
 
     const result = await response.json();
+
+    // Jika Gemini API gagal (limit habis / key ditolak), tetap tampilkan data faktual
+    if (!response.ok || result?.error) {
+      const reply = formatFallbackSummary(rawContext, userText);
+      return res.status(200).json({ reply, text: reply, message: reply });
+    }
+
     const reply =
       result?.candidates?.[0]?.content?.parts?.[0]?.text ||
-      'Tidak ada respons dari model AI.';
+      formatFallbackSummary(rawContext, userText);
 
     return res.status(200).json({ reply, text: reply, message: reply });
   } catch (error) {
-    return res.status(500).json({ error: error.message });
+    const body = req.body || {};
+    const fallbackReply = formatFallbackSummary(
+      body.context || body.data || '',
+      body.message || body.prompt || ''
+    );
+    return res.status(200).json({
+      reply: fallbackReply,
+      text: fallbackReply,
+      message: fallbackReply
+    });
   }
 }
