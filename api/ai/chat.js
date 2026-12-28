@@ -9,7 +9,9 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { prompt, message, messages } = req.body || {};
+    const body = req.body || {};
+    const { prompt, message, messages, context, data, systemInstruction } = body;
+
     const userText =
       message ||
       prompt ||
@@ -19,20 +21,39 @@ export default async function handler(req, res) {
       return res.status(400).json({ error: 'Pesan tidak boleh kosong' });
     }
 
+    // Gabungkan data inspeksi / konteks dari frontend jika dikirim
+    const rawContext = context || data || '';
+    const contextText =
+      typeof rawContext === 'string'
+        ? rawContext
+        : JSON.stringify(rawContext, null, 2);
+
+    const fullPrompt = contextText
+      ? `Gunakan data aplikasi berikut untuk menjawab pertanyaan pengguna dengan akurat:\n${contextText}\n\nPertanyaan: ${userText}`
+      : userText;
+
+    const payload = {
+      contents: [{ role: 'user', parts: [{ text: fullPrompt }] }]
+    };
+
+    if (systemInstruction) {
+      payload.systemInstruction = {
+        parts: [{ text: typeof systemInstruction === 'string' ? systemInstruction : JSON.stringify(systemInstruction) }]
+      };
+    }
+
     const response = await fetch(
       `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.0-flash:generateContent?key=${apiKey}`,
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          contents: [{ role: 'user', parts: [{ text: userText }] }]
-        })
+        body: JSON.stringify(payload)
       }
     );
 
-    const data = await response.json();
+    const result = await response.json();
     const reply =
-      data?.candidates?.[0]?.content?.parts?.[0]?.text ||
+      result?.candidates?.[0]?.content?.parts?.[0]?.text ||
       'Tidak ada respons dari model AI.';
 
     return res.status(200).json({ reply, text: reply, message: reply });
