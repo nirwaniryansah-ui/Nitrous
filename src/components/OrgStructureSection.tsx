@@ -110,7 +110,10 @@ function getInitials(name: string): string {
 export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionProps) {
   const { profile, permissions } = useAuth();
   const { tr, groupUnitLabel, orgPositionLabel, orgSkillLabel } = useLanguage();
-  const canManageOrg = permissions.canManageSettings || permissions.canEvaluateInspection;
+  const canManageOrg =
+    permissions.canManageSettings ||
+    permissions.canEvaluateInspection ||
+    permissions.canPublishDocuments;
   const canDelete = permissions.canDeleteRecords;
 
   const [viewMode, setViewMode] = useState<'chart' | 'list'>('chart');

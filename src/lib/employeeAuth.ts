@@ -63,13 +63,17 @@ export function extractEmployeeDocIdFromEmail(email?: string | null): string | n
 }
 
 /**
- * Maps an organization structure position to the least-privileged matching app role.
- * Never grants Administrator automatically via Employee ID login.
+ * Maps an organization structure position to the matching app role.
+ * Never grants super-admin `Administrator` automatically via Employee ID login
+ * (reserved for verified Google Admin); `Admin` and `Admin Statistik` map to
+ * `Admin Statistik` which has full operational/statistical feature access.
  */
 export function mapOrgPositionToLoginRole(
   position?: OrgMember['position'] | string
 ): Exclude<UserRole, 'Administrator'> {
   if (position === 'Supervisor') return 'Supervisor';
+  if (position === 'Sekretaris') return 'Sekretaris';
+  if (position === 'Admin' || position === 'Admin Statistik') return 'Admin Statistik';
   if (position === 'Penanggung Jawab') return 'Penanggung Jawab';
   if (position === 'Wakil Penanggung Jawab') return 'Wakil Penanggung Jawab';
   return 'Penguji Billet';

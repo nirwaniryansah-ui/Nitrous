@@ -85,32 +85,44 @@ service cloud.firestore {
         );
     }
 
+    function isAdminStatistik() {
+      return isActiveUser() && userRole() == 'Admin Statistik';
+    }
+
+    function isSekretaris() {
+      return isActiveUser() && userRole() == 'Sekretaris';
+    }
+
+    function isAdminOrAdminStatistik() {
+      return isAdmin() || isAdminStatistik();
+    }
+
     function isManagerOrSupervisorOrAdmin() {
-      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
+      return isAdminOrAdminStatistik() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canInspect() {
-      return isAdmin() || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
+      return isAdminOrAdminStatistik() || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
     }
 
     function canEvaluateQuality() {
-      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
+      return isAdminOrAdminStatistik() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canManageNcrCapa() {
-      return isAdmin() || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
+      return isAdminOrAdminStatistik() || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
     }
 
     function canApproveCapaOrCloseNcr() {
-      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
+      return isAdminOrAdminStatistik() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canManageDocuments() {
-      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
+      return isAdminOrAdminStatistik() || isSekretaris() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
     }
 
     function canAudit() {
-      return isAdmin() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Auditor']);
+      return isAdminOrAdminStatistik() || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Auditor']);
     }
 
     function hasGmgpDocAccessDoc() {
@@ -118,13 +130,15 @@ service cloud.firestore {
     }
 
     function gmgpDocRole() {
-      return isAdmin()
+      return isAdminOrAdminStatistik()
         ? 'Administrator'
         : hasGmgpDocAccessDoc()
           ? get(/databases/$(database)/documents/gmgp_doc_access/$(request.auth.uid)).data.docRole
           : userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']
             ? 'Approver'
-            : 'Viewer';
+            : isSekretaris()
+              ? 'Pengelola Dokumen'
+              : 'Viewer';
     }
 
     function isValidOrg(data) {
@@ -136,7 +150,7 @@ service cloud.firestore {
     }
 
     function isValidRole(role) {
-      return role in ['Administrator', 'Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Supervisor'];
+      return role in ['Administrator', 'Admin Statistik', 'Sekretaris', 'Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Supervisor'];
     }
 
     // --- Collection Rules (Validation Helpers Scoped Per Match Block) ---
@@ -171,7 +185,7 @@ service cloud.firestore {
             isRegisteredInternalEmployee()
             && request.auth.uid == userId
             && incoming().status == 'Active'
-            && incoming().role in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Supervisor']
+            && incoming().role in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Sekretaris', 'Supervisor', 'Admin Statistik']
             && incoming().role == get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.defaultRole
           ) ||
           isAdmin()
@@ -183,6 +197,21 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           (isAdmin() && isValidRole(incoming().role)) ||
+          (
+            isAdminStatistik()
+            && isValidRole(incoming().role)
+            && existing().role != 'Administrator'
+            && incoming().role != 'Administrator'
+          ) ||
+          (
+            isRegisteredInternalEmployee()
+            && request.auth.uid == userId
+            && existing().role in ['Penguji Billet', 'Viewer', 'Operator']
+            && incoming().status == existing().status
+            && incoming().role in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Sekretaris', 'Supervisor', 'Admin Statistik']
+            && incoming().role == get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.defaultRole
+            && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
+          ) ||
           (
             isOwner(userId)
             && incoming().role == existing().role
@@ -270,7 +299,7 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(productId) && isAdmin();
+      allow delete: if isValidId(productId) && isAdminOrAdminStatistik();
     }
 
     // 3. Production Lots
@@ -310,7 +339,7 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(lotId) && isAdmin();
+      allow delete: if isValidId(lotId) && isAdminOrAdminStatistik();
     }
 
     // 4. Production Quality Inspection Records
@@ -388,7 +417,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
               (
                 canEvaluateQuality()
                 && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -408,7 +437,7 @@ service cloud.firestore {
                 ])
               )
         );
-      allow delete: if isValidId(inspectionId) && isAdmin();
+      allow delete: if isValidId(inspectionId) && isAdminOrAdminStatistik();
     }
 
     // 5. Operational Conditions
@@ -458,7 +487,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
           (
             ((isOwner(existing().recordedBy) && canInspect()) || canEvaluateQuality())
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -467,7 +496,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(conditionId) && isAdmin();
+      allow delete: if isValidId(conditionId) && isAdminOrAdminStatistik();
     }
 
     // 6. Inspection Photos
@@ -496,7 +525,7 @@ service cloud.firestore {
         && incoming().uploadedBy == request.auth.uid
         && incoming().createdAt == request.time;
       allow update: if false;
-      allow delete: if isValidId(photoId) && (isAdmin() || isOwner(existing().uploadedBy));
+      allow delete: if isValidId(photoId) && (isAdminOrAdminStatistik() || isOwner(existing().uploadedBy));
     }
 
     // 7. NCR Records
@@ -558,7 +587,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
           (
             existing().status != 'Closed' && (
               (
@@ -578,7 +607,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isValidId(ncrId) && isAdmin();
+      allow delete: if isValidId(ncrId) && isAdminOrAdminStatistik();
     }
 
     // 8. CAPA Records
@@ -643,7 +672,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
           (
             existing().status != 'Closed' && (
               (
@@ -667,7 +696,7 @@ service cloud.firestore {
             )
           )
         );
-      allow delete: if isValidId(capaId) && isAdmin();
+      allow delete: if isValidId(capaId) && isAdminOrAdminStatistik();
     }
 
     // 9. Audit Records
@@ -715,7 +744,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
           (
             existing().status != 'Closed'
             && canAudit()
@@ -725,7 +754,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(auditId) && isAdmin();
+      allow delete: if isValidId(auditId) && isAdminOrAdminStatistik();
     }
 
     // 10. Quality Documents (Controlled Repository)
@@ -778,7 +807,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
           (
             existing().approvalStatus != 'Obsolete'
             && canManageDocuments()
@@ -789,7 +818,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(docId) && isAdmin();
+      allow delete: if isValidId(docId) && isAdminOrAdminStatistik();
     }
 
     // 11. Approval Records (Immutable History)
@@ -846,8 +875,8 @@ service cloud.firestore {
           && data.createdAt is timestamp;
       }
 
-      allow get: if isValidId(logId) && (isAdmin() || isManagerOrSupervisorOrAdmin() || isOwner(existing().userId));
-      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && (isAdmin() || isManagerOrSupervisorOrAdmin() || existing().userId == request.auth.uid);
+      allow get: if isValidId(logId) && (isAdminOrAdminStatistik() || isManagerOrSupervisorOrAdmin() || isSekretaris() || isOwner(existing().userId));
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && (isAdminOrAdminStatistik() || isManagerOrSupervisorOrAdmin() || isSekretaris() || existing().userId == request.auth.uid);
       allow create: if isValidId(logId)
         && isActiveUser()
         && isValidActivityLog(incoming())
@@ -903,7 +932,7 @@ service cloud.firestore {
       allow get: if isValidId(settingId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(settingId)
-        && isAdmin()
+        && isAdminOrAdminStatistik()
         && isValidSettings(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
@@ -912,9 +941,9 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
           (
-            isManagerOrSupervisorOrAdmin()
+            (isManagerOrSupervisorOrAdmin() || isSekretaris())
             && incoming().diff(existing()).affectedKeys().hasOnly(['madingBulletin', 'updatedBy', 'updatedAt'])
           )
         );
@@ -957,18 +986,18 @@ service cloud.firestore {
       allow get: if isValidId(memberId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(memberId)
-        && canEvaluateQuality()
+        && (canEvaluateQuality() || isSekretaris())
         && isValidOrgMember(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(memberId)
-        && canEvaluateQuality()
+        && (canEvaluateQuality() || isSekretaris())
         && isValidOrgMember(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(memberId) && isAdmin();
+      allow delete: if isValidId(memberId) && isAdminOrAdminStatistik();
     }
 
     // 15. Stockpile Daily Targets (Admin Input)
@@ -1024,20 +1053,20 @@ service cloud.firestore {
       allow get: if isValidId(targetId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(targetId)
-        && isAdmin()
+        && isAdminOrAdminStatistik()
         && isValidStockpileTarget(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().updatedBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(targetId)
-        && isAdmin()
+        && isAdminOrAdminStatistik()
         && isValidStockpileTarget(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(targetId) && isAdmin();
+      allow delete: if isValidId(targetId) && isAdminOrAdminStatistik();
     }
 
     // 16. GM-GP Document Center — Documents Repository
@@ -1147,7 +1176,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && (
-          isAdmin() ||
+          isAdminOrAdminStatistik() ||
           gmgpDocRole() == 'Administrator' ||
           (
             existing().status != 'Archived'
@@ -1171,7 +1200,7 @@ service cloud.firestore {
             ])
           )
         );
-      allow delete: if isValidId(docId) && (isAdmin() || gmgpDocRole() == 'Administrator');
+      allow delete: if isValidId(docId) && (isAdminOrAdminStatistik() || gmgpDocRole() == 'Administrator');
     }
 
     // 17. GM-GP Document Center — Role & Access Matrix Overrides
@@ -1197,8 +1226,8 @@ service cloud.firestore {
           && data.updatedAt is timestamp;
       }
 
-      allow get: if isValidId(userId) && isActiveUser() && (isOwner(userId) || isAdmin());
-      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && (isAdmin() || existing().uid == request.auth.uid);
+      allow get: if isValidId(userId) && isActiveUser() && (isOwner(userId) || isAdminOrAdminStatistik());
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP' && (isAdminOrAdminStatistik() || existing().uid == request.auth.uid);
       allow create: if isValidId(userId)
         && isAdmin()
         && isValidGmgpAccess(incoming())
@@ -1257,7 +1286,7 @@ service cloud.firestore {
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly(['readBy', 'updatedAt']);
-      allow delete: if isValidId(notifId) && isAdmin();
+      allow delete: if isValidId(notifId) && isAdminOrAdminStatistik();
     }
 
     // 19. GM-GP Document Center — Immutable Activity Log
@@ -1323,18 +1352,18 @@ service cloud.firestore {
       allow get: if isValidId(photoId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(photoId)
-        && isAdmin()
+        && isAdminOrAdminStatistik()
         && isValidCollagePhoto(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(photoId)
-        && isAdmin()
+        && isAdminOrAdminStatistik()
         && isValidCollagePhoto(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(photoId) && isAdmin();
+      allow delete: if isValidId(photoId) && isAdminOrAdminStatistik();
     }
 
     // 21. SCORE Dashboard (Jenis Perbaikan & Penghargaan)
@@ -1387,18 +1416,18 @@ service cloud.firestore {
       allow get: if isValidId(scoreId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(scoreId)
-        && canManageNcrCapa()
+        && (canManageNcrCapa() || isSekretaris())
         && isValidScoreRecord(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(scoreId)
-        && canManageNcrCapa()
+        && (canManageNcrCapa() || isSekretaris())
         && isValidScoreRecord(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time;
-      allow delete: if isValidId(scoreId) && isAdmin();
+      allow delete: if isValidId(scoreId) && isAdminOrAdminStatistik();
     }
 
     // 22. Non-PII Employee ID Login Allowlist (mapped from org_members)
@@ -1417,7 +1446,7 @@ service cloud.firestore {
           && data.employeeKey.size() >= 2
           && data.employeeKey.size() <= 40
           && data.employeeKey.matches('^[a-z0-9_\\-]+$')
-          && data.defaultRole in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Supervisor']
+          && data.defaultRole in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Sekretaris', 'Supervisor', 'Admin Statistik']
           && data.status in ['Active', 'Suspended']
           && data.claimed is bool
           && (!('claimedByUid' in data) || isValidId(data.claimedByUid))
@@ -1428,7 +1457,7 @@ service cloud.firestore {
 
       // Single-document point get by exact ID only (no PII fields stored); list restricted to managers/admin
       allow get: if isValidId(employeeDocId);
-      allow list: if isAdmin() || (canEvaluateQuality() && existing().organizationId == 'PT_TTRI_QMGP');
+      allow list: if isAdminOrAdminStatistik() || (canEvaluateQuality() && existing().organizationId == 'PT_TTRI_QMGP');
       allow create: if isValidId(employeeDocId)
         && employeeDocId.matches('^emp_[a-z0-9_\\-]{2,40}$')
         && canEvaluateQuality()
@@ -1454,7 +1483,7 @@ service cloud.firestore {
             && incoming().diff(existing()).affectedKeys().hasOnly(['claimed', 'claimedByUid', 'updatedAt'])
           )
         );
-      allow delete: if isValidId(employeeDocId) && isAdmin();
+      allow delete: if isValidId(employeeDocId) && isAdminOrAdminStatistik();
     }
   }
 }

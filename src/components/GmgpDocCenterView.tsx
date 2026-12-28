@@ -132,7 +132,9 @@ export function GmgpDocumentCenterView() {
   const [savingAccessUid, setSavingAccessUid] = useState<string | null>(null);
 
   const effectiveDocRole: GmgpDocAccessRole = useMemo(() => {
-    if (profile?.role === 'Administrator') return 'Administrator';
+    if (profile?.role === 'Administrator' || profile?.role === 'Admin Statistik') {
+      return 'Administrator';
+    }
     return myAccess?.docRole || resolveDefaultGmgpDocRole(profile?.role);
   }, [profile?.role, myAccess?.docRole]);
 
@@ -162,7 +164,7 @@ export function GmgpDocumentCenterView() {
       const accessDoc = await getUserGmgpDocAccess(profile.uid, profile.role);
       setMyAccess(accessDoc);
       const resolvedRole: GmgpDocAccessRole =
-        profile.role === 'Administrator'
+        profile.role === 'Administrator' || profile.role === 'Admin Statistik'
           ? 'Administrator'
           : accessDoc?.docRole || resolveDefaultGmgpDocRole(profile.role);
 

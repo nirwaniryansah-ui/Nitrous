@@ -3,23 +3,29 @@ export const DIVISION_CODE = 'QM-GP' as const;
 
 export type UserRole =
   | 'Administrator'
-  | 'Penguji Billet'
+  | 'Admin Statistik'
+  | 'Sekretaris'
+  | 'Supervisor'
   | 'Penanggung Jawab'
   | 'Wakil Penanggung Jawab'
-  | 'Supervisor';
+  | 'Penguji Billet';
 
 export const USER_ROLES: UserRole[] = [
   'Administrator',
-  'Penguji Billet',
+  'Admin Statistik',
+  'Sekretaris',
+  'Supervisor',
   'Penanggung Jawab',
   'Wakil Penanggung Jawab',
-  'Supervisor',
+  'Penguji Billet',
 ];
 
 export const DEFAULT_NEW_USER_ROLE: UserRole = 'Penguji Billet';
 
 export function normalizeUserRole(raw?: string | null): UserRole {
   if (raw === 'Administrator') return 'Administrator';
+  if (raw === 'Admin Statistik' || raw === 'Admin') return 'Admin Statistik';
+  if (raw === 'Sekretaris') return 'Sekretaris';
   if (raw === 'Supervisor' || raw === 'Quality Supervisor' || raw === 'QM-GP Manager') {
     return 'Supervisor';
   }
@@ -42,12 +48,34 @@ export const USER_ROLE_DESCRIPTIONS: UserRoleDescription[] = [
   {
     role: 'Administrator',
     badgeClass: 'bg-[#102A43] text-white border-[#102A43]',
-    titleId: 'Administrator (Akses Penuh)',
-    titleZh: '系统管理员（完全权限）',
+    titleId: 'Administrator (Super Admin Google)',
+    titleZh: '系统超级管理员（Google）',
     descId:
-      'Mengelola seluruh sistem, mengubah peran & status akun pengguna, mengatur target harian/stockpile, struktur organisasi, galeri/mading, menghapus data, serta mengisi dan mengevaluasi semua laporan.',
+      'Akses penuh tertinggi melalui akun Google terverifikasi: mengelola peran Administrator, hapus akun, target stockpile, pengaturan sistem, struktur organisasi, serta mengisi & mengevaluasi semua laporan.',
     descZh:
-      '拥有系统完全权限：可调整用户角色与状态、配置每日目标与料场数据、维护组织架构与展示板、删除记录，并可填写与审批所有报告。',
+      '通过已验证 Google 账号享有最高权限：可管理管理员角色、删除账号、配置目标与系统设置、维护组织架构，并可填报与审批全部报告。',
+    canFillForms: true,
+  },
+  {
+    role: 'Admin Statistik',
+    badgeClass: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+    titleId: 'Admin / Admin Statistik (Akses Operasional Penuh)',
+    titleZh: '统计/数据管理员（完整业务权限）',
+    descId:
+      'Login dengan ID Karyawan. Mengakses seluruh fitur operasional & statistik: Target Stockpile Harian, Master Produk, Struktur Organisasi, Galeri/Mading/Video K3, Pusat Dokumen, SCORE, Inspeksi, Operasi Harian, Prestasi/Pelanggaran, CAPA, Laporan, AI, Log Aktivitas, dan sinkronisasi ID Karyawan.',
+    descZh:
+      '使用员工工号登录，拥有全部业务与统计权限：每日料场目标、产品主数据、组织架构、相册/展示板/安全视频、文件中心、SCORE、检验与运行、奖惩/CAPA、报表、AI、日志及工号同步。',
+    canFillForms: true,
+  },
+  {
+    role: 'Sekretaris',
+    badgeClass: 'bg-purple-50 text-purple-800 border-purple-200',
+    titleId: 'Sekretaris (Administrasi, Dokumen & SCORE)',
+    titleZh: '秘书（行政、文件与 SCORE 管理）',
+    descId:
+      'Login dengan ID Karyawan. Mengelola Pusat Dokumen Divisi (unggah, edit, revisi, ajukan review), Dokumen Mutu, Struktur Organisasi, Mading Digital, dokumentasi SCORE, Laporan & Analitik (PDF/Excel/PPTX), Log Aktivitas, dan AI Assistant.',
+    descZh:
+      '使用员工工号登录，负责管理部门文件中心（上传、编辑、修订、提交审核）、受控文件、组织架构、展示板、SCORE 记录、报表导出（PDF/Excel/PPTX）、活动日志及 AI 助手。',
     canFillForms: true,
   },
   {
@@ -56,9 +84,9 @@ export const USER_ROLE_DESCRIPTIONS: UserRoleDescription[] = [
     titleId: 'Supervisor (Pengawas & Evaluasi)',
     titleZh: '主管（监督与评估）',
     descId:
-      'Memantau dashboard, laporan & analitik, log aktivitas, dokumen mutu, serta memverifikasi/mengevaluasi hasil inspeksi, penutupan pelanggaran, dan efektivitas CAPA. Tidak dapat mengubah hak akses pengguna atau mengisi formulir input harian.',
+      'Login dengan ID Karyawan. Memantau dashboard, laporan & analitik, log aktivitas, dokumen mutu/GM-GP (Approver), struktur organisasi, mading, serta memverifikasi/mengevaluasi hasil inspeksi (OK/NG/HOLD), penutupan pelanggaran, dan efektivitas CAPA.',
     descZh:
-      '负责查看看板、报表分析、活动日志、受控文件，并执行检验评估、违规结案与 CAPA 有效性审批。不可修改用户角色或直接填写日常表单。',
+      '使用员工工号登录，负责查看看板、报表分析、活动日志、文件审批、组织架构与展示板，并执行检验评估（OK/NG/HOLD）、违规结案与 CAPA 有效性审批。',
     canFillForms: false,
   },
   {
@@ -67,9 +95,9 @@ export const USER_ROLE_DESCRIPTIONS: UserRoleDescription[] = [
     titleId: 'Penanggung Jawab (Input & Pelaporan)',
     titleZh: '负责人（数据填报）',
     descId:
-      'Berwenang mengisi dan mengirim Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut (CAPA), Inspeksi Kualitas Harian, dan Catat Kondisi Operasi Harian sesuai grup kerja.',
+      'Login dengan ID Karyawan. Berwenang mengisi dan mengirim Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut (CAPA), Inspeksi Kualitas Harian, Catat Kondisi Operasi Harian, serta dokumentasi SCORE.',
     descZh:
-      '有权填写并提交违规报告、表彰记录、整改跟进评估 (CAPA)、每日质量检验及每日运行状况记录。',
+      '使用员工工号登录，有权填写并提交违规报告、表彰记录、整改跟进评估 (CAPA)、每日质量检验、每日运行状况记录及 SCORE 改善项目。',
     canFillForms: true,
   },
   {
@@ -78,9 +106,9 @@ export const USER_ROLE_DESCRIPTIONS: UserRoleDescription[] = [
     titleId: 'Wakil Penanggung Jawab (Pendamping Input)',
     titleZh: '副负责人（协同填报）',
     descId:
-      'Mendampingi Penanggung Jawab dalam mengisi dan mengirim Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut (CAPA), Inspeksi Kualitas Harian, dan Catat Kondisi Operasi Harian.',
+      'Login dengan ID Karyawan. Mendampingi Penanggung Jawab dalam mengisi dan mengirim Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut (CAPA), Inspeksi Kualitas Harian, Catat Kondisi Operasi Harian, serta dokumentasi SCORE.',
     descZh:
-      '协助负责人填写并提交违规报告、表彰记录、整改跟进评估 (CAPA)、每日质量检验及每日运行状况记录。',
+      '使用员工工号登录，协助负责人填写并提交违规报告、表彰记录、整改跟进评估 (CAPA)、每日质量检验、每日运行状况记录及 SCORE 改善项目。',
     canFillForms: true,
   },
   {
@@ -89,9 +117,9 @@ export const USER_ROLE_DESCRIPTIONS: UserRoleDescription[] = [
     titleId: 'Penguji Billet (Peran Bawaan / Lihat Saja)',
     titleZh: '钢坯检验员（默认角色 / 只读浏览）',
     descId:
-      'Peran otomatis bagi setiap pengguna baru yang masuk. Dapat melihat profil divisi, struktur organisasi, dokumen terbit, galeri/screen saver, dan laporan analitik. Tidak dapat mengubah data atau mengisi formulir laporan hingga hak akses ditingkatkan oleh Administrator.',
+      'Peran bawaan untuk anggota operasional lainnya. Dapat melihat profil divisi, struktur organisasi, dokumen terbit, galeri/screen saver, AI Assistant, dan laporan analitik hingga hak akses ditingkatkan oleh Administrator.',
     descZh:
-      '所有新登录用户的默认角色。可浏览部门概览、组织架构、已发布文件、相册屏保与报表分析；在管理员升级权限前不可填写报告表单或更改数据。',
+      '其他成员的默认角色。可浏览部门概览、组织架构、已发布文件、相册屏保、AI 助手与报表分析；在管理员升级权限前不可修改数据。',
     canFillForms: false,
   },
 ];
@@ -529,8 +557,9 @@ export interface GmgpDocLog {
 
 export function resolveDefaultGmgpDocRole(systemRole?: UserRole | string | null): GmgpDocAccessRole {
   const role = normalizeUserRole(systemRole);
-  if (role === 'Administrator') return 'Administrator';
+  if (role === 'Administrator' || role === 'Admin Statistik') return 'Administrator';
   if (role === 'Supervisor') return 'Approver';
+  if (role === 'Sekretaris') return 'Pengelola Dokumen';
   return 'Viewer';
 }
 

@@ -148,7 +148,10 @@ export function ScoreDashboardView({
   const { profile, permissions } = useAuth();
   const { tr, isZh, groupUnitLabel } = useLanguage();
 
-  const canWrite = permissions.canCreateNcr || permissions.canManageSettings;
+  const canWrite =
+    permissions.canCreateNcr ||
+    permissions.canManageSettings ||
+    profile?.role === 'Sekretaris';
   const isAdmin = permissions.canManageSettings;
 
   const [activeTab, setActiveTab] = useState<ScoreTabMode>(initialTab);

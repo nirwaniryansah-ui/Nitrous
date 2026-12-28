@@ -9,7 +9,7 @@
         "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "role": {
           "type": "string",
-          "enum": ["Administrator", "Penguji Billet", "Penanggung Jawab", "Wakil Penanggung Jawab", "Supervisor"]
+          "enum": ["Administrator", "Admin Statistik", "Sekretaris", "Supervisor", "Penanggung Jawab", "Wakil Penanggung Jawab", "Penguji Billet"]
         },
         "division": { "type": "string", "maxLength": 40 },
         "status": { "type": "string", "enum": ["Active", "Suspended"] },
@@ -714,7 +714,7 @@
         "employeeKey": { "type": "string", "minLength": 2, "maxLength": 40, "pattern": "^[a-z0-9_\\-]+$" },
         "defaultRole": {
           "type": "string",
-          "enum": ["Penguji Billet", "Penanggung Jawab", "Wakil Penanggung Jawab", "Supervisor"]
+          "enum": ["Penguji Billet", "Penanggung Jawab", "Wakil Penanggung Jawab", "Sekretaris", "Supervisor", "Admin Statistik"]
         },
         "status": { "type": "string", "enum": ["Active", "Suspended"] },
         "claimed": { "type": "boolean" },

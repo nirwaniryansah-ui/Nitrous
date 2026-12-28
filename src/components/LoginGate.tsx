@@ -105,7 +105,7 @@ export function LoginGate() {
             <div>
               <div className="text-xs text-slate-300">{tr('Kontrol Akses', '权限控制')}</div>
               <div className="font-semibold text-sm mt-1">
-                {tr('5 Tingkat Otoritas Peran', '5 级角色权限体系')}
+                {tr('7 Tingkat Otoritas Peran', '7 级角色权限体系')}
               </div>
             </div>
             <div>

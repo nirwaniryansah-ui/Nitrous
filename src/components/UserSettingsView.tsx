@@ -61,7 +61,7 @@ export function UserManagementView() {
     setLoading(true);
     setErrorMsg(null);
     try {
-      const data = await listUsers(permissions.canManageUsers);
+      const data = await listUsers(profile?.role === 'Administrator');
       setUsers(data);
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal memuat daftar pengguna.', '加载用户列表失败。'));
@@ -72,7 +72,7 @@ export function UserManagementView() {
 
   useEffect(() => {
     load();
-  }, [permissions.canManageUsers]);
+  }, [profile?.role]);
 
   const handleUpdateUser = async (
     target: UserProfile & { privateInfo?: UserPrivateInfo },
@@ -125,8 +125,8 @@ export function UserManagementView() {
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             {tr(
-              'Pengaturan 5 peran resmi Divisi QM-GP yang diberlakukan di aplikasi dan aturan keamanan Cloud Firestore. Hanya Administrator yang dapat mengubah hak akses.',
-              '管理 QM-GP 部门的 5 个官方角色（在应用层及 Cloud Firestore 安全规则中同时生效）。仅系统管理员可调整权限。'
+              'Pengaturan 7 peran resmi Divisi QM-GP yang diberlakukan di aplikasi dan aturan keamanan Cloud Firestore. Administrator Google memiliki akses tertinggi penuh; Admin Statistik memiliki akses operasional penuh.',
+              '管理 QM-GP 部门的 7 个官方角色（在应用层及 Cloud Firestore 安全规则中同时生效）。Google 管理员拥有最高权限；统计管理员拥有完整业务操作权限。'
             )}
           </p>
         </div>
@@ -214,8 +214,8 @@ export function UserManagementView() {
           </div>
           <p className="text-[11px] text-slate-600 border-t border-sky-200/80 pt-2">
             {tr(
-              'Akun karyawan yang masuk melalui ID Karyawan otomatis memperoleh peran sesuai jabatannya (maksimal Supervisor) dan hanya Administrator yang dapat mengubah peran melalui tabel di bawah.',
-              '使用工号登录的员工将按职务自动匹配角色（最高至主管），仅系统管理员可在下表调整权限。'
+              'Pemetaan otomatis jabatan saat login ID Karyawan: Supervisor → Supervisor, Sekretaris → Sekretaris, Admin / Admin Statistik → Admin Statistik (akses operasional penuh), Penanggung Jawab → Penanggung Jawab, Wakil Penanggung Jawab → Wakil Penanggung Jawab. Peran Administrator tetap khusus akun Google terverifikasi.',
+              '工号登录自动角色映射：主管 → Supervisor，秘书 → Sekretaris，统计文员 → Admin Statistik（完整业务权限），负责人 → Penanggung Jawab，副负责人 → Wakil Penanggung Jawab。Administrator 仅限已验证 Google 管理员账号。'
             )}
           </p>
         </div>
@@ -304,8 +304,8 @@ export function UserManagementView() {
             </h3>
             <p className="text-[11px] text-slate-500 mt-0.5">
               {tr(
-                'Pengisian Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut, Buat Inspeksi Harian, dan Catat Kondisi hanya diizinkan untuk Administrator, Penanggung Jawab, dan Wakil Penanggung Jawab.',
-                '违规报告、表彰记录、整改跟进评估、新建每日检验与记录现场状况仅限系统管理员、负责人与副负责人填写。'
+                'Pengisian Laporan Pelanggaran, Catatan Prestasi, Evaluasi Tindak Lanjut, Buat Inspeksi Harian, dan Catat Kondisi tersedia untuk Administrator, Admin Statistik, Penanggung Jawab, dan Wakil Penanggung Jawab. Sekretaris mengelola Dokumen GM-GP, Struktur Organisasi, Mading, serta SCORE.',
+                '违规报告、表彰记录、整改跟进评估、新建每日检验与记录现场状况开放给系统管理员、统计管理员、负责人与副负责人。秘书负责文档中心、组织架构、电子看板与 SCORE。'
               )}
             </p>
           </div>
@@ -375,7 +375,7 @@ export function UserManagementView() {
             <thead>
               <tr className="bg-slate-50 border-b border-slate-200 text-xs font-semibold text-slate-600">
                 <th className="py-3 px-4">{tr('Nama Personel', '人员姓名')}</th>
-                {permissions.canManageUsers && (
+                {profile?.role === 'Administrator' && (
                   <th className="py-3 px-4">{tr('Email Terverifikasi', '已验证邮箱')}</th>
                 )}
                 <th className="py-3 px-4">{tr('Peran (Role)', '角色 (Role)')}</th>
@@ -404,6 +404,8 @@ export function UserManagementView() {
                     key={u.uid}
                     user={u}
                     canManage={permissions.canManageUsers}
+                    isSuperAdmin={profile?.role === 'Administrator'}
+                    showEmailCol={profile?.role === 'Administrator'}
                     saving={savingUid === u.uid}
                     onSave={handleUpdateUser}
                   />
@@ -420,11 +422,15 @@ export function UserManagementView() {
 function UserRow({
   user,
   canManage,
+  isSuperAdmin,
+  showEmailCol,
   saving,
   onSave,
 }: {
   user: UserProfile & { privateInfo?: UserPrivateInfo };
   canManage: boolean;
+  isSuperAdmin: boolean;
+  showEmailCol: boolean;
   saving: boolean;
   onSave: (
     u: UserProfile & { privateInfo?: UserPrivateInfo },
@@ -436,6 +442,11 @@ function UserRow({
   const normalizedRole = normalizeUserRole(user.role);
   const [role, setRole] = useState<UserRole>(normalizedRole);
   const [status, setStatus] = useState<'Active' | 'Suspended'>(user.status);
+  const rowLocked = normalizedRole === 'Administrator' && !isSuperAdmin;
+  const editable = canManage && !rowLocked;
+  const assignableRoles = isSuperAdmin
+    ? USER_ROLES
+    : USER_ROLES.filter((r) => r !== 'Administrator');
 
   useEffect(() => {
     setRole(normalizeUserRole(user.role));
@@ -448,19 +459,19 @@ function UserRow({
         <div className="font-medium text-[#102A43]">{user.displayName}</div>
         <div className="text-[11px] font-mono text-slate-400">{user.uid}</div>
       </td>
-      {canManage && (
+      {showEmailCol && (
         <td className="py-3 px-4 text-xs text-slate-600">
           {user.privateInfo?.email || tr('(Terkunci / Privat)', '（已锁定 / 私密）')}
         </td>
       )}
       <td className="py-3 px-4">
-        {canManage ? (
+        {editable ? (
           <select
             value={role}
             onChange={(e) => setRole(e.target.value as UserRole)}
             className="px-2.5 py-1.5 text-xs border border-slate-300 rounded-lg bg-white"
           >
-            {USER_ROLES.map((r) => (
+            {assignableRoles.map((r) => (
               <option key={r} value={r}>
                 {userRoleLabel(r)}
               </option>
@@ -473,7 +484,7 @@ function UserRow({
         )}
       </td>
       <td className="py-3 px-4">
-        {canManage ? (
+        {editable ? (
           <select
             value={status}
             onChange={(e) => setStatus(e.target.value as 'Active' | 'Suspended')}
@@ -494,17 +505,23 @@ function UserRow({
       </td>
       {canManage && (
         <td className="py-3 px-4 text-right">
-          <button
-            type="button"
-            disabled={saving || (role === user.role && status === user.status)}
-            onClick={() => onSave(user, role, status)}
-            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#102A43] text-white text-xs font-medium disabled:opacity-40 cursor-pointer"
-          >
-            <Check className="w-3.5 h-3.5" />
-            <span>
-              {saving ? tr('Menyimpan...', '保存中...') : tr('Simpan', '保存')}
+          {editable ? (
+            <button
+              type="button"
+              disabled={saving || (role === user.role && status === user.status)}
+              onClick={() => onSave(user, role, status)}
+              className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#102A43] text-white text-xs font-medium disabled:opacity-40 cursor-pointer"
+            >
+              <Check className="w-3.5 h-3.5" />
+              <span>
+                {saving ? tr('Menyimpan...', '保存中...') : tr('Simpan', '保存')}
+              </span>
+            </button>
+          ) : (
+            <span className="text-[11px] text-slate-400">
+              {tr('Terkunci', '已锁定')}
             </span>
-          </button>
+          )}
         </td>
       )}
     </tr>

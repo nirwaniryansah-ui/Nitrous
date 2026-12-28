@@ -662,7 +662,11 @@ function MainWorkspace() {
           collagePhotos={collagePhotos}
           scoreRecords={scoreRecords}
           isAdmin={permissions.canManageSettings}
-          canEditMading={permissions.canManageSettings || permissions.canEvaluateInspection}
+          canEditMading={
+            permissions.canManageSettings ||
+            permissions.canEvaluateInspection ||
+            permissions.canPublishDocuments
+          }
           onOpenCollageManager={() => setCollageManagerOpen(true)}
           onOpenSafetyVideoManager={() => setSafetyVideoManagerOpen(true)}
           onRefresh={loadAllData}

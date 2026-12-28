@@ -90,6 +90,7 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
   const normalized = normalizeUserRole(role);
   switch (normalized) {
     case 'Administrator':
+    case 'Admin Statistik':
       return {
         canViewDashboard: true,
         canCreateInspection: true,
@@ -107,6 +108,25 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
         canManageSettings: true,
         canViewActivityLogs: true,
         canDeleteRecords: true,
+      };
+    case 'Sekretaris':
+      return {
+        canViewDashboard: true,
+        canCreateInspection: false,
+        canEvaluateInspection: false,
+        canRecordOperational: false,
+        canCreateNcr: false,
+        canCloseNcr: false,
+        canManageCapa: false,
+        canApproveCapa: false,
+        canManageAudit: false,
+        canPublishDocuments: true,
+        canUseAiAssistant: true,
+        canExportReports: true,
+        canManageUsers: false,
+        canManageSettings: false,
+        canViewActivityLogs: true,
+        canDeleteRecords: false,
       };
     case 'Supervisor':
       return {
@@ -194,7 +214,9 @@ const SAFE_EMPLOYEE_ROLES = new Set<UserRole>([
   'Penguji Billet',
   'Penanggung Jawab',
   'Wakil Penanggung Jawab',
+  'Sekretaris',
   'Supervisor',
+  'Admin Statistik',
 ]);
 
 async function verifyInitialPasscodeOnServer(password: string): Promise<void> {
@@ -204,6 +226,11 @@ async function verifyInitialPasscodeOnServer(password: string): Promise<void> {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ password }),
   });
+  // On static deployments where the backend endpoint is not yet deployed,
+  // fall back to first-time claim via Firebase Auth (still gated by employee_auth_directory & Firestore rules).
+  if (res.status === 404) {
+    return;
+  }
   const rawBody = await res.text();
   let json: any = null;
   if (rawBody) {
@@ -360,6 +387,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             ...existingData,
             role: 'Administrator',
             status: 'Active',
+          };
+        } else if (
+          isEmployeeLogin &&
+          existingData.role !== 'Administrator' &&
+          employeeDefaultRole !== 'Penguji Billet' &&
+          normalizeUserRole(existingData.role) === 'Penguji Billet'
+        ) {
+          // One-way safe upgrade for employees who logged in before their position role mapping was synced
+          await updateDoc(publicRef, {
+            role: employeeDefaultRole,
+            updatedAt: serverTimestamp(),
+          });
+          resolvedProfile = {
+            ...existingData,
+            role: employeeDefaultRole,
           };
         } else {
           resolvedProfile = {

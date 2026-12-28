@@ -256,6 +256,8 @@ const DOC_LOG_ACTION_ZH: Record<GmgpDocLogAction, string> = {
 
 const USER_ROLE_LABELS: Record<string, string> = {
   Administrator: '系统管理员',
+  'Admin Statistik': '统计管理员',
+  Sekretaris: '秘书',
   'Penguji Billet': '钢坯检验员',
   'Penanggung Jawab': '负责人',
   'Wakil Penanggung Jawab': '副负责人',
