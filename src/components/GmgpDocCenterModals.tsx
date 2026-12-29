@@ -3,8 +3,10 @@ import {
   Archive,
   CheckCircle2,
   Download,
+  ExternalLink,
   FileText,
   History,
+  Link2,
   RotateCcw,
   Send,
   Upload,
@@ -13,6 +15,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { DocumentFullPreview } from './DocumentFullPreview';
+import { MAX_CHUNKED_FILE_BYTES } from '../lib/cloudFileStore';
 import {
   GMGP_DOC_CATEGORIES,
   GMGP_DOC_STATUS_INFO,
@@ -24,6 +27,7 @@ import {
   type GmgpDocument,
 } from '../types/qmgp';
 import {
+  buildExternalLinkAttachment,
   createGmgpDocument,
   updateGmgpDocumentMetadataOrRevision,
   uploadGmgpDocumentFile,
@@ -77,6 +81,10 @@ export function GmgpDocFormModal({
   const [status, setStatus] = useState<GmgpDocStatus>('Draft');
   const [revisionNotes, setRevisionNotes] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
+  const [sourceMode, setSourceMode] = useState<'file' | 'link'>('file');
+  const [externalUrl, setExternalUrl] = useState('');
+  const [externalLabel, setExternalLabel] = useState('');
+  const [oversizeNotice, setOversizeNotice] = useState<string | null>(null);
   const [uploadPct, setUploadPct] = useState(0);
   const [saving, setSaving] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -85,6 +93,7 @@ export function GmgpDocFormModal({
     if (!open) return;
     setErrorMsg(null);
     setSelectedFile(null);
+    setOversizeNotice(null);
     setUploadPct(0);
     setRevisionNotes('');
 
@@ -100,6 +109,9 @@ export function GmgpDocFormModal({
       setResponsiblePerson(actor.name);
       setDescription('');
       setStatus('Draft');
+      setSourceMode('file');
+      setExternalUrl('');
+      setExternalLabel('');
     } else {
       setCategory(initialDoc.category);
       setSubCategory(initialDoc.subCategory || '');
@@ -110,6 +122,15 @@ export function GmgpDocFormModal({
       setResponsiblePerson(initialDoc.responsiblePerson);
       setDescription(initialDoc.description);
       setStatus(mode === 'revision' ? 'Draft' : initialDoc.status);
+      if (initialDoc.storageProvider === 'external-link' && initialDoc.fileUrl) {
+        setSourceMode('link');
+        setExternalUrl(initialDoc.fileUrl);
+        setExternalLabel(initialDoc.fileName || '');
+      } else {
+        setSourceMode('file');
+        setExternalUrl('');
+        setExternalLabel('');
+      }
     }
   }, [open, mode, initialDoc, defaultCategory, actor.name]);
 
@@ -153,7 +174,12 @@ export function GmgpDocFormModal({
     try {
       const targetDocId = mode === 'create' ? generateDocId('gmgpdoc') : initialDoc?.id || generateDocId('gmgpdoc');
       let uploadedFile: UploadedCloudFile | null = null;
-      if (selectedFile) {
+      if (sourceMode === 'link') {
+        const trimmedLink = externalUrl.trim();
+        if (trimmedLink) {
+          uploadedFile = buildExternalLinkAttachment(trimmedLink, externalLabel);
+        }
+      } else if (selectedFile) {
         uploadedFile = await uploadGmgpDocumentFile(selectedFile, targetDocId, (pct) => {
           setUploadPct(pct);
         });
@@ -380,33 +406,111 @@ export function GmgpDocFormModal({
               </select>
             </label>
 
-            <div className="block">
-              <span className="block text-xs font-semibold text-slate-700 mb-1">
-                {tr('File Lampiran Cloud (Maks. 25 MB)', '云端附件文件（最大 25 MB）')}
-              </span>
-              <label className="flex items-center gap-2 px-3 py-2 text-xs border border-dashed border-[#2563A6]/50 bg-sky-50/40 hover:bg-sky-50 rounded-lg cursor-pointer min-h-[42px]">
-                <Upload className="w-4 h-4 text-[#2563A6] shrink-0" />
-                <span className="truncate text-[#102A43] font-medium">
-                  {selectedFile
-                    ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
-                    : initialDoc?.fileName
-                    ? `${tr('Saat ini', '当前')}: ${initialDoc.fileName} (${tr('klik untuk ganti', '点击更换')})`
-                    : tr(
-                        'Pilih PDF, Word, Excel, PPT, JPG, PNG, Video...',
-                        '选择 PDF、Word、Excel、PPT、图片或视频...'
-                      )}
+            <div className="block sm:col-span-2 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="block text-xs font-semibold text-slate-700">
+                  {tr('Lampiran Dokumen (Maks. 8 MB langsung / Tautan tak terbatas)', '文档附件（直传最大 8 MB / 外部链接不限大小）')}
                 </span>
-                <input
-                  type="file"
-                  accept={ACCEPTED_FILE_TYPES}
-                  onChange={(e) => {
-                    const f = e.target.files?.[0] || null;
-                    setSelectedFile(f);
-                    e.target.value = '';
-                  }}
-                  className="hidden"
-                />
-              </label>
+                <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-[11px]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSourceMode('file');
+                      setOversizeNotice(null);
+                    }}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                      sourceMode === 'file' ? 'bg-[#102A43] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    <Upload className="w-3 h-3" />
+                    <span>{tr('Upload File', '上传文件')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSourceMode('link')}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold cursor-pointer ${
+                      sourceMode === 'link' ? 'bg-[#102A43] text-white' : 'text-slate-600'
+                    }`}
+                  >
+                    <Link2 className="w-3 h-3" />
+                    <span>{tr('Tautan / Link Cloud', '云端/外部链接')}</span>
+                  </button>
+                </div>
+              </div>
+
+              {oversizeNotice && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900">
+                  {oversizeNotice}
+                </div>
+              )}
+
+              {sourceMode === 'file' ? (
+                <label className="flex items-center gap-2 px-3 py-2 text-xs border border-dashed border-[#2563A6]/50 bg-sky-50/40 hover:bg-sky-50 rounded-lg cursor-pointer min-h-[42px]">
+                  <Upload className="w-4 h-4 text-[#2563A6] shrink-0" />
+                  <span className="truncate text-[#102A43] font-medium">
+                    {selectedFile
+                      ? `${selectedFile.name} (${formatFileSize(selectedFile.size)})`
+                      : initialDoc?.fileName
+                      ? `${tr('Saat ini', '当前')}: ${initialDoc.fileName} (${tr('klik untuk ganti', '点击更换')})`
+                      : tr(
+                          'Pilih PDF, Word, Excel, PPT, JPG, PNG, Video (maks. 8 MB)...',
+                          '选择 PDF、Word、Excel、PPT、图片或视频（最大 8 MB）...'
+                        )}
+                  </span>
+                  <input
+                    type="file"
+                    accept={ACCEPTED_FILE_TYPES}
+                    onChange={(e) => {
+                      const f = e.target.files?.[0] || null;
+                      e.target.value = '';
+                      if (!f) {
+                        setSelectedFile(null);
+                        return;
+                      }
+                      if (f.size > MAX_CHUNKED_FILE_BYTES) {
+                        const mb = (f.size / (1024 * 1024)).toFixed(1);
+                        setSelectedFile(null);
+                        setExternalLabel((prev) => prev || f.name);
+                        setSourceMode('link');
+                        setOversizeNotice(
+                          tr(
+                            `Ukuran "${f.name}" (${mb} MB) melebihi kapasitas unggah langsung 8 MB. Unggah file ke Google Drive / OneDrive / YouTube, lalu tempel tautannya di bawah agar dapat diakses semua pengguna.`,
+                            `文件“${f.name}”（${mb} MB）超过 8 MB 直传上限。请先上传至 Google Drive / OneDrive / YouTube，然后在下方粘贴可访问链接。`
+                          )
+                        );
+                        return;
+                      }
+                      setOversizeNotice(null);
+                      setSelectedFile(f);
+                    }}
+                    className="hidden"
+                  />
+                </label>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="url"
+                    value={externalUrl}
+                    onChange={(e) => setExternalUrl(e.target.value)}
+                    placeholder="https://drive.google.com/... / https://youtu.be/..."
+                    className="sm:col-span-2 w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
+                  />
+                  <input
+                    type="text"
+                    maxLength={150}
+                    value={externalLabel}
+                    onChange={(e) => setExternalLabel(e.target.value)}
+                    placeholder={tr('Nama file / label tautan (opsional)', '链接显示名称（选填）')}
+                    className="w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
+                  />
+                  <p className="sm:col-span-3 text-[11px] text-slate-500">
+                    {tr(
+                      'Cocok untuk file besar (PDF, Word, Excel, PPT, Video 200–500 MB). Pastikan izin berbagi link diatur ke "Siapa saja yang memiliki link dapat melihat".',
+                      '适用于大文件（PDF、Word、Excel、PPT、200–500 MB 视频）。请确保分享权限已设置为“拥有链接的任何人均可查看”。'
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 
@@ -576,14 +680,38 @@ export function GmgpDocDetailModal({
             <MetaBox label={tr('Pengunggah / Pembuat', '上传人 / 编制人')} value={docItem.uploaderName} />
             <MetaBox label={tr('Penanggung Jawab', '负责人')} value={docItem.responsiblePerson} />
             <MetaBox
-              label={tr('Berkas Cloud', '云端附件')}
+              label={
+                docItem.storageProvider === 'external-link'
+                  ? tr('Tautan Eksternal', '外部云端链接')
+                  : tr('Berkas Cloud', '云端附件')
+              }
               value={
-                docItem.fileName
+                docItem.storageProvider === 'external-link' && docItem.fileUrl
+                  ? docItem.fileName || tr('Buka Tautan', '打开链接')
+                  : docItem.fileName
                   ? `${docItem.fileName} (${formatFileSize(docItem.fileSize)})`
                   : tr('Tanpa lampiran biner', '无附件文件')
               }
             />
           </div>
+
+          {docItem.storageProvider === 'external-link' && docItem.fileUrl && (
+            <div className="p-3 rounded-xl bg-sky-50 border border-sky-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="min-w-0 flex items-center gap-2 text-[#102A43]">
+                <Link2 className="w-4 h-4 text-[#2563A6] shrink-0" />
+                <span className="truncate font-mono">{docItem.fileUrl}</span>
+              </div>
+              <a
+                href={docItem.fileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-white font-semibold shrink-0"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                <span>{tr('Buka Tautan', '打开链接')}</span>
+              </a>
+            </div>
+          )}
 
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed">
             <div className="text-xs font-bold text-[#102A43] mb-1">

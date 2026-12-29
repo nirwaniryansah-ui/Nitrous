@@ -468,7 +468,7 @@ export interface GmgpDocument {
   storagePath?: string;
   fileSize?: number;
   mimeType?: string;
-  storageProvider?: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks' | 'none';
+  storageProvider?: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks' | 'external-link' | 'none';
   rejectionReason?: string;
   approvedBy?: string;
   approvedByName?: string;

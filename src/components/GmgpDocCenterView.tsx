@@ -16,6 +16,7 @@ import {
   Clock,
   Download,
   Edit3,
+  ExternalLink,
   Eye,
   FileCheck2,
   FileText,
@@ -318,6 +319,18 @@ export function GmgpDocumentCenterView() {
           const a = document.createElement('a');
           a.href = resolvedUrl;
           a.download = targetName;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+        } else if (
+          docItem.storageProvider === 'external-link' &&
+          /^https?:\/\//i.test(resolvedUrl) &&
+          (!overrideUrl || overrideUrl === docItem.fileUrl)
+        ) {
+          const a = document.createElement('a');
+          a.href = resolvedUrl;
+          a.target = '_blank';
+          a.rel = 'noreferrer';
           document.body.appendChild(a);
           a.click();
           a.remove();
@@ -905,11 +918,21 @@ export function GmgpDocumentCenterView() {
                               {docCategoryLabel(d.category)}
                               {d.subCategory ? ` · ${docSubCategoryLabel(d.subCategory)}` : ''}
                             </div>
-                            {d.fileName && (
+                            {d.storageProvider === 'external-link' && d.fileUrl ? (
+                              <a
+                                href={d.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563A6] hover:underline mt-0.5"
+                              >
+                                <ExternalLink className="w-3 h-3 shrink-0" />
+                                <span>{d.fileName || tr('Tautan Eksternal', '外部云端链接')}</span>
+                              </a>
+                            ) : d.fileName ? (
                               <div className="text-[11px] font-mono text-[#2563A6] mt-0.5">
                                 {d.fileName} ({formatFileSize(d.fileSize)})
                               </div>
-                            )}
+                            ) : null}
                           </td>
                           <td className="py-3 px-4 text-xs whitespace-nowrap">
                             <div className="font-mono text-slate-700">{d.issueDate}</div>
@@ -936,8 +959,16 @@ export function GmgpDocumentCenterView() {
                                   onClick={() => handleDownload(d)}
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 cursor-pointer"
                                 >
-                                  <Download className="w-3.5 h-3.5" />
-                                  <span>{tr('Unduh', '下载')}</span>
+                                  {d.storageProvider === 'external-link' ? (
+                                    <ExternalLink className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <Download className="w-3.5 h-3.5" />
+                                  )}
+                                  <span>
+                                    {d.storageProvider === 'external-link'
+                                      ? tr('Buka Link', '打开链接')
+                                      : tr('Unduh', '下载')}
+                                  </span>
                                 </button>
                               )}
                               {canUploadEdit && d.status !== 'Archived' && (

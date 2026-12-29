@@ -24,7 +24,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
-import { resolveCloudFileUrl } from '../lib/cloudFileStore';
+import { MAX_CHUNKED_FILE_BYTES, resolveCloudFileUrl } from '../lib/cloudFileStore';
 import { prepareEvidenceImageDataUrl } from '../lib/dbService';
 import {
   exportCombinedTrainingPhotosPdf,
@@ -127,6 +127,7 @@ export function TrainingCenterPanel() {
   const [upGroups, setUpGroups] = useState<AttendanceGroupUnit[]>(['GRUP A', 'GRUP B', 'GRUP C']);
   const [upFile, setUpFile] = useState<File | null>(null);
   const [upLink, setUpLink] = useState<string>('');
+  const [upOversizeNotice, setUpOversizeNotice] = useState<string | null>(null);
   const [upPct, setUpPct] = useState<number>(0);
   const [uploading, setUploading] = useState<boolean>(false);
 
@@ -281,10 +282,22 @@ export function TrainingCenterPanel() {
       setUpDesc('');
       setUpFile(null);
       setUpLink('');
+      setUpOversizeNotice(null);
       setUpPct(0);
       await loadData();
     } catch (err: any) {
-      setErrorMsg(err?.message || tr('Gagal mengunggah materi pelatihan.', '上传培训资料失败。'));
+      const msg = String(err?.message || tr('Gagal mengunggah materi pelatihan.', '上传培训资料失败。'));
+      setErrorMsg(msg);
+      if (/melebihi batas|storage|8 mb|kapasitas|terlalu besar/i.test(msg)) {
+        setUpSource('link');
+        setUpFile(null);
+        setUpOversizeNotice(
+          tr(
+            'File melebihi kapasitas unggah langsung. Unggah file ke Google Drive / YouTube / OneDrive lalu tempel tautannya di bawah agar dapat diakses.',
+            '文件超过直传上限。请上传至 Google Drive / YouTube / OneDrive，并在下方粘贴可访问链接。'
+          )
+        );
+      }
     } finally {
       setUploading(false);
     }
@@ -547,7 +560,11 @@ export function TrainingCenterPanel() {
             {isAdmin && (
               <button
                 type="button"
-                onClick={() => setUploadOpen(true)}
+                onClick={() => {
+                  setErrorMsg(null);
+                  setUpOversizeNotice(null);
+                  setUploadOpen(true);
+                }}
                 className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#102A43] hover:bg-[#1d3e5e] text-white text-xs font-semibold min-h-[40px] cursor-pointer"
               >
                 <Plus className="w-4 h-4" />
@@ -732,8 +749,16 @@ export function TrainingCenterPanel() {
                         onClick={() => handleDownloadMaterial(m)}
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
                       >
-                        <Download className="w-3.5 h-3.5" />
-                        <span>{tr('Unduh', '下载')}</span>
+                        {m.storageProvider === 'external-link' ? (
+                          <LinkIcon className="w-3.5 h-3.5" />
+                        ) : (
+                          <Download className="w-3.5 h-3.5" />
+                        )}
+                        <span>
+                          {m.storageProvider === 'external-link'
+                            ? tr('Buka Link', '打开链接')
+                            : tr('Unduh', '下载')}
+                        </span>
                       </button>
                       {isAdmin && (
                         <button
@@ -1048,6 +1073,16 @@ export function TrainingCenterPanel() {
             </div>
 
             <div className="space-y-3 text-xs">
+              {errorMsg && (
+                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800">
+                  {errorMsg}
+                </div>
+              )}
+              {upOversizeNotice && (
+                <div className="p-3 rounded-lg bg-amber-50 border border-amber-300 text-xs text-amber-900">
+                  {upOversizeNotice}
+                </div>
+              )}
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   {tr('Judul Materi Pelatihan *', '培训资料标题 *')}
@@ -1116,13 +1151,16 @@ export function TrainingCenterPanel() {
                 <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 mb-2">
                   <button
                     type="button"
-                    onClick={() => setUpSource('file')}
+                    onClick={() => {
+                      setUpSource('file');
+                      setUpOversizeNotice(null);
+                    }}
                     className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-md font-semibold cursor-pointer ${
                       upSource === 'file' ? 'bg-[#102A43] text-white' : 'text-slate-600'
                     }`}
                   >
                     <Upload className="w-3.5 h-3.5" />
-                    <span>{tr('Upload File', '上传文件')}</span>
+                    <span>{tr('Upload File (maks. 8 MB)', '上传文件（最大 8 MB）')}</span>
                   </button>
                   <button
                     type="button"
@@ -1143,23 +1181,49 @@ export function TrainingCenterPanel() {
                     accept=".doc,.docx,.xls,.xlsx,.csv,.ppt,.pptx,.pdf,.mp4,.webm,.mov,.m4v,.png,.jpg,.jpeg"
                     onChange={(e) => {
                       const f = e.target.files?.[0] || null;
+                      if (!f) {
+                        setUpFile(null);
+                        return;
+                      }
+                      setUpType(detectTrainingMaterialType(f.name, f.type));
+                      if (f.size > MAX_CHUNKED_FILE_BYTES) {
+                        const mb = (f.size / (1024 * 1024)).toFixed(1);
+                        e.target.value = '';
+                        setUpFile(null);
+                        setUpSource('link');
+                        setUpOversizeNotice(
+                          tr(
+                            `Ukuran "${f.name}" (${mb} MB) melebihi kapasitas unggah langsung 8 MB. Unggah ke Google Drive / YouTube / OneDrive lalu tempel tautannya di bawah agar dapat diakses semua karyawan.`,
+                            `文件“${f.name}”（${mb} MB）超过 8 MB 直传上限。请先上传至 Google Drive / YouTube / OneDrive，然后在下方粘贴可访问链接。`
+                          )
+                        );
+                        return;
+                      }
+                      setUpOversizeNotice(null);
                       setUpFile(f);
-                      if (f) setUpType(detectTrainingMaterialType(f.name, f.type));
                     }}
                     className="w-full text-xs border border-slate-300 rounded-lg p-2 bg-slate-50"
                   />
                 ) : (
-                  <input
-                    type="url"
-                    required
-                    value={upLink}
-                    onChange={(e) => {
-                      setUpLink(e.target.value);
-                      if (/youtube|youtu\.be|mp4|webm/i.test(e.target.value)) setUpType('VIDEO');
-                    }}
-                    placeholder="https://youtube.com/... atau https://drive.google.com/..."
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg"
-                  />
+                  <div className="space-y-1.5">
+                    <input
+                      type="url"
+                      required
+                      value={upLink}
+                      onChange={(e) => {
+                        setUpLink(e.target.value);
+                        if (/youtube|youtu\.be|mp4|webm/i.test(e.target.value)) setUpType('VIDEO');
+                      }}
+                      placeholder="https://youtube.com/... atau https://drive.google.com/..."
+                      className="w-full px-3 py-2 border border-slate-300 rounded-lg"
+                    />
+                    <p className="text-[11px] text-slate-500">
+                      {tr(
+                        'Cocok untuk file besar / video (200–500 MB). Pastikan tautan dapat diakses ("Siapa saja yang memiliki link dapat melihat").',
+                        '适用于大文件 / 视频（200–500 MB）。请确保链接已开启访问权限（拥有链接的任何人均可查看）。'
+                      )}
+                    </p>
+                  </div>
                 )}
               </div>
 

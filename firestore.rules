@@ -1132,7 +1132,7 @@ service cloud.firestore {
           && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400))
           && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0))
           && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 150))
-          && (!('storageProvider' in data) || data.storageProvider in ['firebase-storage', 'inline-cloud', 'firestore-chunks', 'none'])
+          && (!('storageProvider' in data) || data.storageProvider in ['firebase-storage', 'inline-cloud', 'firestore-chunks', 'external-link', 'none'])
           && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 1000))
           && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
           && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))

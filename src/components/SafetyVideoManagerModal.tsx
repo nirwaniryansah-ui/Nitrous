@@ -99,6 +99,20 @@ export function SafetyVideoManagerModal({
 
     setErrorMsg(null);
     setSuccessMsg(null);
+
+    if (file.size > MAX_SAFETY_VIDEO_BYTES) {
+      const mb = (file.size / (1024 * 1024)).toFixed(1);
+      const maxMb = Math.round(MAX_SAFETY_VIDEO_BYTES / (1024 * 1024));
+      setSourceMode('url');
+      setErrorMsg(
+        tr(
+          `Ukuran video "${file.name}" (${mb} MB) melebihi batas unggah langsung ${maxMb} MB. Unggah ke YouTube / Google Drive lalu tempel tautannya di kolom di bawah.`,
+          `视频“${file.name}”（${mb} MB）超过 ${maxMb} MB 直传上限。请上传至 YouTube / Google Drive，并在下方粘贴可访问链接。`
+        )
+      );
+      return;
+    }
+
     setUploadPct(0);
     setUploading(true);
     try {
@@ -115,10 +129,18 @@ export function SafetyVideoManagerModal({
         )
       );
     } catch (err: any) {
-      setErrorMsg(
-        err?.message ||
-          tr('Gagal mengunggah file video.', '上传视频文件失败。')
-      );
+      const rawMsg = String(err?.message || tr('Gagal mengunggah file video.', '上传视频文件失败。'));
+      if (/melebihi|batas|ukuran|kapasitas|storage|size|too large/i.test(rawMsg)) {
+        setSourceMode('url');
+        setErrorMsg(
+          tr(
+            `${rawMsg} Silakan gunakan tab Tautan / URL Video untuk menempel link Google Drive / YouTube.`,
+            `${rawMsg} 请使用“视频链接 / URL”标签粘贴 Google Drive / YouTube 链接。`
+          )
+        );
+      } else {
+        setErrorMsg(rawMsg);
+      }
     } finally {
       setUploading(false);
     }

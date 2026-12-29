@@ -453,6 +453,17 @@ export function DocumentFullPreview({
           {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           <span>{expanded ? tr('Perkecil', '缩小') : tr('Perbesar', '放大')}</span>
         </button>
+        {/^https?:\/\//i.test(rawUrl) && (
+          <a
+            href={rawUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-[#2563A6]/40 bg-sky-50 hover:bg-sky-100 text-[#102A43] font-semibold"
+          >
+            <ExternalLink className="w-3.5 h-3.5 text-[#2563A6]" />
+            <span>{tr('Buka Tautan', '打开链接')}</span>
+          </a>
+        )}
         {canDownload && onDownload && (
           <button
             type="button"
@@ -772,16 +783,29 @@ export function DocumentFullPreview({
             `文件格式（${ext.toUpperCase() || mimeType || '文档'}）已保存至云端，请点击“下载”打开完整文件。`
           )}
         </p>
-        {canDownload && onDownload && (
-          <button
-            type="button"
-            onClick={onDownload}
-            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563A6] text-white text-xs font-semibold cursor-pointer"
-          >
-            <Download className="w-4 h-4" />
-            <span>{tr('Unduh Dokumen', '下载文档')}</span>
-          </button>
-        )}
+        <div className="flex flex-wrap items-center justify-center gap-2">
+          {isRemoteHttp && (
+            <a
+              href={rawUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#102A43] hover:bg-[#1d3e5e] text-white text-xs font-semibold"
+            >
+              <ExternalLink className="w-4 h-4" />
+              <span>{tr('Buka Tautan Asli', '打开原始链接')}</span>
+            </a>
+          )}
+          {canDownload && onDownload && (
+            <button
+              type="button"
+              onClick={onDownload}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#2563A6] text-white text-xs font-semibold cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>{tr('Unduh Dokumen', '下载文档')}</span>
+            </button>
+          )}
+        </div>
       </div>
     );
   };

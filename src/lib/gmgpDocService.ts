@@ -90,7 +90,63 @@ export interface UploadedCloudFile {
   storagePath?: string;
   fileSize: number;
   mimeType: string;
-  storageProvider: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks';
+  storageProvider: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks' | 'external-link';
+}
+
+export function buildExternalLinkAttachment(
+  rawUrl: string,
+  customLabel?: string
+): UploadedCloudFile {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) {
+    throw new Error('Masukkan tautan dokumen (contoh: https://drive.google.com/...).');
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(trimmed);
+  } catch {
+    throw new Error('Format tautan tidak valid. Gunakan tautan lengkap yang diawali https:// atau http://.');
+  }
+  if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
+    throw new Error('Hanya tautan https:// atau http:// yang diizinkan.');
+  }
+
+  const host = parsed.hostname.replace(/^www\./i, '');
+  let inferredLabel = sanitizeText(customLabel || '', 180);
+  if (!inferredLabel) {
+    if (host.includes('drive.google.com') || host.includes('docs.google.com')) {
+      inferredLabel = 'Tautan Google Drive / Docs';
+    } else if (host.includes('youtube.com') || host.includes('youtu.be')) {
+      inferredLabel = 'Tautan Video YouTube';
+    } else if (host.includes('onedrive') || host.includes('sharepoint')) {
+      inferredLabel = 'Tautan OneDrive / SharePoint';
+    } else if (host.includes('dropbox.com')) {
+      inferredLabel = 'Tautan Dropbox';
+    } else {
+      const lastSeg = parsed.pathname.split('/').filter(Boolean).pop();
+      inferredLabel = lastSeg && lastSeg.includes('.') ? decodeURIComponent(lastSeg).slice(0, 120) : `Tautan Eksternal (${host})`;
+    }
+  }
+
+  const lowerPath = parsed.pathname.toLowerCase();
+  let mimeType = 'text/uri-list';
+  if (lowerPath.endsWith('.pdf')) mimeType = 'application/pdf';
+  else if (/\.(mp4|webm|mov|m4v)$/.test(lowerPath)) mimeType = 'video/mp4';
+  else if (/\.(png|jpg|jpeg|webp|gif)$/.test(lowerPath)) mimeType = 'image/jpeg';
+  else if (lowerPath.endsWith('.docx'))
+    mimeType = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+  else if (lowerPath.endsWith('.xlsx'))
+    mimeType = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
+  else if (lowerPath.endsWith('.pptx'))
+    mimeType = 'application/vnd.openxmlformats-officedocument.presentationml.presentation';
+
+  return {
+    fileName: inferredLabel,
+    fileUrl: parsed.toString(),
+    fileSize: 0,
+    mimeType,
+    storageProvider: 'external-link',
+  };
 }
 
 // --- Cloud Storage Upload & Delete ---
@@ -568,7 +624,9 @@ export async function createGmgpDocument(params: {
     updatedBy: sanitizeText(params.actor.name, 120),
     notes: 'Unggah awal dokumen ke GM-GP Document Center',
     ...(params.file?.fileName ? { fileName: params.file.fileName } : {}),
-    ...(params.file?.fileUrl && params.file.storageProvider === 'firebase-storage'
+    ...(params.file?.fileUrl &&
+    (params.file.storageProvider === 'firebase-storage' ||
+      params.file.storageProvider === 'external-link')
       ? { fileUrl: params.file.fileUrl }
       : {}),
     ...(params.file?.storagePath ? { storagePath: params.file.storagePath } : {}),
@@ -715,9 +773,13 @@ export async function updateGmgpDocumentMetadataOrRevision(params: {
       : params.doc.fileName
       ? { fileName: params.doc.fileName }
       : {}),
-    ...(params.newFile?.fileUrl && params.newFile.storageProvider === 'firebase-storage'
+    ...(params.newFile?.fileUrl &&
+    (params.newFile.storageProvider === 'firebase-storage' ||
+      params.newFile.storageProvider === 'external-link')
       ? { fileUrl: params.newFile.fileUrl }
-      : params.doc.fileUrl && params.doc.storageProvider === 'firebase-storage'
+      : params.doc.fileUrl &&
+        (params.doc.storageProvider === 'firebase-storage' ||
+          params.doc.storageProvider === 'external-link')
       ? { fileUrl: params.doc.fileUrl }
       : {}),
     ...(params.newFile?.storagePath
