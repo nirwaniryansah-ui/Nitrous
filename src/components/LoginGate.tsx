@@ -85,14 +85,14 @@ export function LoginGate() {
           </p>
           <h1 className="text-white font-display text-2xl sm:text-3xl lg:text-4xl font-bold leading-tight mb-4 [text-wrap:balance]">
             {tr(
-              'Profil Divisi QM-GP, Kompetensi Personel & Pengendalian Mutu Slab Baja',
-              'QM-GP 部门概况、人员技能与钢坯质量管控平台'
+              'Profil Divisi QM-GP, Pusat Dokumen & Pengendalian Mutu Slab Baja',
+              'QM-GP 部门概况、文档中心与钢坯质量管控平台'
             )}
           </h1>
           <p className="text-slate-200 text-sm lg:text-base leading-relaxed mb-6 lg:mb-8">
             {tr(
-              'Platform internal Divisi QM-GP PT. TTRI untuk struktur organisasi karyawan, tingkat skill 1–5, laporan prestasi & pelanggaran, evaluasi tindak lanjut lapangan, serta inspeksi baja.',
-              'PT. TTRI QM-GP 部门内部管理平台，涵盖组织架构、1–5 级技能评定、表彰与违规记录、现场整改评估及每日钢材质量检验。'
+              'Platform internal Divisi QM-GP PT. TTRI untuk struktur organisasi karyawan, asal divisi & absensi bulanan, pusat pelatihan, laporan prestasi & pelanggaran, tindak lanjut lapangan, serta inspeksi baja.',
+              'PT. TTRI QM-GP 部门内部管理平台，涵盖组织架构、员工所属部门与月度考勤、培训中心、表彰与违规记录、现场整改评估及每日钢材质量检验。'
             )}
           </p>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 border-t border-white/15 pt-5 text-white">

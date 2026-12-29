@@ -372,9 +372,9 @@ function compactMember(m: OrgMember) {
   return {
     nama: m.fullName,
     idCard: m.idCardNumber,
+    ...(m.divisionOrigin ? { asalDivisi: m.divisionOrigin } : {}),
     grup: m.groupUnit,
     jabatan: m.position,
-    skillLevel: m.skillLevel,
     ...(m.notes ? { catatan: m.notes.slice(0, 180) } : {}),
   };
 }
@@ -735,7 +735,7 @@ export function buildAiQueryContext(
     (m) => ({
       codes: [m.idCardNumber],
       group: m.groupUnit,
-      haystack: [m.fullName, m.idCardNumber, m.groupUnit, m.position, m.skillLevel, m.notes]
+      haystack: [m.fullName, m.idCardNumber, m.divisionOrigin, m.groupUnit, m.position, m.notes]
         .filter(Boolean)
         .join(' '),
     }),

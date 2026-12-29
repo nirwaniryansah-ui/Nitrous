@@ -197,6 +197,21 @@ export async function deleteTrainingMaterial(
       }
     }
     await deleteDoc(doc(db, MATERIALS_COL, material.id));
+    // Clean up associated group training reports so no orphans remain in Firestore
+    try {
+      const repSnap = await getDocs(
+        query(
+          collection(db, REPORTS_COL),
+          where('organizationId', '==', ORG_ID),
+          where('materialId', '==', material.id)
+        )
+      );
+      if (!repSnap.empty) {
+        await Promise.allSettled(repSnap.docs.map((d) => deleteDoc(d.ref)));
+      }
+    } catch {
+      // Best-effort cleanup of child reports
+    }
     await recordActivityLog({
       userId: actor.uid,
       userName: actor.name,

@@ -1744,6 +1744,9 @@ service cloud.firestore {
           && data.materialType in ['WORD', 'EXCEL', 'PPT', 'VIDEO', 'PDF', 'OTHER']
           && data.targetGroups is list && data.targetGroups.size() >= 1 && data.targetGroups.size() <= 4
           && data.targetGroups[0] in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
+          && (data.targetGroups.size() < 2 || data.targetGroups[1] in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER'])
+          && (data.targetGroups.size() < 3 || data.targetGroups[2] in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER'])
+          && (data.targetGroups.size() < 4 || data.targetGroups[3] in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER'])
           && data.targetDate is string && data.targetDate.size() >= 4 && data.targetDate.size() <= 40
           && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 220))
           && data.fileUrl is string && data.fileUrl.size() >= 1 && data.fileUrl.size() <= 500000
@@ -1862,6 +1865,7 @@ service cloud.firestore {
           )
           || (
             canSubmitTrainingReport()
+            && (existing().status != 'VERIFIED' || isAdminOrAdminStatistik())
             && incoming().status == 'SUBMITTED'
             && incoming().submittedBy == request.auth.uid
           )

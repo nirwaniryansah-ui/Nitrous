@@ -858,8 +858,8 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                     </span>
                     <span className="text-[11px] text-slate-400">
                       {tr(
-                        'ID Card · Foto · Tingkatan Skill 1–5',
-                        '工号 · 照片 · 技能等级 1–5'
+                        'ID Card · Foto · Asal Divisi & Jabatan',
+                        '工号 · 照片 · 所属部门与岗位'
                       )}
                     </span>
                   </div>

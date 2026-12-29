@@ -299,6 +299,7 @@ export function GlobalDatabaseSearch({
 
     orgMembers.forEach((m, idx) => {
       const unitLbl = groupUnitLabel(m.groupUnit);
+      const origin = m.divisionOrigin?.trim();
       items.push({
         id: `org_${m.id || idx}`,
         category: 'personel',
@@ -306,18 +307,21 @@ export function GlobalDatabaseSearch({
         code: m.idCardNumber || '-',
         title: m.fullName,
         subtitle: `${m.position} · ${unitLbl}`,
-        snippet: m.notes || tr(`Kompetensi Skill Level ${m.skillLevel} / 5`, `技能等级 ${m.skillLevel} / 5`),
-        meta: `Skill Lv.${m.skillLevel}`,
+        snippet:
+          m.notes ||
+          (origin
+            ? tr(`Asal Divisi: ${origin}`, `所属部门：${origin}`)
+            : tr(`${m.position} · ${unitLbl}`, `${m.position} · ${unitLbl}`)),
+        meta: origin || unitLbl,
         badge: unitLbl,
         badgeClass: 'bg-sky-50 text-[#2563A6] border-sky-200',
         searchable: [
           m.fullName,
           m.idCardNumber,
+          origin || '',
           m.groupUnit,
           unitLbl,
           m.position,
-          `skill ${m.skillLevel}`,
-          `level ${m.skillLevel}`,
           m.notes || '',
         ]
           .join(' ')
@@ -325,9 +329,9 @@ export function GlobalDatabaseSearch({
         details: [
           { label: tr('Nama Lengkap', '姓名'), value: m.fullName },
           { label: tr('No. ID Card', '工牌号'), value: m.idCardNumber || '-' },
+          ...(origin ? [{ label: tr('Asal Divisi', '所属部门'), value: origin }] : []),
           { label: tr('Unit / Grup', '班组 / 单位'), value: unitLbl },
           { label: tr('Jabatan', '岗位'), value: m.position },
-          { label: tr('Level Skill', '技能等级'), value: `Level ${m.skillLevel} / 5` },
           ...(m.notes ? [{ label: tr('Catatan', '备注'), value: m.notes }] : []),
         ],
       });

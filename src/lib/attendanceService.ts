@@ -343,24 +343,12 @@ export async function decideMonthlyAttendanceApproval(params: {
 
   try {
     const existing = await getDoc(ref);
-    if (existing.exists()) {
-      await updateDoc(ref, approvalPayload);
-    } else {
-      await setDoc(ref, {
-        organizationId: ORG_ID,
-        yearMonth: params.yearMonth,
-        groupUnit: params.groupUnit,
-        cycleOffset: 0,
-        records: {},
-        customRedDates: {},
-        removedRedDates: [],
-        shiftOverrides: {},
-        employeeAliases: {},
-        notes: '',
-        ...approvalPayload,
-        createdAt: serverTimestamp(),
-      });
+    if (!existing.exists()) {
+      throw new Error(
+        'Dokumen absensi belum ditemukan. Minta Penanggung Jawab menyimpan dan Admin memverifikasi terlebih dahulu.'
+      );
     }
+    await updateDoc(ref, approvalPayload);
 
     await recordActivityLog({
       userId: params.actor.uid,

@@ -765,6 +765,14 @@ export async function updateGmgpDocumentMetadataOrRevision(params: {
   try {
     await updateDoc(doc(db, 'gmgp_documents', docId), patch);
 
+    if (
+      params.newFile &&
+      (params.doc.storageProvider === 'firestore-chunks' || isChunkedCloudUrl(params.doc.fileUrl)) &&
+      params.doc.fileUrl !== params.newFile.fileUrl
+    ) {
+      await deleteCloudFileChunks(params.doc.fileUrl);
+    }
+
     await recordGmgpDocLog({
       actionType: params.isRevision ? 'REVISION' : 'EDIT',
       documentId: docId,

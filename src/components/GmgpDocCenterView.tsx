@@ -336,7 +336,7 @@ export function GmgpDocumentCenterView() {
             setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
           } catch {
             const a = document.createElement('a');
-            a.href = targetUrl;
+            a.href = resolvedUrl;
             a.download = targetName;
             a.target = '_blank';
             a.rel = 'noreferrer';

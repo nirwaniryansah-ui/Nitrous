@@ -10,8 +10,8 @@ import {
   Presentation,
   RotateCcw,
   ShieldCheck,
-  TrendingUp,
   Upload,
+  UserCheck,
   Users,
   X,
 } from 'lucide-react';
@@ -172,13 +172,9 @@ export function DashboardView({
       (m) => m.groupUnit === 'GRUP A' || m.groupUnit === 'GRUP B' || m.groupUnit === 'GRUP C'
     ).length;
 
-    const avgSkill =
-      totalPersonel > 0
-        ? (
-            orgMembers.reduce((sum, m) => sum + (Number(m.skillLevel) || 1), 0) /
-            totalPersonel
-          ).toFixed(1)
-        : '0.0';
+    const multitalentaCount = orgMembers.filter(
+      (m) => m.groupUnit === 'KARYAWAN MULTITALENTA'
+    ).length;
 
     const prestasiCount = ncrs.filter((n) => n.reportType === 'Prestasi').length;
     const pelanggaranCount = ncrs.filter((n) => n.reportType !== 'Prestasi').length;
@@ -188,7 +184,7 @@ export function DashboardView({
       totalPersonel,
       leadershipCount,
       groupCount,
-      avgSkill,
+      multitalentaCount,
       prestasiCount,
       pelanggaranCount,
       totalReports: ncrs.length,
@@ -248,14 +244,14 @@ export function DashboardView({
               </div>
               <h2 className="font-display text-xl sm:text-2xl lg:text-[26px] font-bold text-white leading-snug">
                 {tr(
-                  'Pusat Profil Organisasi, Kompetensi Skill & Pembinaan Personel QM-GP',
-                  'QM-GP 组织架构、技能评定与人员管理中心'
+                  'Pusat Profil Organisasi, Dokumen Divisi & Pembinaan Personel QM-GP',
+                  'QM-GP 组织架构、部门文档与人员管理中心'
                 )}
               </h2>
               <p className="text-xs sm:text-sm text-slate-200 leading-relaxed max-w-3xl">
                 {tr(
-                  'Memetakan struktur organisasi Divisi QM-GP (Supervisor, Admin Statistik, Foreman, Wakil Foreman, serta Grup A, Grup B, dan Grup C), tingkat kompetensi skill 1–5 setiap karyawan, serta rekapitulasi prestasi, pelanggaran, dan evaluasi tindak lanjut lapangan.',
-                  '展示 QM-GP 部门组织架构（主管、统计员、班组长、副班组长及 A/B/C 班组）、每位员工 1–5 级技能水平，并汇总表彰、违规及现场整改跟进情况。'
+                  'Memetakan struktur organisasi Divisi QM-GP (Supervisor, Admin Statistik, Foreman, Wakil Foreman, Grup A/B/C, serta Unit Multitalenta), asal divisi setiap karyawan, pusat dokumen & pelatihan, serta rekapitulasi prestasi, pelanggaran, dan evaluasi tindak lanjut lapangan.',
+                  '展示 QM-GP 部门组织架构（主管、统计员、班组长、副班组长、A/B/C 班组及多能工单元）、员工所属部门、文档与培训中心，并汇总表彰、违规及现场整改跟进情况。'
                 )}
               </p>
             </div>
@@ -378,10 +374,10 @@ export function DashboardView({
           accent="text-[#2563A6]"
         />
         <KpiCard
-          title={tr('Rata-rata Level Skill', '平均技能等级')}
-          value={kpis.avgSkill}
-          subtitle={tr('Skala kompetensi 1–5', '技能评定标准 1–5 级')}
-          icon={TrendingUp}
+          title={tr('Karyawan Multitalenta', '多能工人员')}
+          value={kpis.multitalentaCount}
+          subtitle={tr('Lintas grup / cadangan', '跨班组 / 机动支援')}
+          icon={UserCheck}
           accent="text-emerald-600"
         />
         <KpiCard
