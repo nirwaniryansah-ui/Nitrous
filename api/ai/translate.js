@@ -1,4 +1,5 @@
 import { GoogleGenAI } from '@google/genai';
+import { requireFirebaseAuth } from './_auth.js';
 
 const MODEL_CHAIN = ['gemini-3.5-flash-lite', 'gemini-helium'];
 const warmCache = new Map();
@@ -11,6 +12,9 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Gunakan metode POST.' });
   }
+
+  const user = await requireFirebaseAuth(req, res);
+  if (!user) return;
 
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {

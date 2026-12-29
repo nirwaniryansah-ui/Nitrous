@@ -304,18 +304,26 @@ async function flushQueue(): Promise<void> {
       return;
     }
 
-    const res = await fetch('/api/ai/translate', {
-      method: 'POST',
-      credentials: 'same-origin',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-      },
-      body: JSON.stringify({
-        targetLang: firstLang,
-        texts: batch.map((b) => b.text),
-      }),
-    });
+    const controller = new AbortController();
+    const abortTimer = setTimeout(() => controller.abort(), 42_000);
+    let res: Response;
+    try {
+      res = await fetch('/api/ai/translate', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          targetLang: firstLang,
+          texts: batch.map((b) => b.text),
+        }),
+        signal: controller.signal,
+      });
+    } finally {
+      clearTimeout(abortTimer);
+    }
 
     if (res.status === 404) {
       // Backend endpoint not deployed on this host yet — stop retrying this session

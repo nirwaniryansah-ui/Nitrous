@@ -373,17 +373,25 @@ export async function uploadEvidencePhoto(params: {
   let storageUrl = '';
   let storagePath = '';
 
-  try {
-    const pathRef = `qmgp_evidence/${params.entityType.toLowerCase()}/${params.entityId}/${photoId}_${params.file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
-    const storageRef = ref(storage, pathRef);
-    const snap = await Promise.race([
-      uploadBytes(storageRef, params.file),
-      new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Storage timeout')), 5000)),
-    ]);
-    storageUrl = await getDownloadURL(snap.ref);
-    storagePath = pathRef;
-  } catch {
-    // Fallback to eagerly compressed JPEG thumbnail (never re-read stale Android content:// handles)
+  // storage.rules requires email_verified == true; skip doomed Storage upload for internal Employee ID logins
+  if (auth.currentUser?.emailVerified) {
+    try {
+      const pathRef = `qmgp_evidence/${params.entityType.toLowerCase()}/${params.entityId}/${photoId}_${params.file.name.replace(/[^a-zA-Z0-9._-]/g, '_')}`;
+      const storageRef = ref(storage, pathRef);
+      const snap = await Promise.race([
+        uploadBytes(storageRef, params.file),
+        new Promise<never>((_, rej) => setTimeout(() => rej(new Error('Storage timeout')), 5000)),
+      ]);
+      storageUrl = await getDownloadURL(snap.ref);
+      storagePath = pathRef;
+    } catch {
+      // Fallback to eagerly compressed JPEG thumbnail (never re-read stale Android content:// handles)
+      storageUrl = '';
+      storagePath = '';
+    }
+  }
+
+  if (!storageUrl) {
     if (params.preCompressedDataUrl && params.preCompressedDataUrl.length <= 178000) {
       storageUrl = params.preCompressedDataUrl;
     } else {

@@ -25,6 +25,7 @@ import {
   createInspection,
   deleteCollectionRecord,
   evaluateInspection,
+  listAllInspectionDefectPhotos,
   listDailyDefects,
   uploadEvidencePhoto,
 } from '../lib/dbService';
@@ -147,19 +148,36 @@ export function QualityInspectionView({
   // Standalone Daily Defect registry & input modal (accessible to ALL active employees)
   const [showDefectModal, setShowDefectModal] = useState(false);
   const [dailyDefects, setDailyDefects] = useState<DailyDefectEntry[]>([]);
+  const [defectPhotos, setDefectPhotos] = useState<InspectionPhoto[]>([]);
   const [defectsLoading, setDefectsLoading] = useState(false);
 
   const loadDailyDefects = async () => {
     setDefectsLoading(true);
     try {
-      const list = await listDailyDefects();
+      const [list, allDefPhotos] = await Promise.all([
+        listDailyDefects(),
+        listAllInspectionDefectPhotos().catch(() => [] as InspectionPhoto[]),
+      ]);
       setDailyDefects(list);
+      if (allDefPhotos.length > 0) setDefectPhotos(allDefPhotos);
     } catch {
       // Keep previous list on transient error
     } finally {
       setDefectsLoading(false);
     }
   };
+
+  const mergedPhotos = useMemo(() => {
+    if (defectPhotos.length === 0) return photos;
+    const map = new Map<string, InspectionPhoto>();
+    photos.forEach((p) => {
+      if (p.id) map.set(p.id, p);
+    });
+    defectPhotos.forEach((p) => {
+      if (p.id) map.set(p.id, p);
+    });
+    return Array.from(map.values());
+  }, [photos, defectPhotos]);
 
   useEffect(() => {
     loadDailyDefects();
@@ -476,6 +494,15 @@ export function QualityInspectionView({
       : Math.max(0, Number(jumlahPemeriksaan) || 0);
 
     const allDefectRows = [...defectRowsH, ...defectRowsM, ...defectRowsL];
+    if (allDefectRows.some((r) => r.photoProcessing)) {
+      setFormError(
+        tr(
+          'Tunggu sebentar, foto cacat sedang diproses sebelum menyimpan.',
+          '缺陷照片正在处理中，请稍候再保存。'
+        )
+      );
+      return;
+    }
     for (const row of allDefectRows) {
       const loc = resolveRowLocation(row);
       if (!row.date || !loc || !row.inspectorName.trim() || !row.description.trim()) {
@@ -1636,7 +1663,7 @@ export function QualityInspectionView({
       {/* Daily Defects & Tiered Verification Registry (H=Supervisor, M/L=PJ/Wakil PJ) */}
       <DailyDefectRegistryPanel
         defects={dailyDefects}
-        photos={photos}
+        photos={mergedPhotos}
         loading={defectsLoading}
         onRefresh={async () => {
           await Promise.all([onRefresh(), loadDailyDefects()]);
@@ -2137,7 +2164,7 @@ export function QualityInspectionView({
                     {selectedInspection.defectSummary.items.map((item, idx) => {
                       const st = getDefectLevelStyle(item.level);
                       const photo = item.photoId
-                        ? photos.find((p) => p.id === item.photoId)
+                        ? mergedPhotos.find((p) => p.id === item.photoId)
                         : undefined;
                       return (
                         <div
