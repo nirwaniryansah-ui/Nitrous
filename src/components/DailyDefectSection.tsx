@@ -42,7 +42,9 @@ import {
   MAX_DEFECTS_PER_LEVEL,
   ORG_OPERATIONAL_GROUPS,
   STOCKPILE_SHIFT_SCHEDULE,
+  extractDefectIdFromDescription,
   generateDocId,
+  resolveDisplayDefectId,
   sanitizeText,
   type DailyDefectEntry,
   type DefectKind,
@@ -546,16 +548,24 @@ export function DefectLevelEditor({
                     placeholder={
                       row.defectKind === 'Cacat Bentuk'
                         ? tr(
-                            'Contoh: bengkok, melengkung, ukuran tidak simetris...',
-                            '例如：弯曲、变形、尺寸不对称...'
+                            'Contoh: D19 H NW ABCGHI 4C TC (bengkok, tidak simetris...)',
+                            '例如：D19 H NW ABCGHI 4C TC（弯曲、不对称...）'
                           )
                         : tr(
-                            'Contoh: retak permukaan, goresan dalam, berlubang, karat...',
-                            '例如：表面裂纹、深划痕、凹坑、锈蚀...'
+                            'Contoh: D19 H NW ABCGHI 4C TC (retak, goresan, karat...)',
+                            '例如：D19 H NW ABCGHI 4C TC（裂纹、划痕、锈蚀...）'
                           )
                     }
                     className="w-full px-2.5 py-2 text-xs border border-slate-300 rounded-lg bg-white min-h-[38px]"
                   />
+                  {extractDefectIdFromDescription(row.description) && (
+                    <div className="mt-1 text-[11px] text-[#2563A6] font-medium">
+                      {tr('ID Cacat otomatis:', '自动识别缺陷编号：')}{' '}
+                      <span className="font-mono font-bold text-[#102A43]">
+                        {extractDefectIdFromDescription(row.description)}
+                      </span>
+                    </div>
+                  )}
                 </label>
 
                 {/* Photo upload from gallery / documents */}
@@ -1041,6 +1051,7 @@ export function DailyDefectRegistryPanel({
       if (!q) return true;
       return (
         d.defectNumber.toLowerCase().includes(q) ||
+        resolveDisplayDefectId(d).toLowerCase().includes(q) ||
         d.location.toLowerCase().includes(q) ||
         d.inspectorName.toLowerCase().includes(q) ||
         (d.steelCode || '').toLowerCase().includes(q) ||
@@ -1083,7 +1094,7 @@ export function DailyDefectRegistryPanel({
       if (format === 'excel') {
         await exportDailyDefectsToExcel(commonParams);
       } else {
-        exportDailyDefectsToPdf(commonParams);
+        await exportDailyDefectsToPdf(commonParams);
       }
 
       const scopeText =
@@ -1107,11 +1118,12 @@ export function DailyDefectRegistryPanel({
 
   const handleConfirmVerify = async () => {
     if (!verifyTarget?.id || !profile) return;
+    const displayDefectId = resolveDisplayDefectId(verifyTarget);
     setVerifying(true);
     try {
       await verifyDailyDefect({
         defectId: verifyTarget.id,
-        defectNumber: verifyTarget.defectNumber,
+        defectNumber: displayDefectId,
         level: verifyTarget.level,
         notes: verifyNotes,
         actor: {
@@ -1124,8 +1136,8 @@ export function DailyDefectRegistryPanel({
       setVerifyNotes('');
       onNotice(
         tr(
-          `Cacat ${verifyTarget.defectNumber} (Tingkat ${verifyTarget.level}) berhasil diverifikasi oleh ${profile.displayName} (${profile.role}).`,
-          `缺陷 ${verifyTarget.defectNumber}（${verifyTarget.level} 级）已由 ${profile.displayName}（${profile.role}）核验完成。`
+          `Cacat ${displayDefectId} (Tingkat ${verifyTarget.level}) berhasil diverifikasi oleh ${profile.displayName} (${profile.role}).`,
+          `缺陷 ${displayDefectId}（${verifyTarget.level} 级）已由 ${profile.displayName}（${profile.role}）核验完成。`
         )
       );
       await onRefresh();
@@ -1138,10 +1150,11 @@ export function DailyDefectRegistryPanel({
 
   const handleDelete = async (entry: DailyDefectEntry) => {
     if (!entry.id || !profile) return;
+    const displayDefectId = resolveDisplayDefectId(entry);
     try {
       await deleteDailyDefect({
         defectId: entry.id,
-        defectNumber: entry.defectNumber,
+        defectNumber: displayDefectId,
         photoId: entry.photoId,
         actor: {
           uid: profile.uid,
@@ -1151,8 +1164,8 @@ export function DailyDefectRegistryPanel({
       });
       onNotice(
         tr(
-          `Entri cacat ${entry.defectNumber} telah dihapus.`,
-          `缺陷记录 ${entry.defectNumber} 已删除。`
+          `Entri cacat ${displayDefectId} telah dihapus.`,
+          `缺陷记录 ${displayDefectId} 已删除。`
         )
       );
       await onRefresh();
@@ -1386,7 +1399,9 @@ export function DailyDefectRegistryPanel({
                     </td>
                     <td className="py-3 px-3 whitespace-nowrap">
                       <div className="font-mono font-semibold text-[#102A43]">{entry.date}</div>
-                      <div className="font-mono text-[10px] text-slate-500">{entry.defectNumber}</div>
+                      <div className="font-mono text-[10px] font-semibold text-[#2563A6]">
+                        {resolveDisplayDefectId(entry)}
+                      </div>
                       {(entry.groupUnit || entry.shift) && (
                         <div className="text-[10px] font-semibold text-[#2563A6] mt-0.5">
                           {entry.groupUnit ? groupUnitLabel(entry.groupUnit) : ''}
@@ -1550,7 +1565,7 @@ export function DailyDefectRegistryPanel({
                   )}
                 </h4>
                 <p className="text-xs text-slate-500 mt-0.5 font-mono">
-                  {verifyTarget.defectNumber} · {verifyTarget.date}
+                  {resolveDisplayDefectId(verifyTarget)} · {verifyTarget.date}
                 </p>
               </div>
               <button

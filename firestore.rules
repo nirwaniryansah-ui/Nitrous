@@ -1508,7 +1508,7 @@ service cloud.firestore {
             'createdBy', 'createdByName', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
-          && data.defectNumber is string && data.defectNumber.size() >= 3 && data.defectNumber.size() <= 60
+          && data.defectNumber is string && data.defectNumber.size() >= 2 && data.defectNumber.size() <= 60
           && data.level in ['H', 'M', 'L']
           && data.date is string && data.date.size() >= 4 && data.date.size() <= 40
           && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
@@ -1573,6 +1573,64 @@ service cloud.firestore {
         (isOwner(existing().createdBy) && existing().verified == false)
       );
     }
+
+    // 24. Monthly Attendance Sheets (Pusat Dokumen Divisi — Absensi Bulanan)
+    match /monthly_attendance/{sheetId} {
+      function isValidMonthlyAttendance(data) {
+        return data.keys().hasAll([
+            'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
+            'records', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
+            'records', 'customRedDates', 'removedRedDates',
+            'shiftOverrides', 'employeeAliases', 'notes',
+            'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.yearMonth is string && data.yearMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C']
+          && data.cycleOffset is int && data.cycleOffset >= 0 && data.cycleOffset <= 2
+          && data.records is map && data.records.size() <= 1000
+          && (!('customRedDates' in data) || (data.customRedDates is map && data.customRedDates.size() <= 40))
+          && (!('removedRedDates' in data) || (
+            data.removedRedDates is list && data.removedRedDates.size() <= 40
+            && (data.removedRedDates.size() == 0 || data.removedRedDates[0] is string)
+          ))
+          && (!('shiftOverrides' in data) || (data.shiftOverrides is map && data.shiftOverrides.size() <= 40))
+          && (!('employeeAliases' in data) || (data.employeeAliases is map && data.employeeAliases.size() <= 100))
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+          && isValidId(data.updatedBy)
+          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      function canEditMonthlyAttendance() {
+        return isAdminOrAdminStatistik()
+          || gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver']
+          || (isActiveUser() && userRole() in ['Supervisor', 'Sekretaris', 'Penanggung Jawab', 'Wakil Penanggung Jawab']);
+      }
+
+      allow get: if isValidId(sheetId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(sheetId)
+        && canEditMonthlyAttendance()
+        && isValidMonthlyAttendance(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(sheetId)
+        && canEditMonthlyAttendance()
+        && isValidMonthlyAttendance(incoming())
+        && incoming().yearMonth == existing().yearMonth
+        && incoming().groupUnit == existing().groupUnit
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(sheetId) && isAdminOrAdminStatistik();
+    }
   }
 }
+
 

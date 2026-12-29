@@ -2,6 +2,7 @@ import jsPDF from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import {
   ORG_OPERATIONAL_GROUPS,
+  resolveDisplayDefectId,
   type DailyDefectEntry,
   type InspectionGroupUnit,
   type InspectionPhoto,
@@ -148,7 +149,7 @@ function buildRowValues(
     levelLabelText(entry.level, lang),
     entry.groupUnit || '-',
     entry.shift || '-',
-    entry.defectNumber || '-',
+    resolveDisplayDefectId(entry),
     photoCell,
     status,
     verifierLabelText(entry, lang),
@@ -168,20 +169,210 @@ function filterByScope(defects: DailyDefectEntry[], scope: DefectExportScope): D
   return sorted.filter((d) => d.groupUnit === scope);
 }
 
-function parseDataUrlImage(dataUrl?: string): { base64: string; extension: 'jpeg' | 'png' } | null {
-  if (!dataUrl || !dataUrl.startsWith('data:image/')) return null;
-  const match = dataUrl.match(/^data:image\/(png|jpe?g|webp);base64,(.+)$/i);
+interface ResolvedExportImage {
+  dataUrl: string;
+  base64: string;
+  format: 'JPEG' | 'PNG';
+  extension: 'jpeg' | 'png';
+  width: number;
+  height: number;
+}
+
+function parseDataUrlMeta(dataUrl: string): { base64: string; format: 'JPEG' | 'PNG'; extension: 'jpeg' | 'png' } | null {
+  const match = dataUrl.match(/^data:image\/(png|jpe?g);base64,(.+)$/i);
   if (!match) return null;
-  const fmt = match[1].toLowerCase();
-  if (fmt === 'webp') return null;
+  const isPng = match[1].toLowerCase() === 'png';
   return {
-    extension: fmt === 'png' ? 'png' : 'jpeg',
     base64: match[2],
+    format: isPng ? 'PNG' : 'JPEG',
+    extension: isPng ? 'png' : 'jpeg',
   };
 }
 
+function loadImageWithTimeout(src: string, useCors: boolean, timeoutMs = 8000): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    if (useCors) img.crossOrigin = 'anonymous';
+    let settled = false;
+    const timer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        reject(new Error('Image load timeout'));
+      }
+    }, timeoutMs);
+    img.onload = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        resolve(img);
+      }
+    };
+    img.onerror = () => {
+      if (!settled) {
+        settled = true;
+        clearTimeout(timer);
+        reject(new Error('Image load failed'));
+      }
+    };
+    img.src = src;
+  });
+}
+
+function fitDimensions(srcW: number, srcH: number, maxW: number, maxH: number): { w: number; h: number } {
+  const safeW = srcW > 0 ? srcW : 4;
+  const safeH = srcH > 0 ? srcH : 3;
+  const scale = Math.min(maxW / safeW, maxH / safeH);
+  return {
+    w: Math.max(1, safeW * scale),
+    h: Math.max(1, safeH * scale),
+  };
+}
+
+function drawImageToJpegExport(img: HTMLImageElement, maxDim = 480, quality = 0.78): ResolvedExportImage | null {
+  try {
+    const naturalW = img.naturalWidth || img.width || 4;
+    const naturalH = img.naturalHeight || img.height || 3;
+    const scale = Math.min(1, maxDim / Math.max(naturalW, naturalH));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(naturalW * scale));
+    canvas.height = Math.max(1, Math.round(naturalH * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const dataUrl = canvas.toDataURL('image/jpeg', quality);
+    const parsed = parseDataUrlMeta(dataUrl);
+    if (!parsed) return null;
+    return {
+      dataUrl,
+      base64: parsed.base64,
+      format: 'JPEG',
+      extension: 'jpeg',
+      width: canvas.width,
+      height: canvas.height,
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function resolveExportImage(sourceUrl?: string): Promise<ResolvedExportImage | null> {
+  const raw = (sourceUrl || '').trim();
+  if (!raw) return null;
+
+  // Direct JPEG/PNG data URL (fast path: used by all Firestore inline thumbnails)
+  if (raw.startsWith('data:image/')) {
+    const meta = parseDataUrlMeta(raw);
+    if (meta) {
+      try {
+        const img = await loadImageWithTimeout(raw, false, 4000);
+        return {
+          dataUrl: raw,
+          base64: meta.base64,
+          format: meta.format,
+          extension: meta.extension,
+          width: img.naturalWidth || 4,
+          height: img.naturalHeight || 3,
+        };
+      } catch {
+        return {
+          dataUrl: raw,
+          base64: meta.base64,
+          format: meta.format,
+          extension: meta.extension,
+          width: 4,
+          height: 3,
+        };
+      }
+    }
+    // WebP or other data URL -> transcode to JPEG for ExcelJS / jsPDF compatibility
+    try {
+      const img = await loadImageWithTimeout(raw, false, 5000);
+      return drawImageToJpegExport(img);
+    } catch {
+      return null;
+    }
+  }
+
+  // Remote HTTPS/HTTP Storage URL -> load via CORS Image, fallback to fetch + blob
+  if (raw.startsWith('https://') || raw.startsWith('http://')) {
+    try {
+      const img = await loadImageWithTimeout(raw, true, 8000);
+      const converted = drawImageToJpegExport(img);
+      if (converted) return converted;
+    } catch {
+      // Fall through to fetch + blob
+    }
+    try {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 8000);
+      try {
+        const res = await fetch(raw, { signal: controller.signal });
+        if (!res.ok) return null;
+        const blob = await res.blob();
+        const blobUrl = URL.createObjectURL(blob);
+        try {
+          const img = await loadImageWithTimeout(blobUrl, false, 5000);
+          return drawImageToJpegExport(img);
+        } finally {
+          URL.revokeObjectURL(blobUrl);
+        }
+      } finally {
+        clearTimeout(timer);
+      }
+    } catch {
+      return null;
+    }
+  }
+
+  return null;
+}
+
+async function resolveDefectImagesMap(
+  defects: DailyDefectEntry[],
+  photoMap: Map<string, InspectionPhoto>
+): Promise<Map<string, ResolvedExportImage>> {
+  const urlByKey = new Map<string, string>();
+  const resolvedByUrl = new Map<string, ResolvedExportImage | null>();
+  const uniqueUrls: string[] = [];
+
+  defects.forEach((entry) => {
+    const key = entry.id || `${entry.defectNumber}_${entry.date}_${entry.description}`;
+    const photo = entry.photoId ? photoMap.get(entry.photoId) : undefined;
+    const url = photo?.storageUrl || entry.photoUrl || '';
+    if (!url) return;
+    urlByKey.set(key, url);
+    if (!resolvedByUrl.has(url)) {
+      resolvedByUrl.set(url, null);
+      uniqueUrls.push(url);
+    }
+  });
+
+  // Process in small batches so mobile browsers stay responsive
+  const BATCH = 6;
+  for (let i = 0; i < uniqueUrls.length; i += BATCH) {
+    const slice = uniqueUrls.slice(i, i + BATCH);
+    const results = await Promise.all(slice.map((u) => resolveExportImage(u)));
+    slice.forEach((u, idx) => {
+      resolvedByUrl.set(u, results[idx]);
+    });
+  }
+
+  const out = new Map<string, ResolvedExportImage>();
+  urlByKey.forEach((url, key) => {
+    const img = resolvedByUrl.get(url);
+    if (img) out.set(key, img);
+  });
+  return out;
+}
+
+function defectKeyForImage(entry: DailyDefectEntry): string {
+  return entry.id || `${entry.defectNumber}_${entry.date}_${entry.description}`;
+}
+
 function computeAutoWidths(headers: string[], rows: string[][]): number[] {
-  const mins = [5, 13, 18, 18, 15, 16, 30, 18, 10, 9, 18, 18, 16, 26];
+  const mins = [5, 13, 18, 18, 15, 16, 30, 18, 10, 9, 13, 16, 16, 26];
   const maxs = [7, 15, 28, 26, 24, 22, 48, 22, 13, 12, 22, 22, 20, 42];
   return headers.map((h, colIdx) => {
     let best = Math.max(mins[colIdx] ?? 12, h.length + 2);
@@ -206,7 +397,7 @@ function estimateRowHeight(values: string[], colWidths: number[], hasEmbeddedPho
     if (lines > maxLines) maxLines = lines;
   });
   const textHeight = Math.max(24, maxLines * 14.5 + 10);
-  return hasEmbeddedPhoto ? Math.max(textHeight, 62) : textHeight;
+  return hasEmbeddedPhoto ? Math.max(textHeight, 66) : textHeight;
 }
 
 export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Promise<void> {
@@ -221,6 +412,10 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
   photos.forEach((p) => {
     if (p.id) photoMap.set(p.id, p);
   });
+
+  const scopedForImages = filterByScope(defects, scope);
+  const resolvedImages = await resolveDefectImagesMap(scopedForImages, photoMap);
+  const excelImageIdCache = new Map<string, number>();
 
   const thinBorder = {
     top: { style: 'thin' as const, color: { argb: 'FFCBD5E1' } },
@@ -243,6 +438,8 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
       buildRowValues(entry, idx, lang, entry.photoId ? photoMap.get(entry.photoId) : undefined)
     );
     const colWidths = computeAutoWidths(headers, rowData);
+    // Guarantee Photo column is wide enough for clear embedded thumbnails
+    if (colWidths[photoColIndex] < 16) colWidths[photoColIndex] = 16;
     sheet.columns = headers.map((_, idx) => ({
       width: colWidths[idx],
     }));
@@ -301,15 +498,14 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
     }
 
     sheetDefects.forEach((entry, rIdx) => {
-      const photo = entry.photoId ? photoMap.get(entry.photoId) : undefined;
-      const parsedImg = parseDataUrlImage(photo?.storageUrl);
+      const resolvedImg = resolvedImages.get(defectKeyForImage(entry));
       const values = rowData[rIdx];
-      const displayValues = parsedImg
+      const displayValues = resolvedImg
         ? values.map((v, i) => (i === photoColIndex ? '' : v))
         : values;
 
       const excelRow = sheet.addRow(displayValues);
-      excelRow.height = estimateRowHeight(values, colWidths, Boolean(parsedImg));
+      excelRow.height = estimateRowHeight(values, colWidths, Boolean(resolvedImg));
       const rowNum = excelRow.number;
 
       const baseBg = rIdx % 2 === 1 ? 'FFF8FAFC' : 'FFFFFFFF';
@@ -318,6 +514,11 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
           colNumber === 3 || colNumber === 4 || colNumber === 5 || colNumber === 7 || colNumber === 14;
         cell.font = { name: 'Calibri', size: 10, color: { argb: 'FF0F172A' } };
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: baseBg } };
+
+        // Bold monospace style for Defect ID (column 11)
+        if (colNumber === 11) {
+          cell.font = { name: 'Calibri', size: 10, bold: true, color: { argb: 'FF102A43' } };
+        }
 
         // Subtle tint for severity level cell (column 8)
         if (colNumber === 8) {
@@ -352,15 +553,20 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
         cell.border = thinBorder;
       });
 
-      if (parsedImg) {
+      if (resolvedImg) {
         try {
-          const imgId = workbook.addImage({
-            base64: parsedImg.base64,
-            extension: parsedImg.extension,
-          });
+          let imgId = excelImageIdCache.get(resolvedImg.dataUrl);
+          if (imgId === undefined) {
+            imgId = workbook.addImage({
+              base64: resolvedImg.base64,
+              extension: resolvedImg.extension,
+            });
+            excelImageIdCache.set(resolvedImg.dataUrl, imgId);
+          }
+          const fitted = fitDimensions(resolvedImg.width, resolvedImg.height, 86, 60);
           sheet.addImage(imgId, {
-            tl: { col: photoColIndex + 0.12, row: rowNum - 1 + 0.1 },
-            ext: { width: 72, height: 54 },
+            tl: { col: photoColIndex + 0.08, row: rowNum - 1 + 0.08 },
+            ext: { width: Math.round(fitted.w), height: Math.round(fitted.h) },
             editAs: 'oneCell',
           });
         } catch {
@@ -371,7 +577,7 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
   };
 
   if (scope === 'ALL') {
-    const allSorted = filterByScope(defects, 'ALL');
+    const allSorted = scopedForImages;
     populateSheet(
       lang === 'zh' ? '全部班组' : 'Semua Grup',
       allSorted,
@@ -390,8 +596,7 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
       );
     }
   } else {
-    const scoped = filterByScope(defects, scope);
-    populateSheet(scope, scoped, scope);
+    populateSheet(scope, scopedForImages, scope);
   }
 
   const buffer = await workbook.xlsx.writeBuffer();
@@ -409,13 +614,18 @@ export async function exportDailyDefectsToExcel(params: ExportDefectsParams): Pr
   URL.revokeObjectURL(url);
 }
 
-export function exportDailyDefectsToPdf(params: ExportDefectsParams): void {
+export async function exportDailyDefectsToPdf(params: ExportDefectsParams): Promise<void> {
   const { defects, photos, scope, lang, dateLocale, actorName, actorRole } = params;
   const scoped = filterByScope(defects, scope);
   const photoMap = new Map<string, InspectionPhoto>();
   photos.forEach((p) => {
     if (p.id) photoMap.set(p.id, p);
   });
+
+  const resolvedImages = await resolveDefectImagesMap(scoped, photoMap);
+  const rowImages: Array<ResolvedExportImage | null> = scoped.map(
+    (entry) => resolvedImages.get(defectKeyForImage(entry)) || null
+  );
 
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   const label = scopeDisplayName(scope, lang);
@@ -425,32 +635,43 @@ export function exportDailyDefectsToPdf(params: ExportDefectsParams): void {
     lang === 'zh'
       ? `PT. TTRI · QM-GP 每日缺陷检查完整清单 — ${label}`
       : `PT. TTRI · QM-GP DAFTAR LENGKAP CACAT HARIAN — ${label}`,
-    12,
-    14
+    8,
+    13
   );
-  doc.setFontSize(8.5);
+  doc.setFontSize(8.2);
   doc.setTextColor(71, 85, 105);
   doc.text(
     lang === 'zh'
       ? `时间范围：全部历史数据（无时间限制） | 总计：${scoped.length} 条 | 导出人：${actorName} (${actorRole}) | ${new Date().toLocaleString(dateLocale)}`
       : `Rentang Waktu: Seluruh Data (Tanpa Batas Waktu) | Total: ${scoped.length} Cacat | Diunduh oleh: ${actorName} (${actorRole}) | ${new Date().toLocaleString(dateLocale)}`,
-    12,
-    20
+    8,
+    18.5
   );
 
   const headers = buildHeaders(lang);
-  const body = scoped.map((entry, idx) =>
-    buildRowValues(entry, idx, lang, entry.photoId ? photoMap.get(entry.photoId) : undefined)
-  );
+  const photoColIndex = 11; // 0-based index of "Foto Bukti" column
+  const body = scoped.map((entry, idx) => {
+    const vals = buildRowValues(
+      entry,
+      idx,
+      lang,
+      entry.photoId ? photoMap.get(entry.photoId) : undefined
+    );
+    if (rowImages[idx]) {
+      vals[photoColIndex] = '';
+    }
+    return vals;
+  });
 
   autoTable(doc, {
     head: [headers],
     body: body.length > 0 ? body : [[lang === 'zh' ? '暂无数据' : 'Belum ada data cacat']],
-    startY: 24,
+    startY: 22,
+    margin: { left: 8, right: 8, bottom: 10 },
     theme: 'grid',
     styles: {
-      fontSize: 6.8,
-      cellPadding: 2,
+      fontSize: 6.4,
+      cellPadding: 1.5,
       overflow: 'linebreak',
       valign: 'middle',
       textColor: [15, 23, 42],
@@ -460,9 +681,84 @@ export function exportDailyDefectsToPdf(params: ExportDefectsParams): void {
       textColor: [255, 255, 255],
       fontStyle: 'bold',
       halign: 'center',
+      fontSize: 6.5,
     },
     alternateRowStyles: {
       fillColor: [248, 250, 252],
+    },
+    // Total A4 landscape usable width = 297 - 16 = 281 mm
+    columnStyles: {
+      0: { cellWidth: 7, halign: 'center' }, // No
+      1: { cellWidth: 16, halign: 'center' }, // 1. Tanggal
+      2: { cellWidth: 20 }, // 2. Lokasi
+      3: { cellWidth: 20 }, // 3. Inspektor
+      4: { cellWidth: 16 }, // 4. Kode Baja
+      5: { cellWidth: 18, halign: 'center' }, // 5. Jenis Cacat
+      6: { cellWidth: 36 }, // Uraian Cacat
+      7: { cellWidth: 19, halign: 'center' }, // Tingkat
+      8: { cellWidth: 13, halign: 'center' }, // Grup
+      9: { cellWidth: 11, halign: 'center' }, // Shift
+      10: { cellWidth: 14, halign: 'center', fontStyle: 'bold' }, // ID Cacat
+      11: { cellWidth: 26, halign: 'center' }, // Foto Bukti (embedded thumbnail)
+      12: { cellWidth: 19, halign: 'center' }, // Status Verifikasi
+      13: { cellWidth: 46 }, // Verifikator & Catatan
+    },
+    didParseCell: (data) => {
+      if (data.section !== 'body' || body.length === 0) return;
+      const entry = scoped[data.row.index];
+      if (!entry) return;
+
+      // Reserve height on every row that has an uploaded defect photo
+      if (rowImages[data.row.index]) {
+        data.cell.styles.minCellHeight = 20;
+      }
+
+      // Level tint (col 7)
+      if (data.column.index === 7) {
+        if (entry.level === 'H') {
+          data.cell.styles.fillColor = [254, 226, 226];
+          data.cell.styles.textColor = [153, 27, 27];
+          data.cell.styles.fontStyle = 'bold';
+        } else if (entry.level === 'M') {
+          data.cell.styles.fillColor = [254, 243, 199];
+          data.cell.styles.textColor = [146, 64, 14];
+          data.cell.styles.fontStyle = 'bold';
+        } else {
+          data.cell.styles.fillColor = [224, 242, 254];
+          data.cell.styles.textColor = [7, 89, 133];
+          data.cell.styles.fontStyle = 'bold';
+        }
+      }
+
+      // Verification status tint (col 12)
+      if (data.column.index === 12) {
+        if (entry.verified) {
+          data.cell.styles.fillColor = [220, 252, 231];
+          data.cell.styles.textColor = [22, 101, 52];
+          data.cell.styles.fontStyle = 'bold';
+        } else {
+          data.cell.styles.fillColor = [254, 249, 195];
+          data.cell.styles.textColor = [133, 77, 14];
+          data.cell.styles.fontStyle = 'bold';
+        }
+      }
+    },
+    didDrawCell: (data) => {
+      if (data.section !== 'body' || data.column.index !== photoColIndex) return;
+      const img = rowImages[data.row.index];
+      if (!img) return;
+      const padX = 1.4;
+      const padY = 1.4;
+      const availW = Math.max(4, data.cell.width - padX * 2);
+      const availH = Math.max(4, data.cell.height - padY * 2);
+      const fitted = fitDimensions(img.width, img.height, availW, availH);
+      const drawX = data.cell.x + (data.cell.width - fitted.w) / 2;
+      const drawY = data.cell.y + (data.cell.height - fitted.h) / 2;
+      try {
+        doc.addImage(img.dataUrl, img.format, drawX, drawY, fitted.w, fitted.h);
+      } catch {
+        // Leave cell blank if jsPDF rejects an image encoding
+      }
     },
     didDrawPage: (data) => {
       const pageCount = doc.getNumberOfPages();
@@ -470,8 +766,8 @@ export function exportDailyDefectsToPdf(params: ExportDefectsParams): void {
       doc.setTextColor(100, 116, 139);
       doc.text(
         `${lang === 'zh' ? '第' : 'Halaman'} ${data.pageNumber} / ${pageCount}`,
-        doc.internal.pageSize.getWidth() - 28,
-        doc.internal.pageSize.getHeight() - 6
+        doc.internal.pageSize.getWidth() - 26,
+        doc.internal.pageSize.getHeight() - 5
       );
     },
   });

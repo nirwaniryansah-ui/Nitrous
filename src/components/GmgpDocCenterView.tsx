@@ -11,6 +11,7 @@ import {
 import {
   Archive,
   Bell,
+  CalendarDays,
   CheckCircle2,
   Clock,
   Download,
@@ -64,10 +65,12 @@ import {
 } from '../types/qmgp';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GmgpDocDetailModal, GmgpDocFormModal } from './GmgpDocCenterModals';
+import { MonthlyAttendancePanel } from './MonthlyAttendancePanel';
 
 type DocCenterTab =
   | 'dashboard'
   | 'documents'
+  | 'attendance'
   | 'approvals'
   | 'notifications'
   | 'logs'
@@ -146,6 +149,13 @@ export function GmgpDocumentCenterView() {
     effectiveDocRole === 'Administrator' || effectiveDocRole === 'Approver';
   const canDelete = effectiveDocRole === 'Administrator';
   const canManageAccess = profile?.role === 'Administrator';
+  const canEditAttendance =
+    canUploadEdit ||
+    canApprove ||
+    profile?.role === 'Supervisor' ||
+    profile?.role === 'Sekretaris' ||
+    profile?.role === 'Penanggung Jawab' ||
+    profile?.role === 'Wakil Penanggung Jawab';
 
   const actor: GmgpDocActor | null = useMemo(() => {
     if (!profile) return null;
@@ -564,6 +574,7 @@ export function GmgpDocumentCenterView() {
         {[
           { id: 'dashboard', label: tr('Dashboard', '总览看板'), icon: FolderOpen },
           { id: 'documents', label: `${tr('Dokumen', '文件列表')} (${documents.length})`, icon: FileText },
+          { id: 'attendance', label: tr('Absensi Bulanan', '月度考勤表'), icon: CalendarDays },
           { id: 'approvals', label: `${tr('Persetujuan', '待审批')} (${pendingQueue.length})`, icon: FileCheck2 },
           { id: 'notifications', label: `${tr('Notifikasi', '通知')} (${unreadCount})`, icon: Bell },
           { id: 'logs', label: tr('Riwayat Aktivitas', '活动日志'), icon: History },
@@ -951,6 +962,11 @@ export function GmgpDocumentCenterView() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* TAB 2.5: MONTHLY ATTENDANCE (ABSENSI BULANAN) */}
+      {activeTab === 'attendance' && (
+        <MonthlyAttendancePanel canEdit={canEditAttendance} />
       )}
 
       {/* TAB 3: APPROVAL QUEUE */}

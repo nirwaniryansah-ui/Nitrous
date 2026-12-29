@@ -777,6 +777,35 @@ export interface DailyDefectEntry {
   updatedAt?: unknown;
 }
 
+/**
+ * Extracts a leading defect code from the front of a defect description.
+ * Example: "D19 H NW ABCGHI 4C TC" -> "D19"
+ * Requires both letters and digits so plain words like "Retak permukaan" return null.
+ */
+export function extractDefectIdFromDescription(description?: string | null): string | null {
+  const cleaned = String(description || '')
+    .trim()
+    .replace(/^[\s•*\-[\](){}]+/, '');
+  if (!cleaned) return null;
+  const firstToken = cleaned.split(/[\s,;:|]+/)[0] || '';
+  const token = firstToken.replace(/^[^A-Za-z0-9]+|[^A-Za-z0-9]+$/g, '');
+  if (token.length < 2 || token.length > 24) return null;
+  if (!/^[A-Za-z0-9][A-Za-z0-9/_-]*$/.test(token)) return null;
+  if (!/[A-Za-z]/.test(token) || !/\d/.test(token)) return null;
+  return token.toUpperCase();
+}
+
+/**
+ * Resolves the display Defect ID, preferring the leading code in description
+ * so both new and legacy records immediately show e.g. "D19".
+ */
+export function resolveDisplayDefectId(entry: {
+  defectNumber?: string;
+  description?: string;
+}): string {
+  return extractDefectIdFromDescription(entry.description) || entry.defectNumber || '-';
+}
+
 export interface DefectSummaryData {
   tingkatParah: number;
   keteranganParah?: string;
@@ -1820,4 +1849,72 @@ export function getScoreCategoryMeta(
     }
   );
 }
+
+// --- Monthly Attendance (Absensi Bulanan) in Pusat Dokumen ---
+
+export type AttendanceStatusCode =
+  | 'HADIR'
+  | 'OFF'
+  | 'SPL'
+  | 'SAKIT'
+  | 'IZIN'
+  | 'CFM'
+  | 'CT'
+  | 'CM';
+
+export const ATTENDANCE_STATUS_CODES: AttendanceStatusCode[] = [
+  'HADIR',
+  'OFF',
+  'SPL',
+  'SAKIT',
+  'IZIN',
+  'CFM',
+  'CT',
+  'CM',
+];
+
+export const ATTENDANCE_SELECT_CODES: Exclude<AttendanceStatusCode, 'HADIR'>[] = [
+  'OFF',
+  'SPL',
+  'SAKIT',
+  'IZIN',
+  'CFM',
+  'CT',
+  'CM',
+];
+
+export type AttendanceShiftType = 'PAGI' | 'SIANG' | 'MALAM';
+
+export type AttendanceShiftOverride =
+  | 'PAGI'
+  | 'SIANG'
+  | 'MALAM'
+  | 'OVERSHIFT_PAGI'
+  | 'OVERSHIFT_SIANG'
+  | 'OVERSHIFT_OFF';
+
+export interface MonthlyAttendanceDoc {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  yearMonth: string; // e.g. '2026-12'
+  groupUnit: 'GRUP A' | 'GRUP B' | 'GRUP C';
+  cycleOffset: number; // 0 | 1 | 2 rotation shift offset
+  // Sparse map keyed by `${memberId}__${YYYY-MM-DD}` -> AttendanceStatusCode
+  records: Record<string, AttendanceStatusCode>;
+  // Custom red dates (tanggal merah) keyed by YYYY-MM-DD -> label
+  customRedDates?: Record<string, string>;
+  // Auto red dates (Sundays / national holidays) explicitly toggled off
+  removedRedDates?: string[];
+  // Per-date shift overrides keyed by YYYY-MM-DD -> AttendanceShiftOverride
+  shiftOverrides?: Record<string, AttendanceShiftOverride>;
+  // Optional Mandarin / short name aliases keyed by memberId
+  employeeAliases?: Record<string, string>;
+  // Optional notes for the monthly sheet
+  notes?: string;
+  updatedBy: string;
+  updatedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 

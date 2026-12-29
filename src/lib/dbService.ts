@@ -31,6 +31,7 @@ import {
   MAX_EMPLOYEES_PER_GROUP,
   ORG_ID,
   PENERIMAAN_STOCKPILE_TARGET_PCT,
+  extractDefectIdFromDescription,
   formatCodeNumber,
   generateDocId,
   sanitizeText,
@@ -2065,7 +2066,7 @@ export async function createDailyDefect(
   actor: { uid: string; name: string; role: string }
 ): Promise<string> {
   const id = generateDocId('def');
-  const defectNumber = formatCodeNumber('DEF');
+  const defectNumber = extractDefectIdFromDescription(data.description) || formatCodeNumber('DEF');
   const path = `daily_defects/${id}`;
   try {
     const payload: Record<string, unknown> = {
