@@ -1640,6 +1640,7 @@ export async function saveOrgMember(
   const path = `org_members/${id}`;
   const fullName = sanitizeText(member.fullName, 120);
   const idCardNumber = sanitizeText(member.idCardNumber, 60);
+  const divisionOrigin = sanitizeText(member.divisionOrigin, 100);
   const notes = sanitizeText(member.notes, 300);
   const skillLevel = Math.min(5, Math.max(1, Math.round(Number(member.skillLevel) || 1))) as OrgSkillLevel;
 
@@ -1750,6 +1751,7 @@ export async function saveOrgMember(
     if (existingExists) {
       await updateDoc(doc(db, 'org_members', id), {
         ...basePayload,
+        divisionOrigin: divisionOrigin ? divisionOrigin : deleteField(),
         photoUrl: member.photoUrl ? member.photoUrl : deleteField(),
         notes: notes ? notes : deleteField(),
         updatedAt: serverTimestamp(),
@@ -1757,6 +1759,7 @@ export async function saveOrgMember(
     } else {
       await setDoc(doc(db, 'org_members', id), {
         ...basePayload,
+        ...(divisionOrigin ? { divisionOrigin } : {}),
         ...(member.photoUrl ? { photoUrl: member.photoUrl } : {}),
         ...(notes ? { notes } : {}),
         createdBy: actor.uid,
@@ -1779,7 +1782,7 @@ export async function saveOrgMember(
       action: existingExists ? 'Memperbarui Anggota Struktur QM-GP' : 'Menambah Anggota Struktur QM-GP',
       module: 'Struktur Organisasi',
       targetId: id,
-      details: `${fullName} (${idCardNumber}) | ${member.groupUnit} - ${member.position} | Skill ${skillLevel}/5`.slice(0, 950),
+      details: `${fullName} (${idCardNumber})${divisionOrigin ? ` | Asal: ${divisionOrigin}` : ''} | ${member.groupUnit} - ${member.position}`.slice(0, 950),
     });
 
     return id;

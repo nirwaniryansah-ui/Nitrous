@@ -13,6 +13,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { isChunkedCloudUrl, resolveCloudFileUrl } from '../lib/cloudFileStore';
 
 interface DocumentFullPreviewProps {
   title: string;
@@ -276,13 +277,16 @@ export function DocumentFullPreview({
   const [slideMode, setSlideMode] = useState<'all' | 'single'>('all');
   const [activeSlideIdx, setActiveSlideIdx] = useState<number>(0);
   const [plainText, setPlainText] = useState<string | null>(null);
+  const [resolvedUrl, setResolvedUrl] = useState<string>('');
+  const [resolvingUrl, setResolvingUrl] = useState<boolean>(false);
 
   const ext = getFileExtension(fileName, fileUrl);
   const mime = (mimeType || '').toLowerCase();
-  const url = fileUrl || '';
+  const rawUrl = fileUrl || '';
+  const url = resolvedUrl;
 
-  const ytEmbed = url ? getYouTubeEmbedUrl(url) : null;
-  const gdriveEmbed = url ? getGoogleDriveEmbedUrl(url) : null;
+  const ytEmbed = rawUrl ? getYouTubeEmbedUrl(rawUrl) : null;
+  const gdriveEmbed = rawUrl ? getGoogleDriveEmbedUrl(rawUrl) : null;
 
   const isImage = Boolean(
     mime.startsWith('image/') || ['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'].includes(ext)
@@ -310,6 +314,41 @@ export function DocumentFullPreview({
   useEffect(() => {
     let cancelled = false;
     setParseError(null);
+    if (!rawUrl) {
+      setResolvedUrl('');
+      setResolvingUrl(false);
+      return;
+    }
+    if (!isChunkedCloudUrl(rawUrl)) {
+      setResolvedUrl(rawUrl);
+      setResolvingUrl(false);
+      return;
+    }
+    setResolvedUrl('');
+    setResolvingUrl(true);
+    resolveCloudFileUrl(rawUrl, mimeType)
+      .then((blobUrl) => {
+        if (!cancelled) setResolvedUrl(blobUrl);
+      })
+      .catch((err: any) => {
+        if (!cancelled) {
+          setParseError(
+            err?.message ||
+              tr('Gagal memuat file dari penyimpanan cloud.', '无法从云端加载文件内容。')
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setResolvingUrl(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawUrl, mimeType, tr]);
+
+  useEffect(() => {
+    let cancelled = false;
+    if (!resolvingUrl) setParseError(null);
     setWordBlocks(null);
     setExcelSheets(null);
     setActiveSheetIdx(0);
@@ -359,9 +398,9 @@ export function DocumentFullPreview({
     return () => {
       cancelled = true;
     };
-  }, [url, isDocx, isXlsx, isPptx, isText, isImage, isPdf, isVideo, ytEmbed, gdriveEmbed, tr]);
+  }, [url, resolvingUrl, isDocx, isXlsx, isPptx, isText, isImage, isPdf, isVideo, ytEmbed, gdriveEmbed, tr]);
 
-  if (!url) {
+  if (!rawUrl) {
     return (
       <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
         {tr(
@@ -484,7 +523,7 @@ export function DocumentFullPreview({
       );
     }
 
-    if (loading) {
+    if (resolvingUrl || loading) {
       return (
         <div className="py-16 flex flex-col items-center justify-center gap-2 text-xs text-slate-600 bg-white">
           <Loader2 className="w-6 h-6 animate-spin text-[#2563A6]" />

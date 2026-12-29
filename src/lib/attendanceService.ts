@@ -197,6 +197,125 @@ export async function saveMonthlyAttendanceSheet(params: {
   }
 }
 
+export async function submitMonthlyAttendanceByPj(params: {
+  yearMonth: string;
+  groupUnit: AttendanceGroup;
+  pjNotes?: string;
+  actor: { uid: string; name: string; role: string };
+}): Promise<MonthlyAttendanceDoc> {
+  const id = getAttendanceDocId(params.yearMonth, params.groupUnit);
+  const ref = doc(db, COLLECTION, id);
+  const path = `${COLLECTION}/${id}`;
+  const nowIso = new Date().toISOString();
+  const safeNote = sanitizeText(params.pjNotes || '', 1000);
+
+  const payload = {
+    approvalStatus: 'PJ_SUBMITTED' as AttendanceApprovalStatus,
+    pjApprovedBy: params.actor.uid,
+    pjApprovedByName: sanitizeText(params.actor.name, 120) || 'Penanggung Jawab',
+    pjApprovedByRole: sanitizeText(params.actor.role, 60) || 'Penanggung Jawab',
+    pjApprovedAt: nowIso,
+    pjNotes: safeNote,
+    updatedBy: params.actor.uid,
+    updatedByName: sanitizeText(params.actor.name, 120) || 'Penanggung Jawab',
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, payload);
+    } else {
+      await setDoc(ref, {
+        organizationId: ORG_ID,
+        yearMonth: params.yearMonth,
+        groupUnit: params.groupUnit,
+        cycleOffset: 0,
+        records: {},
+        customRedDates: {},
+        removedRedDates: [],
+        shiftOverrides: {},
+        employeeAliases: {},
+        notes: '',
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await recordActivityLog({
+      userId: params.actor.uid,
+      userName: params.actor.name,
+      userRole: params.actor.role,
+      action: 'PJ_SUBMIT_ATTENDANCE',
+      module: 'gmgp_docs',
+      targetId: id,
+      details: `PJ menyetujui & mengunci Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth} untuk verifikasi Admin${safeNote ? ` — ${safeNote}` : ''}`,
+    });
+
+    const refreshed = await getDoc(ref);
+    return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
+  }
+}
+
+export async function verifyMonthlyAttendanceByAdmin(params: {
+  yearMonth: string;
+  groupUnit: AttendanceGroup;
+  decision: 'ADMIN_VERIFIED' | 'ADMIN_REJECTED';
+  adminNotes?: string;
+  actor: { uid: string; name: string; role: string };
+}): Promise<MonthlyAttendanceDoc> {
+  const id = getAttendanceDocId(params.yearMonth, params.groupUnit);
+  const ref = doc(db, COLLECTION, id);
+  const path = `${COLLECTION}/${id}`;
+  const nowIso = new Date().toISOString();
+  const safeNote = sanitizeText(params.adminNotes || '', 1000);
+
+  const payload = {
+    approvalStatus: params.decision as AttendanceApprovalStatus,
+    adminVerifiedBy: params.actor.uid,
+    adminVerifiedByName: sanitizeText(params.actor.name, 120) || 'Administrator',
+    adminVerifiedAt: nowIso,
+    adminNotes: safeNote,
+    updatedBy: params.actor.uid,
+    updatedByName: sanitizeText(params.actor.name, 120) || 'Administrator',
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) {
+      throw new Error('Dokumen absensi belum ditemukan. Minta Penanggung Jawab menyimpan dan mengajukan terlebih dahulu.');
+    }
+    await updateDoc(ref, payload);
+
+    await recordActivityLog({
+      userId: params.actor.uid,
+      userName: params.actor.name,
+      userRole: params.actor.role,
+      action:
+        params.decision === 'ADMIN_VERIFIED'
+          ? 'ADMIN_VERIFY_ATTENDANCE'
+          : 'ADMIN_REJECT_ATTENDANCE',
+      module: 'gmgp_docs',
+      targetId: id,
+      details: `${
+        params.decision === 'ADMIN_VERIFIED'
+          ? 'Admin memverifikasi & meneruskan ke Supervisor'
+          : 'Admin menolak & membuka kembali portal revisi PJ untuk'
+      } Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
+    });
+
+    const refreshed = await getDoc(ref);
+    return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
+  }
+}
+
 export async function decideMonthlyAttendanceApproval(params: {
   yearMonth: string;
   groupUnit: AttendanceGroup;
@@ -250,7 +369,7 @@ export async function decideMonthlyAttendanceApproval(params: {
       action: params.decision === 'APPROVED' ? 'ACC_ATTENDANCE' : 'REJECT_ATTENDANCE',
       module: 'gmgp_docs',
       targetId: id,
-      details: `${params.decision === 'APPROVED' ? 'Menyetujui (ACC)' : 'Mengembalikan untuk revisi'} Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
+      details: `${params.decision === 'APPROVED' ? 'Menyetujui (ACC Final)' : 'Mengembalikan untuk revisi'} Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
     });
 
     const refreshed = await getDoc(ref);

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import {
+  Building2,
   CreditCard,
   Layers,
   Plus,
@@ -148,8 +149,12 @@ function ChartNodeCard({
       onClick={() => (canManage ? onEdit(member) : undefined)}
       title={
         canManage
-          ? `${tr('Edit', '编辑')} ${member.fullName} (${member.idCardNumber})`
-          : `${member.fullName} · ${member.idCardNumber}`
+          ? `${tr('Edit', '编辑')} ${member.fullName} (${member.idCardNumber})${
+              member.divisionOrigin ? ` · ${tr('Asal Divisi', '原部门')}: ${member.divisionOrigin}` : ''
+            }`
+          : `${member.fullName} · ${member.idCardNumber}${
+              member.divisionOrigin ? ` · ${member.divisionOrigin}` : ''
+            }`
       }
       className={`w-full rounded-lg border border-slate-200 bg-white text-left overflow-hidden transition-colors ${
         canManage ? 'hover:border-[#2563A6] hover:bg-sky-50/30 cursor-pointer' : 'cursor-default'
@@ -179,6 +184,12 @@ function ChartNodeCard({
             <CreditCard className={size === 'sm' ? 'w-2.5 h-2.5 text-slate-400 shrink-0' : 'w-3 h-3 text-slate-400 shrink-0'} />
             <span className="truncate">{member.idCardNumber}</span>
           </div>
+          {size !== 'sm' && member.divisionOrigin && (
+            <div className="inline-flex items-center gap-1 text-[9.5px] font-medium text-teal-700 max-w-full">
+              <Building2 className="w-2.5 h-2.5 shrink-0" />
+              <span className="truncate">{member.divisionOrigin}</span>
+            </div>
+          )}
         </div>
       </div>
     </button>

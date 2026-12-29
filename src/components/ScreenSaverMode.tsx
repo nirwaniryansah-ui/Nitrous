@@ -4,12 +4,14 @@ import {
   Award,
   Bell,
   BookOpen,
+  Building2,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
   Clock,
   Edit3,
   Film,
+  GraduationCap,
   Image as ImageIcon,
   Info,
   Layers,
@@ -24,6 +26,7 @@ import {
   Settings2,
   ShieldAlert,
   ShieldCheck,
+  Sparkles,
   TrendingDown,
   Trophy,
   Users,
@@ -35,6 +38,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { LanguageSwitcher, useLanguage } from '../contexts/LanguageContext';
 import { AutoText } from './AutoText';
 import { saveMadingBulletin } from '../lib/dbService';
+import { listTrainingMaterials, listTrainingReports } from '../lib/trainingService';
 import { resolveEffectiveCollagePhotos } from '../lib/collageService';
 import { CollageNoticeDashboardModal } from './CollageGallery';
 import { PieChart3D } from './PieChart3D';
@@ -67,6 +71,8 @@ import {
   type ScoreSubCategory,
   type StockpileTarget,
   type SystemSettings,
+  type TrainingMaterial,
+  type TrainingReport,
   type WorkShift,
 } from '../types/qmgp';
 
@@ -262,7 +268,7 @@ function EmployeeAvatar({
   photoUrl?: string;
   name: string;
   tone: 'emerald' | 'amber';
-  size?: 'md' | 'lg';
+  size?: 'sm' | 'md' | 'lg';
 }) {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -271,7 +277,11 @@ function EmployeeAvatar({
   }, [photoUrl]);
 
   const sizeClass =
-    size === 'lg' ? 'w-14 h-14 sm:w-16 sm:h-16 text-lg' : 'w-12 h-12 sm:w-14 sm:h-14 text-base';
+    size === 'lg'
+      ? 'w-14 h-14 sm:w-16 sm:h-16 text-lg'
+      : size === 'sm'
+      ? 'w-10 h-10 text-sm'
+      : 'w-12 h-12 sm:w-14 sm:h-14 text-base';
   const toneClass =
     tone === 'emerald'
       ? 'border-emerald-400/45 bg-emerald-900/60 text-emerald-100'
@@ -381,6 +391,8 @@ export function ScreenSaverMode({
   >('penerimaan');
   const [now, setNow] = useState(() => new Date());
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [trainingMaterials, setTrainingMaterials] = useState<TrainingMaterial[]>([]);
+  const [trainingReports, setTrainingReports] = useState<TrainingReport[]>([]);
 
   const [editingBulletin, setEditingBulletin] = useState(false);
   const [savingBulletin, setSavingBulletin] = useState(false);
@@ -431,6 +443,14 @@ export function ScreenSaverMode({
   useEffect(() => {
     if (open && !wasOpenRef.current) {
       onRefresh?.().catch(() => {});
+      Promise.all([listTrainingMaterials(), listTrainingReports()])
+        .then(([mats, reps]) => {
+          setTrainingMaterials(mats);
+          setTrainingReports(reps);
+        })
+        .catch(() => {
+          // Non-blocking: display remains usable if training fetch is unavailable
+        });
     }
     wasOpenRef.current = open;
   }, [open, onRefresh]);
@@ -781,13 +801,21 @@ export function ScreenSaverMode({
     const approvedDocs = documents.filter((d) => d.approvalStatus === 'Approved').slice(0, 3);
 
     const leaders = orgMembers.filter((m) => m.groupUnit === 'PIMPINAN');
+    const cadanganMembers = orgMembers.filter(
+      (m) => m.groupUnit === 'CADANGAN KEAHLIAN' || m.position === 'Cadangan Keahlian'
+    );
+    const multitalentaMembers = orgMembers.filter(
+      (m) => m.groupUnit === 'KARYAWAN MULTITALENTA' || m.position === 'Karyawan Multitalenta'
+    );
     const groupCards = ORG_OPERATIONAL_GROUPS.map((grp) => {
       const members = orgMembers.filter((m) => m.groupUnit === grp);
       const pj = members.find((m) => m.position === 'Penanggung Jawab') || null;
       const wpj = members.find((m) => m.position === 'Wakil Penanggung Jawab') || null;
+      const anggotaCount = members.filter((m) => m.position === 'Anggota').length;
       return {
         group: grp,
-        count: members.length,
+        count: anggotaCount,
+        total: members.length,
         pj,
         wpj,
       };
@@ -907,6 +935,8 @@ export function ScreenSaverMode({
       pelanggaranList,
       approvedDocs,
       leaders,
+      cadanganMembers,
+      multitalentaMembers,
       groupCards,
       photoMap,
       sanctionPhotos,
@@ -914,6 +944,62 @@ export function ScreenSaverMode({
       openCapaCount: capas.filter((c) => c.status !== 'Closed').length,
     };
   }, [inspections, stockpileTargets, ncrs, capas, documents, orgMembers, photos, tr, violationTitle]);
+
+  const trainingStats = useMemo(() => {
+    const reportMap = new Map<string, TrainingReport>();
+    trainingReports.forEach((r) => {
+      reportMap.set(`${r.materialId}_${r.groupUnit}`, r);
+    });
+
+    let totalSessions = 0;
+    let verifiedSessions = 0;
+    let submittedSessions = 0;
+    let scoreSum = 0;
+
+    const perGroup: Record<string, { verified: number; submitted: number; total: number; scoreSum: number; pct: number }> = {
+      'GRUP A': { verified: 0, submitted: 0, total: 0, scoreSum: 0, pct: 0 },
+      'GRUP B': { verified: 0, submitted: 0, total: 0, scoreSum: 0, pct: 0 },
+      'GRUP C': { verified: 0, submitted: 0, total: 0, scoreSum: 0, pct: 0 },
+      REGULER: { verified: 0, submitted: 0, total: 0, scoreSum: 0, pct: 0 },
+    };
+
+    trainingMaterials.forEach((m) => {
+      (m.targetGroups || []).forEach((g) => {
+        totalSessions++;
+        if (!perGroup[g]) {
+          perGroup[g] = { verified: 0, submitted: 0, total: 0, scoreSum: 0, pct: 0 };
+        }
+        perGroup[g].total++;
+        const r = reportMap.get(`${m.id}_${g}`);
+        if (r?.status === 'VERIFIED') {
+          verifiedSessions++;
+          scoreSum += 100;
+          perGroup[g].verified++;
+          perGroup[g].scoreSum += 100;
+        } else if (r?.status === 'SUBMITTED') {
+          submittedSessions++;
+          scoreSum += 50;
+          perGroup[g].submitted++;
+          perGroup[g].scoreSum += 50;
+        }
+      });
+    });
+
+    Object.keys(perGroup).forEach((k) => {
+      const g = perGroup[k];
+      g.pct = g.total > 0 ? Math.round(g.scoreSum / g.total) : 0;
+    });
+
+    return {
+      totalMaterials: trainingMaterials.length,
+      totalSessions,
+      verifiedSessions,
+      submittedSessions,
+      overallPct: totalSessions > 0 ? Math.round(scoreSum / totalSessions) : 0,
+      verifiedPct: totalSessions > 0 ? Math.round((verifiedSessions / totalSessions) * 100) : 0,
+      perGroup,
+    };
+  }, [trainingMaterials, trainingReports]);
 
   // Keep spotlight indices in bounds & auto-cycle photos on Evidence slide
   useEffect(() => {
@@ -1095,43 +1181,26 @@ export function ScreenSaverMode({
       />
 
       {/* Top Broadcast Header */}
-      <header className="relative z-10 px-6 lg:px-10 py-4 border-b border-white/12 flex flex-wrap items-center justify-between gap-4 bg-[#081320]/70 backdrop-blur-sm">
-        <div className="flex items-center gap-4 min-w-0">
+      <header className="relative z-10 border-b border-white/12 bg-[#081320]/80 backdrop-blur-sm">
+        <div className="px-4 sm:px-6 lg:px-10 py-3 flex items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
           <img
             src={logoSrc}
             alt={brandTitle}
-            className="w-11 h-11 rounded-lg object-contain p-1 bg-white border border-white/20 shrink-0"
+            className="w-10 h-10 sm:w-11 sm:h-11 rounded-lg object-contain p-1 bg-white border border-white/20 shrink-0"
           />
           <div className="min-w-0">
-            <div className="text-xs font-medium text-sky-300 truncate">
+            <div className="text-[11px] sm:text-xs font-medium text-sky-300 truncate">
               {tr(
                 'Mading Digital & Refleksi Karyawan · Kawasan PT IMIP',
                 '电子看板与员工反思 · PT IMIP 园区'
               )}
             </div>
-            <h1 className="font-display font-bold text-lg lg:text-xl tracking-tight text-white truncate">
+            <h1 className="font-display font-bold text-base sm:text-lg lg:text-xl tracking-tight text-white truncate">
               {brandTitle} · PT. TTRI
             </h1>
           </div>
         </div>
-
-        {/* Slide Switcher Tabs */}
-        <nav className="hidden xl:flex items-center gap-1 p-1 rounded-lg bg-white/8 border border-white/10">
-          {activeSlideLabels.map((label, idx) => (
-            <button
-              key={label}
-              type="button"
-              onClick={() => setActiveSlide(idx)}
-              className={`px-2.5 py-2 rounded-md text-xs font-semibold transition-colors whitespace-nowrap cursor-pointer ${
-                activeSlide === idx
-                  ? 'bg-[#2563A6] text-white'
-                  : 'text-slate-300 hover:text-white hover:bg-white/8'
-              }`}
-            >
-              0{idx + 1}. {label}
-            </button>
-          ))}
-        </nav>
 
         {/* Live Clock & Playback Controls */}
         <div className="flex items-center gap-2.5 shrink-0">
@@ -1243,6 +1312,27 @@ export function ScreenSaverMode({
             <span>{tr('Keluar', '退出')}</span>
           </button>
         </div>
+        </div>
+
+        {/* Dedicated Responsive Slide Switcher Bar */}
+        <nav className="px-4 sm:px-6 lg:px-10 py-1.5 border-t border-white/10 bg-[#07111c]/60 overflow-x-auto">
+          <div className="flex items-center gap-1.5 min-w-max">
+            {activeSlideLabels.map((label, idx) => (
+              <button
+                key={label}
+                type="button"
+                onClick={() => setActiveSlide(idx)}
+                className={`px-2.5 py-1.5 rounded-md text-[11px] font-semibold transition-colors whitespace-nowrap cursor-pointer ${
+                  activeSlide === idx
+                    ? 'bg-[#2563A6] text-white shadow-sm'
+                    : 'text-slate-300 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                0{idx + 1}. {label}
+              </button>
+            ))}
+          </div>
+        </nav>
       </header>
 
       {/* Main Slide Canvas */}
@@ -1317,8 +1407,8 @@ export function ScreenSaverMode({
                     <p className="text-sm text-slate-200 leading-relaxed">
                       {bulletin?.body ||
                         tr(
-                          'Seluruh personel GRUP A, GRUP B, dan GRUP C diharapkan melakukan verifikasi ID Card sebelum pengisian laporan harian serta menjaga standar pemeriksaan Baja Lebar, Balok, dan Bulat sesuai SOP PT. TTRI.',
-                          '请 A、B、C 班组全体人员在填写日报前完成工牌核验，并严格按照 PT. TTRI SOP 执行宽幅钢、型钢和圆钢检验标准。'
+                          'Seluruh personel GRUP A, GRUP B, GRUP C, Karyawan Multitalenta, dan tim Reguler diharapkan menjaga disiplin Absensi Bulanan, menyelesaikan modul Pusat Pelatihan, serta menjalankan inspeksi Baja Lebar, Balok, dan Bulat sesuai SOP PT. TTRI.',
+                          '请 A、B、C 班组、多能工及常白班全体人员遵守月度考勤制度，完成培训中心课程，并严格按照 PT. TTRI SOP 执行宽幅钢、型钢和圆钢检验标准。'
                         )}
                     </p>
                   </div>
@@ -1330,13 +1420,30 @@ export function ScreenSaverMode({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-3">
+                <div className="grid grid-cols-2 gap-3">
                   <div className="p-4 rounded-xl bg-white/[0.06] border border-white/12">
                     <div className="text-[11px] text-slate-300">
-                      {tr('Personel', '在册人员')}
+                      {tr('Personel Divisi', '在册人员')}
                     </div>
                     <div className="font-mono text-2xl font-bold text-white mt-1 tabular-nums">
                       {orgMembers.length}
+                    </div>
+                    <div className="text-[10px] text-teal-300 mt-0.5">
+                      {madingData.multitalentaMembers.length} {tr('Multitalenta', '多能工')}
+                    </div>
+                  </div>
+                  <div className="p-4 rounded-xl bg-white/[0.06] border border-white/12">
+                    <div className="text-[11px] text-slate-300 flex items-center gap-1">
+                      <GraduationCap className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                      <span className="truncate">{tr('Pelatihan', '培训进度')}</span>
+                    </div>
+                    <div className="font-mono text-2xl font-bold text-cyan-300 mt-1 tabular-nums">
+                      {trainingStats.totalSessions > 0 ? `${trainingStats.overallPct}%` : '—'}
+                    </div>
+                    <div className="text-[10px] text-slate-300 mt-0.5">
+                      {trainingStats.totalMaterials > 0
+                        ? `${trainingStats.verifiedSessions}/${trainingStats.totalSessions} ${tr('terverifikasi', '已核验')}`
+                        : tr('Belum ada materi', '暂无课程')}
                     </div>
                   </div>
                   <div className="p-4 rounded-xl bg-white/[0.06] border border-white/12">
@@ -2363,9 +2470,15 @@ export function ScreenSaverMode({
                         <div className="font-display font-bold text-sm text-white truncate">
                           {m.fullName}
                         </div>
-                        <div className="font-mono text-[11px] text-slate-300">
-                          {tr('ID', '工号')}: {m.idCardNumber} · {tr('Skill Lv.', '技能等级')}{m.skillLevel}
+                        <div className="font-mono text-[11px] text-slate-300 truncate">
+                          {tr('ID', '工号')}: {m.idCardNumber}
                         </div>
+                        {m.divisionOrigin && (
+                          <div className="inline-flex items-center gap-1 text-[10px] text-teal-300 truncate max-w-full mt-0.5">
+                            <Building2 className="w-3 h-3 shrink-0" />
+                            <span className="truncate">{m.divisionOrigin}</span>
+                          </div>
+                        )}
                       </div>
                     </div>
                   ))}
@@ -2374,50 +2487,161 @@ export function ScreenSaverMode({
 
               {/* 3 Groups Roster Summary */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-                {madingData.groupCards.map((card) => (
-                  <div
-                    key={card.group}
-                    className="p-6 rounded-2xl bg-white/[0.06] border border-white/12 space-y-4"
-                  >
-                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                      <span className="font-display font-bold text-xl text-white">
-                        {groupUnitLabel(card.group)}
-                      </span>
-                      <span className="font-mono text-xs text-sky-300 tabular-nums">
-                        {card.count} / 20 {tr('Anggota', '人')}
-                      </span>
-                    </div>
+                {madingData.groupCards.map((card) => {
+                  const grpTrn = trainingStats.perGroup[card.group];
+                  return (
+                    <div
+                      key={card.group}
+                      className="p-5 rounded-2xl bg-white/[0.06] border border-white/12 space-y-4"
+                    >
+                      <div className="flex items-center justify-between border-b border-white/10 pb-3">
+                        <span className="font-display font-bold text-xl text-white">
+                          {groupUnitLabel(card.group)}
+                        </span>
+                        <span className="font-mono text-xs text-sky-300 tabular-nums">
+                          {card.count} / 20 {tr('Anggota', '人')}
+                        </span>
+                      </div>
 
-                    <div className="space-y-3 text-sm">
-                      <div>
-                        <div className="text-[11px] text-slate-400">
-                          {tr('Penanggung Jawab (PJ)', '班组负责人 (PJ)')}
-                        </div>
-                        <div className="font-semibold text-white mt-0.5">
-                          {card.pj ? card.pj.fullName : tr('Belum ditentukan', '暂未指定')}
-                        </div>
-                        {card.pj && (
-                          <div className="font-mono text-xs text-sky-300">
-                            {tr('ID Card', '工牌号')}: {card.pj.idCardNumber} · {tr('Skill Lv.', '技能等级')}{card.pj.skillLevel}
+                      <div className="space-y-3 text-sm">
+                        <div>
+                          <div className="text-[11px] text-slate-400">
+                            {tr('Penanggung Jawab (PJ)', '班组负责人 (PJ)')}
                           </div>
-                        )}
-                      </div>
-                      <div className="pt-2 border-t border-white/10">
-                        <div className="text-[11px] text-slate-400">
-                          {tr('Wakil Penanggung Jawab', '副负责人')}
+                          <div className="font-semibold text-white mt-0.5">
+                            {card.pj ? card.pj.fullName : tr('Belum ditentukan', '暂未指定')}
+                          </div>
+                          {card.pj && (
+                            <div className="font-mono text-xs text-sky-300">
+                              {tr('ID Card', '工牌号')}: {card.pj.idCardNumber}
+                              {card.pj.divisionOrigin ? ` · ${card.pj.divisionOrigin}` : ''}
+                            </div>
+                          )}
                         </div>
-                        <div className="font-semibold text-white mt-0.5">
-                          {card.wpj ? card.wpj.fullName : tr('Belum ditentukan', '暂未指定')}
+                        <div className="pt-2 border-t border-white/10">
+                          <div className="text-[11px] text-slate-400">
+                            {tr('Wakil Penanggung Jawab', '副负责人')}
+                          </div>
+                          <div className="font-semibold text-white mt-0.5">
+                            {card.wpj ? card.wpj.fullName : tr('Belum ditentukan', '暂未指定')}
+                          </div>
+                          {card.wpj && (
+                            <div className="font-mono text-xs text-sky-300">
+                              {tr('ID Card', '工牌号')}: {card.wpj.idCardNumber}
+                              {card.wpj.divisionOrigin ? ` · ${card.wpj.divisionOrigin}` : ''}
+                            </div>
+                          )}
                         </div>
-                        {card.wpj && (
-                          <div className="font-mono text-xs text-sky-300">
-                            {tr('ID Card', '工牌号')}: {card.wpj.idCardNumber} · {tr('Skill Lv.', '技能等级')}{card.wpj.skillLevel}
+
+                        {grpTrn && grpTrn.total > 0 && (
+                          <div className="pt-2 border-t border-white/10 space-y-1.5">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="text-slate-300 inline-flex items-center gap-1">
+                                <GraduationCap className="w-3.5 h-3.5 text-cyan-300" />
+                                {tr('Progres Pelatihan', '培训进度')}
+                              </span>
+                              <span className="font-mono font-semibold text-cyan-300 tabular-nums">
+                                {grpTrn.pct}% ({grpTrn.verified}/{grpTrn.total})
+                              </span>
+                            </div>
+                            <div className="h-1.5 rounded-full bg-white/10 overflow-hidden">
+                              <div
+                                className="h-full rounded-full bg-cyan-400 transition-all"
+                                style={{ width: `${grpTrn.pct}%` }}
+                              />
+                            </div>
                           </div>
                         )}
                       </div>
                     </div>
+                  );
+                })}
+              </div>
+
+              {/* Cadangan Keahlian & Unit Karyawan Multitalenta */}
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+                <div className="lg:col-span-4 p-4 rounded-2xl bg-amber-500/10 border border-amber-300/25 space-y-3">
+                  <div className="flex items-center justify-between border-b border-amber-300/20 pb-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-200 uppercase tracking-wide">
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {tr('Cadangan Keahlian', '技能储备')}
+                    </span>
+                    <span className="font-mono text-[11px] text-amber-200/80 tabular-nums">
+                      {madingData.cadanganMembers.length} / 1
+                    </span>
                   </div>
-                ))}
+                  {madingData.cadanganMembers.length === 0 ? (
+                    <div className="text-xs text-slate-300/80 py-2">
+                      {tr('Belum ada personel terdaftar.', '暂未登记人员。')}
+                    </div>
+                  ) : (
+                    madingData.cadanganMembers.slice(0, 2).map((m) => (
+                      <div key={m.id || m.idCardNumber} className="flex items-center gap-3">
+                        <EmployeeAvatar photoUrl={m.photoUrl} name={m.fullName} tone="amber" size="sm" />
+                        <div className="min-w-0">
+                          <div className="font-semibold text-sm text-white truncate">{m.fullName}</div>
+                          <div className="font-mono text-[11px] text-amber-200 truncate">
+                            {m.idCardNumber}
+                          </div>
+                          {m.divisionOrigin && (
+                            <div className="text-[10px] text-slate-200/90 inline-flex items-center gap-1 truncate max-w-full">
+                              <Building2 className="w-2.5 h-2.5 shrink-0 text-amber-300" />
+                              <span className="truncate">{m.divisionOrigin}</span>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    ))
+                  )}
+                </div>
+
+                <div className="lg:col-span-8 p-4 rounded-2xl bg-teal-500/10 border border-teal-300/25 space-y-3">
+                  <div className="flex items-center justify-between border-b border-teal-300/20 pb-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-bold text-teal-200 uppercase tracking-wide">
+                      <Layers className="w-3.5 h-3.5" />
+                      {tr('Unit Karyawan Multitalenta (Lintas Grup)', '多能工 / 复合人才库（跨班组）')}
+                    </span>
+                    <span className="font-mono text-[11px] text-teal-200/90 tabular-nums">
+                      {madingData.multitalentaMembers.length} {tr('org', '人')}
+                    </span>
+                  </div>
+                  {madingData.multitalentaMembers.length === 0 ? (
+                    <div className="text-xs text-slate-300/80 py-2">
+                      {tr(
+                        'Belum ada personel di unit Karyawan Multitalenta.',
+                        '多能工 / 复合人才单元暂未登记人员。'
+                      )}
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+                      {madingData.multitalentaMembers.slice(0, 6).map((m) => (
+                        <div
+                          key={m.id || m.idCardNumber}
+                          className="p-2.5 rounded-xl bg-white/[0.06] border border-white/10 flex items-center gap-2.5"
+                        >
+                          <EmployeeAvatar photoUrl={m.photoUrl} name={m.fullName} tone="emerald" size="sm" />
+                          <div className="min-w-0">
+                            <div className="font-semibold text-xs text-white truncate">{m.fullName}</div>
+                            <div className="font-mono text-[10px] text-teal-200 truncate">
+                              {m.idCardNumber}
+                            </div>
+                            {m.divisionOrigin && (
+                              <div className="text-[10px] text-slate-200/85 inline-flex items-center gap-1 truncate max-w-full">
+                                <Building2 className="w-2.5 h-2.5 shrink-0 text-teal-300" />
+                                <span className="truncate">{m.divisionOrigin}</span>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      ))}
+                      {madingData.multitalentaMembers.length > 6 && (
+                        <div className="p-2.5 rounded-xl bg-white/[0.04] border border-dashed border-teal-300/30 flex items-center justify-center text-xs font-medium text-teal-200">
+                          +{madingData.multitalentaMembers.length - 6} {tr('lainnya', '人')}
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </div>
               </div>
             </div>
           )}

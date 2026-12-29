@@ -14,6 +14,7 @@ import {
 import { deleteObject, ref } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
 import { prepareEvidenceImageDataUrl, recordActivityLog } from './dbService';
+import { deleteCloudFileChunks, isChunkedCloudUrl } from './cloudFileStore';
 import { uploadGmgpDocumentFile } from './gmgpDocService';
 import {
   ORG_ID,
@@ -186,7 +187,9 @@ export async function deleteTrainingMaterial(
   if (!material.id) return;
   const path = `${MATERIALS_COL}/${material.id}`;
   try {
-    if (material.storagePath && material.storageProvider === 'firebase-storage') {
+    if (material.storageProvider === 'firestore-chunks' || isChunkedCloudUrl(material.fileUrl)) {
+      await deleteCloudFileChunks(material.fileUrl);
+    } else if (material.storagePath && material.storageProvider === 'firebase-storage') {
       try {
         await deleteObject(ref(storage, material.storagePath));
       } catch {
@@ -209,6 +212,50 @@ export async function deleteTrainingMaterial(
   }
 }
 
+async function recompressDataUrlIfNeeded(dataUrl: string, maxChars = 190000): Promise<string> {
+  if (!dataUrl || dataUrl.length <= maxChars || !dataUrl.startsWith('data:image/')) {
+    return dataUrl;
+  }
+  return new Promise((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      const steps: Array<[number, number]> = [
+        [720, 0.6],
+        [560, 0.52],
+        [440, 0.45],
+        [320, 0.38],
+      ];
+      let best = dataUrl;
+      for (const [dim, q] of steps) {
+        let w = img.naturalWidth || img.width || 640;
+        let h = img.naturalHeight || img.height || 480;
+        if (w > dim || h > dim) {
+          const s = Math.min(dim / w, dim / h);
+          w = Math.round(w * s);
+          h = Math.round(h * s);
+        }
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) break;
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const candidate = canvas.toDataURL('image/jpeg', q);
+        best = candidate;
+        if (candidate.length <= maxChars) {
+          resolve(candidate);
+          return;
+        }
+      }
+      resolve(best);
+    };
+    img.onerror = () => resolve(dataUrl);
+    img.src = dataUrl;
+  });
+}
+
 export async function submitTrainingReport(params: {
   material: TrainingMaterial;
   groupUnit: AttendanceGroupUnit;
@@ -219,22 +266,47 @@ export async function submitTrainingReport(params: {
   photoFile?: File | null;
   preCompressedPhotoUrl?: string;
   photoFileName?: string;
+  preCompressedPhotoUrls?: string[];
+  photoFileNames?: string[];
   actor: { uid: string; name: string; role: string };
 }): Promise<TrainingReport> {
   if (!params.material.id) throw new Error('ID materi pelatihan tidak valid.');
 
-  let photoUrl = params.preCompressedPhotoUrl || '';
-  let photoFileName = params.photoFileName || '';
-  if (!photoUrl && params.photoFile) {
-    photoUrl = await prepareEvidenceImageDataUrl(params.photoFile);
-    photoFileName = params.photoFile.name;
+  const rawUrls: string[] = [];
+  const rawNames: string[] = [];
+
+  if (Array.isArray(params.preCompressedPhotoUrls) && params.preCompressedPhotoUrls.length > 0) {
+    params.preCompressedPhotoUrls.slice(0, 3).forEach((u, idx) => {
+      if (u && u.length >= 10) {
+        rawUrls.push(u);
+        rawNames.push(params.photoFileNames?.[idx] || `foto_pelatihan_${idx + 1}.jpg`);
+      }
+    });
+  } else if (params.preCompressedPhotoUrl) {
+    rawUrls.push(params.preCompressedPhotoUrl);
+    rawNames.push(params.photoFileName || 'foto_pelatihan_1.jpg');
+  } else if (params.photoFile) {
+    const compressed = await prepareEvidenceImageDataUrl(params.photoFile);
+    rawUrls.push(compressed);
+    rawNames.push(params.photoFile.name || 'foto_pelatihan_1.jpg');
   }
-  if (!photoUrl || photoUrl.length < 10) {
-    throw new Error('Foto bukti pelatihan wajib dilampirkan.');
+
+  if (rawUrls.length === 0) {
+    throw new Error('Minimal 1 foto bukti pelatihan wajib dilampirkan.');
   }
-  if (photoUrl.length > 450000) {
-    throw new Error('Ukuran foto terlalu besar setelah kompresi. Gunakan foto lain.');
+
+  // Guarantee every photo in photoUrls is <= 190 KB so up to 3 photos fit safely inside Firestore's 1 MB doc limit
+  const finalUrls: string[] = [];
+  for (const u of rawUrls.slice(0, 3)) {
+    const safeUrl = await recompressDataUrlIfNeeded(u, 190000);
+    if (safeUrl.length > 200000) {
+      throw new Error('Salah satu foto terlalu besar setelah kompresi. Gunakan foto lain.');
+    }
+    finalUrls.push(safeUrl);
   }
+  const finalNames = rawNames
+    .slice(0, finalUrls.length)
+    .map((n, i) => sanitizeText(n || `foto_pelatihan_${i + 1}.jpg`, 200));
 
   const id = getReportDocId(params.material.id, params.groupUnit);
   const refDoc = doc(db, REPORTS_COL, id);
@@ -249,8 +321,10 @@ export async function submitTrainingReport(params: {
     participantCount: Math.max(0, Math.min(500, Math.round(Number(params.participantCount) || 0))),
     trainerName: sanitizeText(params.trainerName || params.actor.name, 120),
     notes: sanitizeText(params.notes || '', 1000),
-    photoUrl,
-    photoFileName: sanitizeText(photoFileName || 'foto_pelatihan.jpg', 200),
+    photoUrl: finalUrls[0],
+    photoFileName: finalNames[0],
+    photoUrls: finalUrls,
+    photoFileNames: finalNames,
     status: 'SUBMITTED' as const,
     submittedBy: params.actor.uid,
     submittedByName: sanitizeText(params.actor.name, 120) || 'PJ',
@@ -277,7 +351,7 @@ export async function submitTrainingReport(params: {
       action: 'SUBMIT_TRAINING_PHOTO',
       module: 'gmgp_docs',
       targetId: id,
-      details: `Mengirim foto pelaksanaan pelatihan ${params.groupUnit} untuk materi: ${params.material.title}`,
+      details: `Mengirim ${finalUrls.length} foto pelaksanaan pelatihan ${params.groupUnit} untuk materi: ${params.material.title}`,
     });
 
     const refreshed = await getDoc(refDoc);

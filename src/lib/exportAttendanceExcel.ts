@@ -383,10 +383,16 @@ export async function exportMonthlyAttendanceToExcel(params: {
   const accCell = ws.getCell(rowIdx, 1);
   const statusLabel =
     approvalStatus === 'APPROVED'
-      ? `SUDAH DI-ACC SUPERVISOR (${approvedByName || '-'} · ${approvedByRole || 'Supervisor'} · ${approvedAt ? new Date(approvedAt).toLocaleString('id-ID') : '-'})`
+      ? `SUDAH DI-ACC FINAL SUPERVISOR (${approvedByName || '-'} · ${approvedByRole || 'Supervisor'} · ${approvedAt ? new Date(approvedAt).toLocaleString('id-ID') : '-'})`
+      : approvalStatus === 'ADMIN_VERIFIED'
+      ? 'TERVERIFIKASI ADMIN — MENUNGGU ACC SUPERVISOR (TERKUNCI)'
+      : approvalStatus === 'PJ_SUBMITTED'
+      ? 'DISETUJUI PJ — MENUNGGU VERIFIKASI ADMIN (TERKUNCI)'
+      : approvalStatus === 'ADMIN_REJECTED'
+      ? 'DITOLAK ADMIN — PORTAL TERBUKA UNTUK REVISI PJ'
       : approvalStatus === 'REJECTED'
-      ? `DIKEMBALIKAN UNTUK REVISI (${approvedByName || '-'}${approvalNotes ? ` · ${approvalNotes}` : ''})`
-      : 'MENUNGGU ACC SUPERVISOR (DRAFT)';
+      ? `DIKEMBALIKAN SUPERVISOR UNTUK REVISI (${approvedByName || '-'}${approvalNotes ? ` · ${approvalNotes}` : ''})`
+      : 'TAHAP PERUBAHAN (DRAFT — BELUM DISETUJUI PJ)';
   accCell.value = `Status Persetujuan: ${statusLabel}`;
   accCell.font = {
     bold: true,
@@ -395,7 +401,9 @@ export async function exportMonthlyAttendanceToExcel(params: {
       argb:
         approvalStatus === 'APPROVED'
           ? 'FF047857'
-          : approvalStatus === 'REJECTED'
+          : approvalStatus === 'ADMIN_VERIFIED' || approvalStatus === 'PJ_SUBMITTED'
+          ? 'FF1D4ED8'
+          : approvalStatus === 'REJECTED' || approvalStatus === 'ADMIN_REJECTED'
           ? 'FFB91C1C'
           : 'FF92400E',
     },

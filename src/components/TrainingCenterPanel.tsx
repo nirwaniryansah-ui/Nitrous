@@ -7,8 +7,10 @@ import {
   Eye,
   FileSpreadsheet,
   FileText,
+  Files,
   GraduationCap,
   Link as LinkIcon,
+  Loader2,
   Plus,
   Presentation,
   RefreshCw,
@@ -22,7 +24,14 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
+import { resolveCloudFileUrl } from '../lib/cloudFileStore';
 import { prepareEvidenceImageDataUrl } from '../lib/dbService';
+import {
+  exportCombinedTrainingPhotosPdf,
+  getReportPhotoNames,
+  getReportPhotos,
+  MAX_TRAINING_PHOTOS_PER_GROUP,
+} from '../lib/exportTrainingPhotosPdf';
 import {
   createTrainingMaterial,
   deleteTrainingMaterial,
@@ -59,14 +68,18 @@ const TYPE_META: Record<
 function calcMaterialProgress(
   material: TrainingMaterial,
   reportMap: Map<string, TrainingReport>
-): { pct: number; verified: number; submitted: number; total: number } {
+): { pct: number; verified: number; submitted: number; reported: number; total: number } {
   const groups = material.targetGroups || [];
-  if (groups.length === 0) return { pct: 0, verified: 0, submitted: 0, total: 0 };
+  if (groups.length === 0) return { pct: 0, verified: 0, submitted: 0, reported: 0, total: 0 };
   let score = 0;
   let verified = 0;
   let submitted = 0;
+  let reported = 0;
   for (const g of groups) {
     const r = reportMap.get(`${material.id}_${g}`);
+    if (r && getReportPhotos(r).length > 0) {
+      reported++;
+    }
     if (r?.status === 'VERIFIED') {
       score += 100;
       verified++;
@@ -79,13 +92,14 @@ function calcMaterialProgress(
     pct: Math.round(score / groups.length),
     verified,
     submitted,
+    reported,
     total: groups.length,
   };
 }
 
 export function TrainingCenterPanel() {
   const { profile } = useAuth();
-  const { tr } = useLanguage();
+  const { tr, lang } = useLanguage();
 
   const isAdmin =
     profile?.role === 'Administrator' || profile?.role === 'Admin Statistik';
@@ -119,7 +133,11 @@ export function TrainingCenterPanel() {
   // Preview modal (Full content)
   const [previewMaterial, setPreviewMaterial] = useState<TrainingMaterial | null>(null);
 
-  // PJ Report / Photo Upload modal
+  // Combined photo document viewer modal & PDF export loading ID
+  const [combinedDocMaterial, setCombinedDocMaterial] = useState<TrainingMaterial | null>(null);
+  const [exportingPdfId, setExportingPdfId] = useState<string | null>(null);
+
+  // PJ Report / Photo Upload modal (up to 3 photos per group)
   const [reportTarget, setReportTarget] = useState<{
     material: TrainingMaterial;
     groupUnit: AttendanceGroupUnit;
@@ -129,8 +147,8 @@ export function TrainingCenterPanel() {
   const [repParticipants, setRepParticipants] = useState<string>('15');
   const [repTrainer, setRepTrainer] = useState<string>('');
   const [repNotes, setRepNotes] = useState<string>('');
-  const [repPhotoPreview, setRepPhotoPreview] = useState<string>('');
-  const [repPhotoName, setRepPhotoName] = useState<string>('');
+  const [repPhotoPreviews, setRepPhotoPreviews] = useState<string[]>([]);
+  const [repPhotoNames, setRepPhotoNames] = useState<string[]>([]);
   const [repProcessingPhoto, setRepProcessingPhoto] = useState<boolean>(false);
   const [repSubmitting, setRepSubmitting] = useState<boolean>(false);
 
@@ -139,6 +157,7 @@ export function TrainingCenterPanel() {
     material: TrainingMaterial;
     report: TrainingReport;
   } | null>(null);
+  const [activeVerifyPhotoIdx, setActiveVerifyPhotoIdx] = useState<number>(0);
   const [verifyNote, setVerifyNote] = useState<string>('');
   const [verifying, setVerifying] = useState<boolean>(false);
 
@@ -307,20 +326,46 @@ export function TrainingCenterPanel() {
     setRepParticipants(String(existing?.participantCount ?? 15));
     setRepTrainer(existing?.trainerName || profile?.displayName || '');
     setRepNotes(existing?.notes || '');
-    setRepPhotoPreview(existing?.photoUrl || '');
-    setRepPhotoName(existing?.photoFileName || '');
+    setRepPhotoPreviews(getReportPhotos(existing));
+    setRepPhotoNames(getReportPhotoNames(existing));
   };
 
-  const handlePhotoFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  const handlePhotoFilesChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = Array.from(e.target.files || []);
     e.target.value = '';
-    if (!file) return;
+    if (fileList.length === 0) return;
+    const remainingSlots = MAX_TRAINING_PHOTOS_PER_GROUP - repPhotoPreviews.length;
+    if (remainingSlots <= 0) {
+      setErrorMsg(
+        tr(
+          `Maksimal ${MAX_TRAINING_PHOTOS_PER_GROUP} foto pelatihan per grup.`,
+          `每个班组最多上传 ${MAX_TRAINING_PHOTOS_PER_GROUP} 张培训照片。`
+        )
+      );
+      return;
+    }
+
+    const toProcess = fileList.slice(0, remainingSlots);
     setRepProcessingPhoto(true);
     setErrorMsg(null);
     try {
-      const compressed = await prepareEvidenceImageDataUrl(file);
-      setRepPhotoPreview(compressed);
-      setRepPhotoName(file.name);
+      const nextUrls: string[] = [];
+      const nextNames: string[] = [];
+      for (const file of toProcess) {
+        const compressed = await prepareEvidenceImageDataUrl(file);
+        nextUrls.push(compressed);
+        nextNames.push(file.name);
+      }
+      setRepPhotoPreviews((prev) => [...prev, ...nextUrls].slice(0, MAX_TRAINING_PHOTOS_PER_GROUP));
+      setRepPhotoNames((prev) => [...prev, ...nextNames].slice(0, MAX_TRAINING_PHOTOS_PER_GROUP));
+      if (fileList.length > remainingSlots) {
+        setFeedback(
+          tr(
+            `Hanya ${remainingSlots} foto tambahan yang diambil karena batas maksimal ${MAX_TRAINING_PHOTOS_PER_GROUP} foto per grup.`,
+            `由于每组最多 ${MAX_TRAINING_PHOTOS_PER_GROUP} 张，已添加前 ${remainingSlots} 张照片。`
+          )
+        );
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal membaca foto pelatihan.', '无法读取培训照片。'));
     } finally {
@@ -328,12 +373,20 @@ export function TrainingCenterPanel() {
     }
   };
 
+  const handleRemoveReportPhoto = (idx: number) => {
+    setRepPhotoPreviews((prev) => prev.filter((_, i) => i !== idx));
+    setRepPhotoNames((prev) => prev.filter((_, i) => i !== idx));
+  };
+
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!profile || !reportTarget || !canSubmitPhoto) return;
-    if (!repPhotoPreview) {
+    if (repPhotoPreviews.length === 0) {
       setErrorMsg(
-        tr('Foto bukti pelaksanaan pelatihan wajib dilampirkan.', '必须上传培训现场照片。')
+        tr(
+          'Minimal 1 foto bukti pelaksanaan pelatihan wajib dilampirkan.',
+          '至少须上传 1 张培训现场照片。'
+        )
       );
       return;
     }
@@ -347,8 +400,8 @@ export function TrainingCenterPanel() {
         participantCount: Number(repParticipants) || 0,
         trainerName: repTrainer,
         notes: repNotes,
-        preCompressedPhotoUrl: repPhotoPreview,
-        photoFileName: repPhotoName,
+        preCompressedPhotoUrls: repPhotoPreviews,
+        photoFileNames: repPhotoNames,
         actor: {
           uid: profile.uid,
           name: profile.displayName,
@@ -357,8 +410,8 @@ export function TrainingCenterPanel() {
       });
       setFeedback(
         tr(
-          `Foto pelatihan ${reportTarget.groupUnit} terkirim. Menunggu verifikasi Admin.`,
-          `${reportTarget.groupUnit} 培训照片已提交，等待管理员审核。`
+          `${repPhotoPreviews.length} foto pelatihan ${reportTarget.groupUnit} terkirim. Menunggu verifikasi Admin.`,
+          `${reportTarget.groupUnit} 的 ${repPhotoPreviews.length} 张培训照片已提交，等待管理员审核。`
         )
       );
       setReportTarget(null);
@@ -367,6 +420,44 @@ export function TrainingCenterPanel() {
       setErrorMsg(err?.message || tr('Gagal mengirim laporan pelatihan.', '提交培训报告失败。'));
     } finally {
       setRepSubmitting(false);
+    }
+  };
+
+  const getMaterialGroupReports = useCallback(
+    (m: TrainingMaterial) =>
+      (m.targetGroups || [])
+        .map((g) => {
+          const rep = reportMap.get(`${m.id}_${g}`);
+          return rep && getReportPhotos(rep).length > 0 ? { groupUnit: g, report: rep } : null;
+        })
+        .filter((x): x is { groupUnit: AttendanceGroupUnit; report: TrainingReport } => Boolean(x)),
+    [reportMap]
+  );
+
+  const handleExportCombinedPdf = async (m: TrainingMaterial) => {
+    const items = getMaterialGroupReports(m);
+    if (items.length === 0) return;
+    setExportingPdfId(m.id || m.title);
+    setErrorMsg(null);
+    try {
+      await exportCombinedTrainingPhotosPdf({
+        material: m,
+        reportsByGroup: items,
+        lang,
+      });
+      setFeedback(
+        tr(
+          `Dokumen gabungan foto pelatihan "${m.title}" berhasil diunduh (PDF).`,
+          `培训照片汇总文档“${m.title}”已导出为 PDF。`
+        )
+      );
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message ||
+          tr('Gagal membuat dokumen gabungan foto pelatihan.', '生成培训照片汇总 PDF 失败。')
+      );
+    } finally {
+      setExportingPdfId(null);
     }
   };
 
@@ -406,16 +497,23 @@ export function TrainingCenterPanel() {
     }
   };
 
-  const handleDownloadMaterial = (m: TrainingMaterial) => {
+  const handleDownloadMaterial = async (m: TrainingMaterial) => {
     if (!m.fileUrl) return;
-    const a = document.createElement('a');
-    a.href = m.fileUrl;
-    a.download = m.fileName || `${m.title}.file`;
-    a.target = '_blank';
-    a.rel = 'noreferrer';
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
+    try {
+      const targetUrl = await resolveCloudFileUrl(m.fileUrl, m.mimeType);
+      const a = document.createElement('a');
+      a.href = targetUrl;
+      a.download = m.fileName || `${m.title}.file`;
+      if (!targetUrl.startsWith('blob:') && !targetUrl.startsWith('data:')) {
+        a.target = '_blank';
+        a.rel = 'noreferrer';
+      }
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } catch (err: any) {
+      setErrorMsg(err?.message || tr('Gagal mengunduh materi pelatihan.', '下载培训资料失败。'));
+    }
   };
 
   return (
@@ -681,6 +779,7 @@ export function TrainingCenterPanel() {
                   <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
                     {m.targetGroups.map((g) => {
                       const rep = reportMap.get(`${m.id}_${g}`);
+                      const repPhotos = getReportPhotos(rep);
                       const isVerified = rep?.status === 'VERIFIED';
                       const isSubmitted = rep?.status === 'SUBMITTED';
                       const isRejected = rep?.status === 'REJECTED';
@@ -745,18 +844,44 @@ export function TrainingCenterPanel() {
                               )}
                             </div>
 
-                            {rep?.photoUrl && (
-                              <button
-                                type="button"
-                                onClick={() => setVerifyTarget({ material: m, report: rep })}
-                                className="block w-full rounded-lg overflow-hidden border border-slate-300 hover:opacity-90 cursor-pointer"
-                              >
-                                <img
-                                  src={rep.photoUrl}
-                                  alt={`Foto pelatihan ${g}`}
-                                  className="w-full h-24 object-cover"
-                                />
-                              </button>
+                            {rep && repPhotos.length > 0 && (
+                              <div className="space-y-1">
+                                <div
+                                  className={`grid gap-1 ${
+                                    repPhotos.length === 1
+                                      ? 'grid-cols-1'
+                                      : repPhotos.length === 2
+                                      ? 'grid-cols-2'
+                                      : 'grid-cols-3'
+                                  }`}
+                                >
+                                  {repPhotos.map((src, idx) => (
+                                    <button
+                                      key={`${g}-photo-${idx}`}
+                                      type="button"
+                                      onClick={() => {
+                                        setActiveVerifyPhotoIdx(idx);
+                                        setVerifyNote(rep.verificationNotes || '');
+                                        setVerifyTarget({ material: m, report: rep });
+                                      }}
+                                      className="block w-full rounded-lg overflow-hidden border border-slate-300 hover:opacity-90 cursor-pointer bg-slate-100"
+                                      title={`${tr('Lihat foto', '查看照片')} ${idx + 1}/${repPhotos.length}`}
+                                    >
+                                      <img
+                                        src={src}
+                                        alt={`Foto pelatihan ${g} ${idx + 1}`}
+                                        className={`w-full object-cover ${
+                                          repPhotos.length === 1 ? 'h-24' : 'h-16'
+                                        }`}
+                                      />
+                                    </button>
+                                  ))}
+                                </div>
+                                <div className="text-[10px] font-mono font-semibold text-slate-500 text-right">
+                                  {repPhotos.length}/{MAX_TRAINING_PHOTOS_PER_GROUP}{' '}
+                                  {tr('foto', '张照片')}
+                                </div>
+                              </div>
                             )}
 
                             {rep && (
@@ -782,6 +907,7 @@ export function TrainingCenterPanel() {
                               <button
                                 type="button"
                                 onClick={() => {
+                                  setActiveVerifyPhotoIdx(0);
                                   setVerifyNote(rep.verificationNotes || '');
                                   setVerifyTarget({ material: m, report: rep });
                                 }}
@@ -800,8 +926,13 @@ export function TrainingCenterPanel() {
                                 <Camera className="w-3 h-3" />
                                 <span>
                                   {rep
-                                    ? tr('Ubah Foto', '更新照片')
-                                    : tr('Upload Foto PJ', '上传照片')}
+                                    ? repPhotos.length < MAX_TRAINING_PHOTOS_PER_GROUP
+                                      ? tr(
+                                          `Tambah/Ubah Foto (${repPhotos.length}/3)`,
+                                          `补充/修改 (${repPhotos.length}/3)`
+                                        )
+                                      : tr('Ubah Foto (3/3)', '修改照片 (3/3)')
+                                    : tr('Upload Foto PJ (maks 3)', '上传照片 (最多3张)')}
                                 </span>
                               </button>
                             )}
@@ -810,6 +941,85 @@ export function TrainingCenterPanel() {
                       );
                     })}
                   </div>
+
+                  {/* Combined All-Groups Photo Document Banner */}
+                  {prog.total > 0 && prog.reported === prog.total ? (
+                    <div
+                      className={`mt-1 rounded-xl border p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 ${
+                        prog.verified === prog.total
+                          ? 'bg-emerald-50/90 border-emerald-300'
+                          : 'bg-sky-50/90 border-sky-300'
+                      }`}
+                    >
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <Files
+                          className={`w-5 h-5 shrink-0 mt-0.5 ${
+                            prog.verified === prog.total ? 'text-emerald-700' : 'text-[#2563A6]'
+                          }`}
+                        />
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#102A43]">
+                            {prog.verified === prog.total
+                              ? tr(
+                                  'Dokumen Gabungan Foto Semua Grup Siap (100% Terverifikasi)',
+                                  '全部班组培训照片汇总文档已就绪（100% 已核验）'
+                                )
+                              : tr(
+                                  `Dokumen Gabungan Foto Semua Grup Siap (${prog.verified}/${prog.total} Terverifikasi Admin)`,
+                                  `全部班组培训照片汇总文档已就绪（${prog.verified}/${prog.total} 已核验）`
+                                )}
+                          </div>
+                          <div className="text-[11px] text-slate-600 mt-0.5">
+                            {tr(
+                              'Seluruh foto dari semua grup tergabung dalam 1 file dokumen PDF dengan judul pelatihan di bagian atas.',
+                              '所有班组的培训照片已整合为 1 份 PDF 文档，顶部附完整培训标题。'
+                            )}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setCombinedDocMaterial(m)}
+                          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-[#102A43] text-xs font-semibold cursor-pointer"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>{tr('Lihat Dokumen', '查看汇总')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={exportingPdfId === (m.id || m.title)}
+                          onClick={() => handleExportCombinedPdf(m)}
+                          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer disabled:opacity-60 ${
+                            prog.verified === prog.total
+                              ? 'bg-emerald-700 hover:bg-emerald-800'
+                              : 'bg-[#102A43] hover:bg-[#1b3a5c]'
+                          }`}
+                        >
+                          {exportingPdfId === (m.id || m.title) ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Download className="w-3.5 h-3.5" />
+                          )}
+                          <span>
+                            {exportingPdfId === (m.id || m.title)
+                              ? tr('Membuat PDF...', '正在生成...')
+                              : tr('Unduh PDF Gabungan', '导出汇总 PDF')}
+                          </span>
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="flex items-center gap-2 text-[11px] text-slate-500 pt-0.5">
+                      <Files className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <span>
+                        {tr(
+                          `Dokumen gabungan foto semua grup otomatis tersedia setelah seluruh grup mengunggah foto (${prog.reported}/${prog.total} grup sudah mengunggah).`,
+                          `全部目标班组上传培训照片后，系统将自动生成含培训标题的汇总 PDF 文档（当前 ${prog.reported}/${prog.total} 组已上传）。`
+                        )}
+                      </span>
+                    </div>
+                  )}
                 </div>
               </div>
             );
@@ -1118,27 +1328,65 @@ export function TrainingCenterPanel() {
               </div>
 
               <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  {tr('Foto Pelaksanaan Pelatihan (Wajib) *', '培训现场照片（必填）*')}
-                </label>
-                <input
-                  type="file"
-                  accept="image/*"
-                  onChange={handlePhotoFileChange}
-                  className="w-full text-xs border border-slate-300 rounded-lg p-2 bg-slate-50"
-                />
-                {repProcessingPhoto && (
-                  <p className="text-[11px] text-[#2563A6] mt-1">
-                    {tr('Memproses foto...', '正在压缩处理照片...')}
-                  </p>
-                )}
-                {repPhotoPreview && (
-                  <div className="mt-2 rounded-lg overflow-hidden border border-slate-200">
-                    <img
-                      src={repPhotoPreview}
-                      alt="Pratinjau foto pelatihan"
-                      className="w-full max-h-48 object-cover"
+                <div className="flex items-center justify-between mb-1.5">
+                  <label className="font-semibold text-slate-700">
+                    {tr(
+                      `Foto Pelaksanaan Pelatihan (1–${MAX_TRAINING_PHOTOS_PER_GROUP} foto) *`,
+                      `培训现场照片（1–${MAX_TRAINING_PHOTOS_PER_GROUP} 张）*`
+                    )}
+                  </label>
+                  <span className="font-mono text-[11px] font-semibold text-[#2563A6]">
+                    {repPhotoPreviews.length}/{MAX_TRAINING_PHOTOS_PER_GROUP}
+                  </span>
+                </div>
+
+                {repPhotoPreviews.length < MAX_TRAINING_PHOTOS_PER_GROUP && (
+                  <label className="flex items-center justify-center gap-2 w-full border-2 border-dashed border-slate-300 hover:border-[#2563A6] bg-slate-50 hover:bg-sky-50/50 rounded-xl px-3 py-3 text-xs font-semibold text-[#102A43] cursor-pointer transition-colors">
+                    <Camera className="w-4 h-4 text-[#2563A6]" />
+                    <span>
+                      {repProcessingPhoto
+                        ? tr('Memproses foto...', '正在压缩处理照片...')
+                        : tr(
+                            `Pilih Foto dari Galeri / Dokumen (sisa ${MAX_TRAINING_PHOTOS_PER_GROUP - repPhotoPreviews.length})`,
+                            `从相册/文件选择照片（还可添加 ${MAX_TRAINING_PHOTOS_PER_GROUP - repPhotoPreviews.length} 张）`
+                          )}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      disabled={repProcessingPhoto || repSubmitting}
+                      onChange={handlePhotoFilesChange}
+                      className="hidden"
                     />
+                  </label>
+                )}
+
+                {repPhotoPreviews.length > 0 && (
+                  <div className="grid grid-cols-3 gap-2 mt-2.5">
+                    {repPhotoPreviews.map((src, idx) => (
+                      <div
+                        key={`rep-preview-${idx}`}
+                        className="relative rounded-lg overflow-hidden border border-slate-200 bg-slate-100 group"
+                      >
+                        <img
+                          src={src}
+                          alt={`Pratinjau foto ${idx + 1}`}
+                          className="w-full h-24 object-cover"
+                        />
+                        <span className="absolute bottom-1 left-1 px-1.5 py-0.5 rounded bg-slate-950/70 text-white text-[10px] font-mono">
+                          #{idx + 1}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveReportPhoto(idx)}
+                          title={tr('Hapus foto ini', '移除此照片')}
+                          className="absolute top-1 right-1 p-1 rounded-full bg-red-600 text-white hover:bg-red-700 cursor-pointer shadow-sm"
+                        >
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
                   </div>
                 )}
               </div>
@@ -1169,10 +1417,15 @@ export function TrainingCenterPanel() {
               </button>
               <button
                 type="submit"
-                disabled={repSubmitting || repProcessingPhoto || !repPhotoPreview}
+                disabled={repSubmitting || repProcessingPhoto || repPhotoPreviews.length === 0}
                 className="px-5 py-2 rounded-lg bg-[#2563A6] text-white text-xs font-semibold disabled:opacity-50 cursor-pointer"
               >
-                {repSubmitting ? tr('Mengirim...', '提交中...') : tr('Kirim Bukti Pelatihan', '提交培训证明')}
+                {repSubmitting
+                  ? tr('Mengirim...', '提交中...')
+                  : tr(
+                      `Kirim Bukti (${repPhotoPreviews.length} Foto)`,
+                      `提交证明 (${repPhotoPreviews.length} 张)`
+                    )}
               </button>
             </div>
           </form>
@@ -1180,104 +1433,302 @@ export function TrainingCenterPanel() {
       )}
 
       {/* Photo Viewer & Admin Verification Modal */}
-      {verifyTarget && (
-        <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
-          <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
-            <div className="flex items-start justify-between gap-2">
-              <div>
-                <div className="text-[11px] font-bold text-[#2563A6]">
-                  {verifyTarget.report.groupUnit} ·{' '}
-                  {tr('Laporan Pelatihan', '培训报告')}
+      {verifyTarget && (() => {
+        const photos = getReportPhotos(verifyTarget.report);
+        const safeIdx = Math.min(activeVerifyPhotoIdx, Math.max(0, photos.length - 1));
+        const activePhoto = photos[safeIdx] || '';
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/70 flex items-center justify-center p-4">
+            <div className="bg-white border border-slate-200 rounded-2xl max-w-2xl w-full max-h-[92vh] overflow-y-auto p-6 space-y-4 shadow-2xl">
+              <div className="flex items-start justify-between gap-2">
+                <div>
+                  <div className="text-[11px] font-bold text-[#2563A6]">
+                    {verifyTarget.report.groupUnit} ·{' '}
+                    {tr('Laporan Pelatihan', '培训报告')} · {photos.length}/
+                    {MAX_TRAINING_PHOTOS_PER_GROUP} {tr('Foto', '张照片')}
+                  </div>
+                  <h3 className="font-display font-bold text-base text-[#102A43]">
+                    {verifyTarget.material.title}
+                  </h3>
                 </div>
-                <h3 className="font-display font-bold text-base text-[#102A43]">
-                  {verifyTarget.material.title}
-                </h3>
+                <button
+                  type="button"
+                  onClick={() => setVerifyTarget(null)}
+                  className="text-slate-400 hover:text-slate-700 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setVerifyTarget(null)}
-                className="text-slate-400 hover:text-slate-700 cursor-pointer"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
 
-            <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950 flex justify-center">
-              <img
-                src={verifyTarget.report.photoUrl}
-                alt={`Foto pelatihan ${verifyTarget.report.groupUnit}`}
-                className="max-h-[50vh] object-contain"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-[10.5px] text-slate-500">{tr('Tanggal', '日期')}</div>
-                <div className="font-mono font-bold">{verifyTarget.report.trainingDate}</div>
-              </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
-                <div className="text-[10.5px] text-slate-500">{tr('Peserta', '人数')}</div>
-                <div className="font-mono font-bold">
-                  {verifyTarget.report.participantCount} {tr('Org', '人')}
-                </div>
-              </div>
-              <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 col-span-2">
-                <div className="text-[10.5px] text-slate-500">{tr('Penanggung Jawab', '负责人')}</div>
-                <div className="font-bold truncate">{verifyTarget.report.trainerName}</div>
-              </div>
-            </div>
-
-            {verifyTarget.report.notes && (
-              <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-3">
-                {verifyTarget.report.notes}
-              </p>
-            )}
-
-            {verifyTarget.report.verifiedByName && (
-              <div className="text-xs text-slate-600">
-                {tr('Terakhir diverifikasi oleh:', '审核人:')} <strong>{verifyTarget.report.verifiedByName}</strong>{' '}
-                ({verifyTarget.report.status})
-              </div>
-            )}
-
-            {isAdmin && (
-              <div className="space-y-3 pt-2 border-t border-slate-200">
-                <textarea
-                  rows={2}
-                  value={verifyNote}
-                  maxLength={1000}
-                  onChange={(e) => setVerifyNote(e.target.value)}
-                  placeholder={tr(
-                    'Catatan verifikasi Admin (opsional untuk ACC, disarankan saat minta ulang)...',
-                    '管理员审核备注...'
+              {activePhoto && (
+                <div className="space-y-2">
+                  <div className="rounded-xl overflow-hidden border border-slate-200 bg-slate-950 flex justify-center relative">
+                    <img
+                      src={activePhoto}
+                      alt={`Foto pelatihan ${verifyTarget.report.groupUnit} ${safeIdx + 1}`}
+                      className="max-h-[48vh] object-contain"
+                    />
+                    {photos.length > 1 && (
+                      <span className="absolute bottom-2 right-2 px-2 py-0.5 rounded bg-black/70 text-white text-[11px] font-mono">
+                        {safeIdx + 1} / {photos.length}
+                      </span>
+                    )}
+                  </div>
+                  {photos.length > 1 && (
+                    <div className="flex items-center justify-center gap-2">
+                      {photos.map((src, idx) => (
+                        <button
+                          key={`verify-thumb-${idx}`}
+                          type="button"
+                          onClick={() => setActiveVerifyPhotoIdx(idx)}
+                          className={`rounded-lg overflow-hidden border-2 transition-all cursor-pointer ${
+                            idx === safeIdx
+                              ? 'border-[#2563A6] ring-2 ring-[#2563A6]/30'
+                              : 'border-slate-200 opacity-75 hover:opacity-100'
+                          }`}
+                        >
+                          <img
+                            src={src}
+                            alt={`Thumb ${idx + 1}`}
+                            className="w-20 h-14 object-cover"
+                          />
+                        </button>
+                      ))}
+                    </div>
                   )}
-                  className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
-                />
-                <div className="flex flex-wrap justify-end gap-2">
+                </div>
+              )}
+
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-[10.5px] text-slate-500">{tr('Tanggal', '日期')}</div>
+                  <div className="font-mono font-bold">{verifyTarget.report.trainingDate}</div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200">
+                  <div className="text-[10.5px] text-slate-500">{tr('Peserta', '人数')}</div>
+                  <div className="font-mono font-bold">
+                    {verifyTarget.report.participantCount} {tr('Org', '人')}
+                  </div>
+                </div>
+                <div className="p-2.5 rounded-lg bg-slate-50 border border-slate-200 col-span-2">
+                  <div className="text-[10.5px] text-slate-500">{tr('Penanggung Jawab', '负责人')}</div>
+                  <div className="font-bold truncate">{verifyTarget.report.trainerName}</div>
+                </div>
+              </div>
+
+              {verifyTarget.report.notes && (
+                <p className="text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg p-3">
+                  {verifyTarget.report.notes}
+                </p>
+              )}
+
+              {verifyTarget.report.verifiedByName && (
+                <div className="text-xs text-slate-600">
+                  {tr('Terakhir diverifikasi oleh:', '审核人:')} <strong>{verifyTarget.report.verifiedByName}</strong>{' '}
+                  ({verifyTarget.report.status})
+                </div>
+              )}
+
+              {isAdmin && (
+                <div className="space-y-3 pt-2 border-t border-slate-200">
+                  <textarea
+                    rows={2}
+                    value={verifyNote}
+                    maxLength={1000}
+                    onChange={(e) => setVerifyNote(e.target.value)}
+                    placeholder={tr(
+                      'Catatan verifikasi Admin (opsional untuk ACC, disarankan saat minta ulang)...',
+                      '管理员审核备注...'
+                    )}
+                    className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
+                  />
+                  <div className="flex flex-wrap justify-end gap-2">
+                    <button
+                      type="button"
+                      disabled={verifying}
+                      onClick={() => handleVerifyDecision('REJECTED')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <XCircle className="w-4 h-4" />
+                      <span>{tr('Belum Sesuai / Minta Ulang', '退回重训')}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={verifying}
+                      onClick={() => handleVerifyDecision('VERIFIED')}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="w-4 h-4" />
+                      <span>{tr('Verifikasi Sudah Dilatih (100%)', '确认已完成培训 (100%)')}</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Unified Combined Photo Document Modal (All Groups Merged Under Training Title) */}
+      {combinedDocMaterial && (() => {
+        const items = getMaterialGroupReports(combinedDocMaterial);
+        const totalParticipants = items.reduce(
+          (sum, x) => sum + (Number(x.report.participantCount) || 0),
+          0
+        );
+        const totalPhotos = items.reduce((sum, x) => sum + getReportPhotos(x.report).length, 0);
+        const verifiedGroups = items.filter((x) => x.report.status === 'VERIFIED').length;
+
+        return (
+          <div className="fixed inset-0 z-50 bg-slate-950/75 flex items-center justify-center p-3 sm:p-5">
+            <div className="bg-white border border-slate-200 rounded-2xl max-w-4xl w-full max-h-[94vh] flex flex-col overflow-hidden shadow-2xl">
+              {/* Top Modal Toolbar */}
+              <div className="px-4 sm:px-5 py-3 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[#102A43]">
+                  <Files className="w-4 h-4 text-[#2563A6]" />
+                  <span>
+                    {tr(
+                      'Pratinjau Dokumen Gabungan Foto Pelatihan',
+                      '全部班组培训照片汇总文档预览'
+                    )}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2">
                   <button
                     type="button"
-                    disabled={verifying}
-                    onClick={() => handleVerifyDecision('REJECTED')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    disabled={exportingPdfId === (combinedDocMaterial.id || combinedDocMaterial.title)}
+                    onClick={() => handleExportCombinedPdf(combinedDocMaterial)}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1b3a5c] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
                   >
-                    <XCircle className="w-4 h-4" />
-                    <span>{tr('Belum Sesuai / Minta Ulang', '退回重训')}</span>
+                    {exportingPdfId === (combinedDocMaterial.id || combinedDocMaterial.title) ? (
+                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                    ) : (
+                      <Download className="w-3.5 h-3.5" />
+                    )}
+                    <span>{tr('Unduh PDF Gabungan', '导出汇总 PDF')}</span>
                   </button>
                   <button
                     type="button"
-                    disabled={verifying}
-                    onClick={() => handleVerifyDecision('VERIFIED')}
-                    className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+                    onClick={() => setCombinedDocMaterial(null)}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-800 hover:bg-slate-200 cursor-pointer"
                   >
-                    <CheckCircle2 className="w-4 h-4" />
-                    <span>{tr('Verifikasi Sudah Dilatih (100%)', '确认已完成培训 (100%)')}</span>
+                    <X className="w-5 h-5" />
                   </button>
                 </div>
               </div>
-            )}
+
+              {/* Unified Document Sheet */}
+              <div className="flex-1 overflow-y-auto p-4 sm:p-6 bg-slate-100">
+                <div className="bg-white border border-slate-200 rounded-xl overflow-hidden shadow-sm max-w-3xl mx-auto">
+                  {/* Document Title Header at Top */}
+                  <div className="bg-gradient-to-r from-[#0B1F33] via-[#102A43] to-[#19456E] border-b-4 border-sky-400 p-5 sm:p-6 text-white space-y-2.5">
+                    <div className="text-[11px] font-bold tracking-wider text-sky-300 uppercase">
+                      {tr(
+                        'PT. TTRI · DIVISI QM-GP — DOKUMENTASI GABUNGAN FOTO PELATIHAN',
+                        'PT. TTRI · QM-GP 部门 — 各班组培训照片汇总档案'
+                      )}
+                    </div>
+                    <h2 className="font-display font-bold text-lg sm:text-xl leading-snug">
+                      {combinedDocMaterial.title}
+                    </h2>
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-200 bg-white/10 rounded-lg px-3 py-2">
+                      <span>
+                        {tr('Target', '计划日期')}: <strong>{combinedDocMaterial.targetDate}</strong>
+                      </span>
+                      <span>
+                        {tr('Grup', '班组')}: <strong>{items.length}/{combinedDocMaterial.targetGroups.length}</strong>
+                      </span>
+                      <span>
+                        {tr('Terverifikasi', '已核验')}: <strong>{verifiedGroups}/{combinedDocMaterial.targetGroups.length}</strong>
+                      </span>
+                      <span>
+                        {tr('Total Peserta', '总人数')}: <strong>{totalParticipants}</strong>
+                      </span>
+                      <span>
+                        {tr('Total Foto', '照片总数')}: <strong>{totalPhotos}</strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Every Group's Section & Photos */}
+                  <div className="p-4 sm:p-6 space-y-5">
+                    {items.map(({ groupUnit, report }) => {
+                      const photos = getReportPhotos(report);
+                      const isVerified = report.status === 'VERIFIED';
+                      return (
+                        <div
+                          key={groupUnit}
+                          className="border border-slate-200 rounded-xl overflow-hidden"
+                        >
+                          <div
+                            className={`px-4 py-2.5 border-b flex flex-wrap items-center justify-between gap-2 ${
+                              isVerified
+                                ? 'bg-emerald-50 border-emerald-200 border-l-4 border-l-emerald-600'
+                                : 'bg-amber-50 border-amber-200 border-l-4 border-l-amber-500'
+                            }`}
+                          >
+                            <div>
+                              <div className="font-display font-bold text-sm text-[#102A43]">
+                                {groupUnit}
+                              </div>
+                              <div className="text-[11px] text-slate-600">
+                                {report.trainingDate} · {report.participantCount} {tr('Org', '人')} ·{' '}
+                                {tr('PJ:', '负责人:')} {report.trainerName}
+                              </div>
+                            </div>
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10.5px] font-bold text-white ${
+                                isVerified ? 'bg-emerald-600' : 'bg-amber-600'
+                              }`}
+                            >
+                              {isVerified
+                                ? tr(`TERVERIFIKASI · ${photos.length} Foto`, `已核验 · ${photos.length} 张`)
+                                : tr(`MENUNGGU ACC · ${photos.length} Foto`, `待核验 · ${photos.length} 张`)}
+                            </span>
+                          </div>
+
+                          {report.notes && (
+                            <div className="px-4 py-2 bg-slate-50 border-b border-slate-200 text-xs text-slate-600">
+                              {tr('Catatan', '备注')}: {report.notes}
+                            </div>
+                          )}
+
+                          <div
+                            className={`p-3 grid gap-3 ${
+                              photos.length === 1
+                                ? 'grid-cols-1 max-w-md mx-auto'
+                                : photos.length === 2
+                                ? 'grid-cols-1 sm:grid-cols-2'
+                                : 'grid-cols-1 sm:grid-cols-3'
+                            }`}
+                          >
+                            {photos.map((src, idx) => (
+                              <figure
+                                key={`${groupUnit}-doc-img-${idx}`}
+                                className="rounded-lg overflow-hidden border border-slate-200 bg-slate-50"
+                              >
+                                <img
+                                  src={src}
+                                  alt={`${groupUnit} Foto ${idx + 1}`}
+                                  className="w-full h-44 object-contain bg-slate-100"
+                                />
+                                <figcaption className="text-[10.5px] text-center text-slate-500 py-1 font-mono bg-white border-t border-slate-100">
+                                  {groupUnit} · {tr('Foto', '照片')} {idx + 1}/{photos.length}
+                                </figcaption>
+                              </figure>
+                            ))}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       <ConfirmDeleteModal
         open={Boolean(deleteTarget)}

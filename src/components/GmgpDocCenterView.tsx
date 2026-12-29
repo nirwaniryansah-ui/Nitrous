@@ -33,6 +33,7 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { AutoText } from './AutoText';
+import { isChunkedCloudUrl, resolveCloudFileUrl } from '../lib/cloudFileStore';
 import { listUsers } from '../lib/dbService';
 import {
   deleteGmgpDocument,
@@ -157,6 +158,9 @@ export function GmgpDocumentCenterView() {
     profile?.role === 'Admin Statistik' ||
     profile?.role === 'Penanggung Jawab' ||
     profile?.role === 'Wakil Penanggung Jawab';
+  const canAdminVerifyAttendance =
+    profile?.role === 'Administrator' ||
+    profile?.role === 'Admin Statistik';
   const canApproveAttendance =
     profile?.role === 'Administrator' ||
     profile?.role === 'Supervisor';
@@ -306,16 +310,20 @@ export function GmgpDocumentCenterView() {
 
     try {
       if (targetUrl) {
-        if (targetUrl.startsWith('data:')) {
+        const resolvedUrl = isChunkedCloudUrl(targetUrl)
+          ? await resolveCloudFileUrl(targetUrl, docItem.mimeType)
+          : targetUrl;
+
+        if (resolvedUrl.startsWith('data:') || resolvedUrl.startsWith('blob:')) {
           const a = document.createElement('a');
-          a.href = targetUrl;
+          a.href = resolvedUrl;
           a.download = targetName;
           document.body.appendChild(a);
           a.click();
           a.remove();
         } else {
           try {
-            const res = await fetch(targetUrl);
+            const res = await fetch(resolvedUrl);
             if (!res.ok) throw new Error('HTTP error');
             const blob = await res.blob();
             const objUrl = URL.createObjectURL(blob);
@@ -973,6 +981,7 @@ export function GmgpDocumentCenterView() {
       {activeTab === 'attendance' && (
         <MonthlyAttendancePanel
           canEdit={canEditAttendance}
+          canAdminVerify={canAdminVerifyAttendance}
           canApprove={canApproveAttendance}
         />
       )}

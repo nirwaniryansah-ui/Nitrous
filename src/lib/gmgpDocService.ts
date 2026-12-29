@@ -22,6 +22,12 @@ import {
   uploadBytesResumable,
 } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
+import {
+  MAX_CHUNKED_FILE_BYTES,
+  deleteCloudFileChunks,
+  isChunkedCloudUrl,
+  uploadFileAsFirestoreChunks,
+} from './cloudFileStore';
 import { recordActivityLog, recordApproval } from './dbService';
 import {
   GMGP_DIVISION_CODE,
@@ -43,7 +49,8 @@ import {
 } from '../types/qmgp';
 
 const MAX_STORAGE_FILE_BYTES = 25 * 1024 * 1024; // 25 MB cloud storage limit
-const MAX_INLINE_FALLBACK_BYTES = 340 * 1024; // ~340 KB base64 fallback only if storage unavailable
+const MAX_INLINE_FALLBACK_BYTES = 320 * 1024; // ~320 KB direct inline base64 fallback
+let storageUnavailableInSession = false;
 
 function extractTimestampMs(ts: unknown): number {
   if (!ts) return 0;
@@ -83,7 +90,7 @@ export interface UploadedCloudFile {
   storagePath?: string;
   fileSize: number;
   mimeType: string;
-  storageProvider: 'firebase-storage' | 'inline-cloud';
+  storageProvider: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks';
 }
 
 // --- Cloud Storage Upload & Delete ---
@@ -102,6 +109,49 @@ export async function uploadGmgpDocumentFile(
     /[^\w.\-() ]+/g,
     '_'
   );
+
+  const fallbackToFirestore = async (): Promise<UploadedCloudFile> => {
+    if (file.size <= MAX_INLINE_FALLBACK_BYTES) {
+      const dataUrl = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result || ''));
+        reader.onerror = () => reject(new Error('Gagal membaca berkas dokumen.'));
+        reader.readAsDataURL(file);
+      });
+      if (dataUrl.length <= 480000) {
+        onProgress?.(100);
+        return {
+          fileName: cleanFileName,
+          fileUrl: dataUrl,
+          fileSize: file.size,
+          mimeType: file.type || 'application/octet-stream',
+          storageProvider: 'inline-cloud',
+        };
+      }
+    }
+
+    if (file.size <= MAX_CHUNKED_FILE_BYTES) {
+      const chunked = await uploadFileAsFirestoreChunks(file, documentId, onProgress);
+      return {
+        fileName: chunked.fileName,
+        fileUrl: chunked.fileUrl,
+        storagePath: chunked.storagePath,
+        fileSize: chunked.fileSize,
+        mimeType: chunked.mimeType,
+        storageProvider: 'firestore-chunks',
+      };
+    }
+
+    throw new Error(
+      `Ukuran file ${(file.size / (1024 * 1024)).toFixed(1)} MB melebihi batas unggah langsung 8 MB. Untuk file besar, unggah ke Google Drive / YouTube lalu tempel tautannya.`
+    );
+  };
+
+  // Skip repeated doomed Storage attempts once detected as inactive in this session
+  if (storageUnavailableInSession) {
+    return fallbackToFirestore();
+  }
+
   const safeStorageFileName = `${Date.now()}_${cleanFileName.replace(/\s+/g, '_')}`;
   const storagePath = `gmgp_documents/${documentId}/${safeStorageFileName}`;
   const storageRef = ref(storage, storagePath);
@@ -119,7 +169,7 @@ export async function uploadGmgpDocumentFile(
           // ignore
         }
         reject(new Error('STORAGE_TIMEOUT'));
-      }, 25000);
+      }, 10000);
 
       task.on(
         'state_changed',
@@ -157,51 +207,19 @@ export async function uploadGmgpDocumentFile(
     const errCode = String(err?.code || '');
     const errMsg = String(err?.message || '');
 
-    // For tiny files when Firebase Storage bucket rules are not yet deployed, keep cloud persistence honest & working
-    if (
-      file.size <= MAX_INLINE_FALLBACK_BYTES &&
-      (errMsg === 'STORAGE_TIMEOUT' ||
-        errCode === 'storage/retry-limit-exceeded' ||
-        errCode === 'storage/unknown')
-    ) {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result || ''));
-        reader.onerror = () => reject(new Error('Gagal membaca berkas dokumen.'));
-        reader.readAsDataURL(file);
-      });
-      if (dataUrl.length <= 480000) {
-        onProgress?.(100);
-        return {
-          fileName: cleanFileName,
-          fileUrl: dataUrl,
-          fileSize: file.size,
-          mimeType: file.type || 'application/octet-stream',
-          storageProvider: 'inline-cloud',
-        };
-      }
+    const shouldFallbackToFirestore =
+      errMsg === 'STORAGE_TIMEOUT' ||
+      errCode === 'storage/unknown' ||
+      errCode === 'storage/bucket-not-found' ||
+      errCode === 'storage/retry-limit-exceeded' ||
+      errCode === 'storage/unauthorized' ||
+      errCode === 'storage/unauthenticated';
+
+    if (shouldFallbackToFirestore) {
+      storageUnavailableInSession = true;
+      return fallbackToFirestore();
     }
 
-    if (errCode === 'storage/unknown' || errCode === 'storage/bucket-not-found') {
-      throw new Error(
-        'Layanan Firebase Storage belum aktif pada paket Firebase proyek ini. Untuk file > 340 KB, simpan file di Google Drive/cloud lalu tempel tautannya, atau aktifkan Firebase Storage di Firebase Console.'
-      );
-    }
-    if (errCode === 'storage/unknown' || errCode === 'storage/bucket-not-found') {
-      throw new Error(
-        'Layanan Firebase Storage belum aktif pada paket Firebase proyek ini. Untuk file > 340 KB, simpan file di Google Drive/cloud lalu tempel tautannya, atau aktifkan Firebase Storage di Firebase Console.'
-      );
-    }
-    if (errCode === 'storage/unauthorized' || errCode === 'storage/unauthenticated') {
-      throw new Error(
-        'Akses unggah ke Firebase Storage ditolak. Pastikan aturan Firebase Storage (storage.rules) sudah diaktifkan pada proyek Firebase Console Anda.'
-      );
-    }
-    if (errMsg === 'STORAGE_TIMEOUT' || errCode === 'storage/retry-limit-exceeded') {
-      throw new Error(
-        'Unggah ke Firebase Storage melewati batas waktu. Pastikan koneksi stabil dan layanan Firebase Storage sudah aktif di Firebase Console.'
-      );
-    }
     throw new Error(errMsg || 'Gagal mengunggah berkas ke penyimpanan cloud.');
   }
 }
@@ -884,7 +902,9 @@ export async function deleteGmgpDocument(
   if (!docItem.id) throw new Error('ID dokumen tidak valid.');
   try {
     await deleteDoc(doc(db, 'gmgp_documents', docItem.id));
-    if (docItem.storagePath) {
+    if (docItem.storageProvider === 'firestore-chunks' || isChunkedCloudUrl(docItem.fileUrl)) {
+      await deleteCloudFileChunks(docItem.fileUrl);
+    } else if (docItem.storagePath) {
       await deleteGmgpStorageFile(docItem.storagePath);
     }
     await recordGmgpDocLog({

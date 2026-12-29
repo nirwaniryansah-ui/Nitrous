@@ -963,13 +963,14 @@ service cloud.firestore {
             'position', 'skillLevel', 'createdBy', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'organizationId', 'fullName', 'idCardNumber', 'groupUnit',
+            'organizationId', 'fullName', 'idCardNumber', 'divisionOrigin', 'groupUnit',
             'position', 'skillLevel', 'photoUrl', 'notes',
             'createdBy', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
           && data.fullName is string && data.fullName.size() >= 2 && data.fullName.size() <= 120
           && data.idCardNumber is string && data.idCardNumber.size() >= 2 && data.idCardNumber.size() <= 60
+          && (!('divisionOrigin' in data) || (data.divisionOrigin is string && data.divisionOrigin.size() <= 100))
           && data.groupUnit in [
             'PIMPINAN', 'CADANGAN KEAHLIAN', 'KARYAWAN MULTITALENTA',
             'GRUP A', 'GRUP B', 'GRUP C'
@@ -1131,7 +1132,7 @@ service cloud.firestore {
           && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400))
           && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0))
           && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 150))
-          && (!('storageProvider' in data) || data.storageProvider in ['firebase-storage', 'inline-cloud', 'none'])
+          && (!('storageProvider' in data) || data.storageProvider in ['firebase-storage', 'inline-cloud', 'firestore-chunks', 'none'])
           && (!('rejectionReason' in data) || (data.rejectionReason is string && data.rejectionReason.size() <= 1000))
           && (!('approvedBy' in data) || (data.approvedBy is string && data.approvedBy.size() <= 128))
           && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
@@ -1575,8 +1576,8 @@ service cloud.firestore {
     }
 
     // 24. Monthly Attendance Sheets (Pusat Dokumen Divisi — Absensi Bulanan 20->20 + REGULER)
-    // Edit: Admin, Admin Statistik, Penanggung Jawab, Wakil Penanggung Jawab
-    // ACC Keseluruhan: Supervisor (and Administrator fallback)
+    // 4-Stage Flow: DRAFT -> PJ_SUBMITTED (locked) -> ADMIN_VERIFIED (locked) -> APPROVED (final)
+    // Admin rejection (ADMIN_REJECTED) or Supervisor rejection (REJECTED) unlocks portal for PJ revision.
     match /monthly_attendance/{sheetId} {
       function isValidMonthlyAttendance(data) {
         return data.keys().hasAll([
@@ -1588,8 +1589,10 @@ service cloud.firestore {
             'records', 'includedMemberIds', 'excludedMemberIds', 'manualMembers',
             'customRedDates', 'removedRedDates',
             'shiftOverrides', 'employeeAliases', 'notes',
-            'approvalStatus', 'approvedBy', 'approvedByName',
-            'approvedByRole', 'approvedAt', 'approvalNotes',
+            'approvalStatus',
+            'pjApprovedBy', 'pjApprovedByName', 'pjApprovedByRole', 'pjApprovedAt', 'pjNotes',
+            'adminVerifiedBy', 'adminVerifiedByName', 'adminVerifiedAt', 'adminNotes',
+            'approvedBy', 'approvedByName', 'approvedByRole', 'approvedAt', 'approvalNotes',
             'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
@@ -1617,7 +1620,18 @@ service cloud.firestore {
           && (!('shiftOverrides' in data) || (data.shiftOverrides is map && data.shiftOverrides.size() <= 45))
           && (!('employeeAliases' in data) || (data.employeeAliases is map && data.employeeAliases.size() <= 150))
           && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
-          && (!('approvalStatus' in data) || data.approvalStatus in ['DRAFT', 'APPROVED', 'REJECTED'])
+          && (!('approvalStatus' in data) || data.approvalStatus in [
+            'DRAFT', 'PJ_SUBMITTED', 'ADMIN_VERIFIED', 'ADMIN_REJECTED', 'APPROVED', 'REJECTED'
+          ])
+          && (!('pjApprovedBy' in data) || isValidId(data.pjApprovedBy))
+          && (!('pjApprovedByName' in data) || (data.pjApprovedByName is string && data.pjApprovedByName.size() <= 120))
+          && (!('pjApprovedByRole' in data) || (data.pjApprovedByRole is string && data.pjApprovedByRole.size() <= 60))
+          && (!('pjApprovedAt' in data) || (data.pjApprovedAt is string && data.pjApprovedAt.size() <= 40))
+          && (!('pjNotes' in data) || (data.pjNotes is string && data.pjNotes.size() <= 1000))
+          && (!('adminVerifiedBy' in data) || isValidId(data.adminVerifiedBy))
+          && (!('adminVerifiedByName' in data) || (data.adminVerifiedByName is string && data.adminVerifiedByName.size() <= 120))
+          && (!('adminVerifiedAt' in data) || (data.adminVerifiedAt is string && data.adminVerifiedAt.size() <= 40))
+          && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1000))
           && (!('approvedBy' in data) || isValidId(data.approvedBy))
           && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
           && (!('approvedByRole' in data) || (data.approvedByRole is string && data.approvedByRole.size() <= 60))
@@ -1639,6 +1653,11 @@ service cloud.firestore {
           || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
       }
 
+      function isExistingEditable() {
+        return !('approvalStatus' in existing())
+          || existing().approvalStatus in ['DRAFT', 'ADMIN_REJECTED', 'REJECTED'];
+      }
+
       allow get: if isValidId(sheetId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(sheetId)
@@ -1647,7 +1666,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (canEditMonthlyAttendance() && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT'))
+          (canEditMonthlyAttendance() && (!('approvalStatus' in incoming()) || incoming().approvalStatus in ['DRAFT', 'PJ_SUBMITTED']))
           || (canApproveMonthlyAttendance() && incoming().approvalStatus in ['APPROVED', 'REJECTED'] && incoming().approvedBy == request.auth.uid)
         );
       allow update: if isValidId(sheetId)
@@ -1658,8 +1677,40 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
         && (
+          // Stage 1: Edit draft data (only when unlocked: DRAFT / ADMIN_REJECTED / REJECTED)
           (
+            canEditMonthlyAttendance()
+            && isExistingEditable()
+            && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT')
+          )
+          // Stage 1 -> 2: PJ approves & locks sheet for Admin verification
+          || (
+            canEditMonthlyAttendance()
+            && isExistingEditable()
+            && incoming().approvalStatus == 'PJ_SUBMITTED'
+            && incoming().pjApprovedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus', 'pjApprovedBy', 'pjApprovedByName',
+              'pjApprovedByRole', 'pjApprovedAt', 'pjNotes',
+              'updatedBy', 'updatedByName', 'updatedAt'
+            ])
+          )
+          // Stage 2 -> 3 (or back to 1): Admin verifies (forward to Supervisor) or rejects (auto-unlock for PJ)
+          || (
+            isAdminOrAdminStatistik()
+            && existing().approvalStatus == 'PJ_SUBMITTED'
+            && incoming().approvalStatus in ['ADMIN_VERIFIED', 'ADMIN_REJECTED']
+            && incoming().adminVerifiedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus', 'adminVerifiedBy', 'adminVerifiedByName',
+              'adminVerifiedAt', 'adminNotes',
+              'updatedBy', 'updatedByName', 'updatedAt'
+            ])
+          )
+          // Stage 3 -> 4 (or back to 1): Supervisor final ACC or return for revision
+          || (
             canApproveMonthlyAttendance()
+            && existing().approvalStatus == 'ADMIN_VERIFIED'
             && incoming().approvalStatus in ['APPROVED', 'REJECTED']
             && incoming().approvedBy == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
@@ -1667,10 +1718,6 @@ service cloud.firestore {
               'approvedByRole', 'approvedAt', 'approvalNotes',
               'updatedBy', 'updatedByName', 'updatedAt'
             ])
-          )
-          || (
-            canEditMonthlyAttendance()
-            && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT')
           )
         );
       allow delete: if isValidId(sheetId) && isAdminOrAdminStatistik();
@@ -1703,7 +1750,7 @@ service cloud.firestore {
           && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400))
           && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0))
           && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 150))
-          && data.storageProvider in ['firebase-storage', 'inline-cloud', 'external-link']
+          && data.storageProvider in ['firebase-storage', 'inline-cloud', 'firestore-chunks', 'external-link']
           && isValidId(data.createdBy)
           && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
           && data.createdAt is timestamp
@@ -1729,6 +1776,24 @@ service cloud.firestore {
 
     // 26. Training Center Completion Reports (mandatory photo from PJ/WPJ, verified by Admin)
     match /training_reports/{reportId} {
+      function isValidTrainingPhotoList(urls) {
+        return urls is list
+          && urls.size() >= 1
+          && urls.size() <= 3
+          && urls[0] is string && urls[0].size() >= 10 && urls[0].size() <= 200000
+          && (urls.size() < 2 || (urls[1] is string && urls[1].size() >= 10 && urls[1].size() <= 200000))
+          && (urls.size() < 3 || (urls[2] is string && urls[2].size() >= 10 && urls[2].size() <= 200000));
+      }
+
+      function isValidTrainingPhotoNames(names) {
+        return names is list
+          && names.size() >= 1
+          && names.size() <= 3
+          && names[0] is string && names[0].size() <= 200
+          && (names.size() < 2 || (names[1] is string && names[1].size() <= 200))
+          && (names.size() < 3 || (names[2] is string && names[2].size() <= 200));
+      }
+
       function isValidTrainingReport(data) {
         return data.keys().hasAll([
             'organizationId', 'materialId', 'materialTitle', 'groupUnit',
@@ -1739,7 +1804,7 @@ service cloud.firestore {
           && data.keys().hasOnly([
             'organizationId', 'materialId', 'materialTitle', 'groupUnit',
             'trainingDate', 'participantCount', 'trainerName', 'notes',
-            'photoUrl', 'photoFileName', 'status',
+            'photoUrl', 'photoFileName', 'photoUrls', 'photoFileNames', 'status',
             'submittedBy', 'submittedByName', 'submittedByRole', 'submittedAt',
             'verifiedBy', 'verifiedByName', 'verifiedAt', 'verificationNotes',
             'createdAt', 'updatedAt'
@@ -1754,6 +1819,8 @@ service cloud.firestore {
           && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
           && data.photoUrl is string && data.photoUrl.size() >= 10 && data.photoUrl.size() <= 450000
           && (!('photoFileName' in data) || (data.photoFileName is string && data.photoFileName.size() <= 200))
+          && (!('photoUrls' in data) || isValidTrainingPhotoList(data.photoUrls))
+          && (!('photoFileNames' in data) || isValidTrainingPhotoNames(data.photoFileNames))
           && data.status in ['SUBMITTED', 'VERIFIED', 'REJECTED']
           && isValidId(data.submittedBy)
           && data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 120
@@ -1800,6 +1867,47 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(reportId) && isAdminOrAdminStatistik();
+    }
+
+    // 27. Chunked Cloud File Storage (immutable base64 chunks up to 8 MB, no Firebase Storage required)
+    match /cloud_file_chunks/{chunkId} {
+      function isValidCloudFileChunk(data) {
+        return data.keys().hasAll([
+            'organizationId', 'fileId', 'ownerId', 'chunkIndex', 'totalChunks',
+            'fileName', 'mimeType', 'data', 'uploadedBy', 'createdAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'fileId', 'ownerId', 'chunkIndex', 'totalChunks',
+            'fileName', 'mimeType', 'data', 'uploadedBy', 'createdAt'
+          ])
+          && isValidOrg(data)
+          && isValidId(data.fileId)
+          && isValidId(data.ownerId)
+          && data.chunkIndex is int && data.chunkIndex >= 0 && data.chunkIndex <= 30
+          && data.totalChunks is int && data.totalChunks >= 1 && data.totalChunks <= 30
+          && data.fileName is string && data.fileName.size() >= 1 && data.fileName.size() <= 200
+          && data.mimeType is string && data.mimeType.size() >= 1 && data.mimeType.size() <= 150
+          && data.data is string && data.data.size() >= 1 && data.data.size() <= 500000
+          && isValidId(data.uploadedBy)
+          && data.createdAt is timestamp;
+      }
+
+      allow get: if isValidId(chunkId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(chunkId)
+        && isValidCloudFileChunk(incoming())
+        && (
+          isAdminOrAdminStatistik()
+          || gmgpDocRole() in ['Administrator', 'Pengelola Dokumen']
+        )
+        && incoming().uploadedBy == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isValidId(chunkId)
+        && (
+          isAdminOrAdminStatistik()
+          || (isActiveUser() && existing().uploadedBy == request.auth.uid)
+        );
     }
   }
 }

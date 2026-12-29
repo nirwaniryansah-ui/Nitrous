@@ -468,7 +468,7 @@ export interface GmgpDocument {
   storagePath?: string;
   fileSize?: number;
   mimeType?: string;
-  storageProvider?: 'firebase-storage' | 'inline-cloud' | 'none';
+  storageProvider?: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks' | 'none';
   rejectionReason?: string;
   approvedBy?: string;
   approvedByName?: string;
@@ -1651,6 +1651,7 @@ export interface OrgMember {
   organizationId: typeof ORG_ID;
   fullName: string;
   idCardNumber: string;
+  divisionOrigin?: string;
   groupUnit: OrgGroupUnit;
   position: OrgPosition;
   skillLevel: OrgSkillLevel;
@@ -1895,7 +1896,13 @@ export type AttendanceShiftOverride =
 
 export type AttendanceGroupUnit = 'GRUP A' | 'GRUP B' | 'GRUP C' | 'REGULER';
 
-export type AttendanceApprovalStatus = 'DRAFT' | 'APPROVED' | 'REJECTED';
+export type AttendanceApprovalStatus =
+  | 'DRAFT'
+  | 'PJ_SUBMITTED'
+  | 'ADMIN_VERIFIED'
+  | 'ADMIN_REJECTED'
+  | 'APPROVED'
+  | 'REJECTED';
 
 export interface ManualAttendanceMember {
   id: string;
@@ -1928,8 +1935,18 @@ export interface MonthlyAttendanceDoc {
   employeeAliases?: Record<string, string>;
   // Optional notes for the monthly sheet
   notes?: string;
-  // Supervisor ACC (overall approval) metadata
+  // Multi-stage approval: DRAFT -> PJ_SUBMITTED (locked) -> ADMIN_VERIFIED (locked) -> APPROVED (final)
+  // Rejection at Admin (ADMIN_REJECTED) or Supervisor (REJECTED) automatically unlocks portal for PJ revision.
   approvalStatus?: AttendanceApprovalStatus;
+  pjApprovedBy?: string;
+  pjApprovedByName?: string;
+  pjApprovedByRole?: string;
+  pjApprovedAt?: string;
+  pjNotes?: string;
+  adminVerifiedBy?: string;
+  adminVerifiedByName?: string;
+  adminVerifiedAt?: string;
+  adminNotes?: string;
   approvedBy?: string;
   approvedByName?: string;
   approvedByRole?: string;
@@ -1968,7 +1985,7 @@ export interface TrainingMaterial {
   storagePath?: string;
   fileSize?: number;
   mimeType?: string;
-  storageProvider: 'firebase-storage' | 'inline-cloud' | 'external-link';
+  storageProvider: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks' | 'external-link';
   createdBy: string;
   createdByName: string;
   createdAt?: unknown;
@@ -1987,6 +2004,8 @@ export interface TrainingReport {
   notes?: string;
   photoUrl: string;
   photoFileName?: string;
+  photoUrls?: string[];
+  photoFileNames?: string[];
   status: TrainingReportStatus;
   submittedBy: string;
   submittedByName: string;

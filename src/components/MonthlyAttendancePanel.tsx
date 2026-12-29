@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   Calendar,
   CheckCircle2,
   ChevronLeft,
@@ -8,10 +9,12 @@ import {
   Download,
   Edit3,
   Info,
+  Lock,
   RefreshCw,
   RotateCcw,
   Save,
   Search,
+  Send,
   ShieldCheck,
   Trash2,
   UserPlus,
@@ -26,6 +29,8 @@ import {
   decideMonthlyAttendanceApproval,
   getMonthlyAttendanceSheet,
   saveMonthlyAttendanceSheet,
+  submitMonthlyAttendanceByPj,
+  verifyMonthlyAttendanceByAdmin,
 } from '../lib/attendanceService';
 import {
   ATTENDANCE_GROUPS,
@@ -61,10 +66,15 @@ import {
 
 interface MonthlyAttendancePanelProps {
   canEdit: boolean;
+  canAdminVerify: boolean;
   canApprove: boolean;
 }
 
-export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendancePanelProps) {
+export function MonthlyAttendancePanel({
+  canEdit,
+  canAdminVerify,
+  canApprove,
+}: MonthlyAttendancePanelProps) {
   const { profile } = useAuth();
   const { tr, lang } = useLanguage();
 
@@ -94,6 +104,13 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
     employeeAliases: Record<string, string>;
     notes: string;
     approvalStatus: AttendanceApprovalStatus;
+    pjApprovedByName: string;
+    pjApprovedByRole: string;
+    pjApprovedAt: string;
+    pjNotes: string;
+    adminVerifiedByName: string;
+    adminVerifiedAt: string;
+    adminNotes: string;
     approvedByName: string;
     approvedByRole: string;
     approvedAt: string;
@@ -112,6 +129,13 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
     employeeAliases: {},
     notes: '',
     approvalStatus: 'DRAFT',
+    pjApprovedByName: '',
+    pjApprovedByRole: '',
+    pjApprovedAt: '',
+    pjNotes: '',
+    adminVerifiedByName: '',
+    adminVerifiedAt: '',
+    adminNotes: '',
     approvedByName: '',
     approvedByRole: '',
     approvedAt: '',
@@ -151,11 +175,29 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   const [aliasTarget, setAliasTarget] = useState<AttendanceRosterEntry | null>(null);
   const [aliasInput, setAliasInput] = useState<string>('');
 
+  // PJ Lock/Submit modal
+  const [pjSubmitModalOpen, setPjSubmitModalOpen] = useState<boolean>(false);
+  const [pjNoteInput, setPjNoteInput] = useState<string>('');
+  const [pjSubmitting, setPjSubmitting] = useState<boolean>(false);
+
+  // Admin Verify / Reject modal
+  const [adminDecisionModal, setAdminDecisionModal] = useState<
+    'ADMIN_VERIFIED' | 'ADMIN_REJECTED' | null
+  >(null);
+  const [adminNoteInput, setAdminNoteInput] = useState<string>('');
+  const [adminVerifying, setAdminVerifying] = useState<boolean>(false);
+
   // Supervisor ACC modal
   const [accDecisionModal, setAccDecisionModal] = useState<'APPROVED' | 'REJECTED' | null>(null);
   const [accNoteInput, setAccNoteInput] = useState<string>('');
 
   const isReguler = groupUnit === 'REGULER';
+  const currentStatus: AttendanceApprovalStatus = savedSnapshot.approvalStatus || 'DRAFT';
+  const isSheetLocked =
+    currentStatus === 'PJ_SUBMITTED' ||
+    currentStatus === 'ADMIN_VERIFIED' ||
+    currentStatus === 'APPROVED';
+  const canEditEffective = canEdit && !isSheetLocked;
 
   const loadRosterAndSheet = useCallback(async () => {
     setLoading(true);
@@ -197,6 +239,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       setEmployeeAliases(nextAliases);
       setNotes(nextNotes);
       setDirty(false);
+      const resolvedStatus: AttendanceApprovalStatus = sheet?.approvalStatus || 'DRAFT';
       setSavedSnapshot({
         cycleOffset: nextOffset,
         records: nextRecords,
@@ -208,7 +251,14 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
         shiftOverrides: nextOverrides,
         employeeAliases: nextAliases,
         notes: nextNotes,
-        approvalStatus: sheet?.approvalStatus || 'DRAFT',
+        approvalStatus: resolvedStatus,
+        pjApprovedByName: sheet?.pjApprovedByName || '',
+        pjApprovedByRole: sheet?.pjApprovedByRole || '',
+        pjApprovedAt: sheet?.pjApprovedAt || '',
+        pjNotes: sheet?.pjNotes || '',
+        adminVerifiedByName: sheet?.adminVerifiedByName || '',
+        adminVerifiedAt: sheet?.adminVerifiedAt || '',
+        adminNotes: sheet?.adminNotes || '',
         approvedByName: sheet?.approvedByName || '',
         approvedByRole: sheet?.approvedByRole || '',
         approvedAt: sheet?.approvedAt || '',
@@ -216,12 +266,26 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
         updatedByName: sheet?.updatedByName || '',
         updatedAtText,
       });
+      // Lock edit mode automatically when sheet is submitted/verified/approved;
+      // auto-open edit portal when Admin or Supervisor returns it for revision!
+      if (
+        resolvedStatus === 'PJ_SUBMITTED' ||
+        resolvedStatus === 'ADMIN_VERIFIED' ||
+        resolvedStatus === 'APPROVED'
+      ) {
+        setEditMode(false);
+      } else if (
+        canEdit &&
+        (resolvedStatus === 'ADMIN_REJECTED' || resolvedStatus === 'REJECTED')
+      ) {
+        setEditMode(true);
+      }
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal memuat data absensi bulanan.', '无法加载月度考勤数据。'));
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, groupUnit, tr]);
+  }, [yearMonth, groupUnit, canEdit, tr]);
 
   useEffect(() => {
     loadRosterAndSheet();
@@ -337,7 +401,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   }, [days]);
 
   const handleAddRegisteredMember = (member: OrgMember) => {
-    if (!editMode || !canEdit || !member.id) return;
+    if (!editMode || !canEditEffective || !member.id) return;
     const mid = member.id;
     // Remove from excluded if it was previously hidden from this shift group
     setExcludedMemberIds((prev) => prev.filter((id) => id !== mid));
@@ -356,7 +420,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
 
   const handleAddManualMember = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editMode || !canEdit) return;
+    if (!editMode || !canEditEffective) return;
     const trimmedName = manualName.trim();
     if (trimmedName.length < 2) {
       setErrorMsg(tr('Nama karyawan minimal 2 karakter.', '员工姓名至少 2 个字符。'));
@@ -386,7 +450,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   };
 
   const handleRemoveRosterMember = (entry: AttendanceRosterEntry) => {
-    if (!editMode || !canEdit) return;
+    if (!editMode || !canEditEffective) return;
     if (entry.isManual) {
       setManualMembers((prev) => prev.filter((m) => m.id !== entry.id));
     } else if (isReguler || entry.isExtraFromOtherGroup) {
@@ -402,7 +466,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
     dayInfo: AttendanceDayInfo,
     nextStatus: AttendanceStatusCode
   ) => {
-    if (!editMode || !canEdit) return;
+    if (!editMode || !canEditEffective) return;
     const key = attendanceCellKey(memberId, dayInfo.dateKey);
     const defaultStatus: AttendanceStatusCode = dayInfo.isTransitionOff ? 'OFF' : 'HADIR';
     setRecords((prev) => {
@@ -418,7 +482,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   };
 
   const openDateConfigModal = (dayInfo: AttendanceDayInfo) => {
-    if (!editMode || !canEdit) return;
+    if (!editMode || !canEditEffective) return;
     setActiveDateModal(dayInfo);
     setModalIsRed(dayInfo.isRedDate);
     setModalRedLabel(dayInfo.redDateLabel || NATIONAL_HOLIDAYS[dayInfo.dateKey] || '');
@@ -469,7 +533,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   };
 
   const openAliasModal = (member: AttendanceRosterEntry) => {
-    if (!editMode || !canEdit) return;
+    if (!editMode || !canEditEffective) return;
     setAliasTarget(member);
     setAliasInput(employeeAliases[member.id] || '');
   };
@@ -511,7 +575,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   };
 
   const handleSave = async () => {
-    if (!profile || !canEdit) return;
+    if (!profile || !canEditEffective) return;
     setSaving(true);
     setErrorMsg(null);
     setFeedback(null);
@@ -537,8 +601,8 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       });
       setFeedback(
         tr(
-          `Absensi ${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'id')}) berhasil disimpan. Status ACC direset ke Menunggu ACC Supervisor.`,
-          `${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'zh')}) 考勤表已保存，审批状态已重置为待主管审批。`
+          `Perubahan absensi ${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'id')}) berhasil disimpan dan masih berada di Tahap Perubahan (Draft). Klik "Setujui & Ajukan ke Admin" jika sudah selesai dibuat.`,
+          `${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'zh')}) 考勤更改已保存，当前仍处于修改草稿阶段。完成后请点击“负责人确认并提交管理员”。`
         )
       );
       setEditMode(false);
@@ -547,6 +611,83 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       setErrorMsg(err?.message || tr('Gagal menyimpan absensi bulanan.', '保存月度考勤失败。'));
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleConfirmPjSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !canEditEffective || dirty) return;
+    setPjSubmitting(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await submitMonthlyAttendanceByPj({
+        yearMonth,
+        groupUnit,
+        pjNotes: pjNoteInput,
+        actor: {
+          uid: profile.uid,
+          name: profile.displayName,
+          role: profile.role,
+        },
+      });
+      setFeedback(
+        tr(
+          `Absensi ${groupUnit} telah disetujui Penanggung Jawab & DIKUNCI. Menunggu verifikasi Admin.`,
+          `${groupUnit} 考勤表已由负责人确认并锁定，等待管理员核验。`
+        )
+      );
+      setPjSubmitModalOpen(false);
+      setPjNoteInput('');
+      setEditMode(false);
+      await loadRosterAndSheet();
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || tr('Gagal menyetujui & mengunci absensi.', '负责人提交失败。')
+      );
+    } finally {
+      setPjSubmitting(false);
+    }
+  };
+
+  const handleConfirmAdminVerify = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !canAdminVerify || !adminDecisionModal) return;
+    setAdminVerifying(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await verifyMonthlyAttendanceByAdmin({
+        yearMonth,
+        groupUnit,
+        decision: adminDecisionModal,
+        adminNotes: adminNoteInput,
+        actor: {
+          uid: profile.uid,
+          name: profile.displayName,
+          role: profile.role,
+        },
+      });
+      setFeedback(
+        adminDecisionModal === 'ADMIN_VERIFIED'
+          ? tr(
+              `Absensi ${groupUnit} terverifikasi oleh Admin & diteruskan ke tahap ACC Supervisor.`,
+              `${groupUnit} 考勤表已由管理员核验通过，已提交主管审批。`
+            )
+          : tr(
+              `Absensi ${groupUnit} tidak disetujui Admin. Portal absensi dibuka otomatis untuk revisi Penanggung Jawab.`,
+              `${groupUnit} 考勤表未通过管理员核验，已自动解锁供负责人修改。`
+            )
+      );
+      setAdminDecisionModal(null);
+      setAdminNoteInput('');
+      await loadRosterAndSheet();
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message || tr('Gagal memproses verifikasi Admin.', '管理员核验失败。')
+      );
+    } finally {
+      setAdminVerifying(false);
     }
   };
 
@@ -580,12 +721,12 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       setFeedback(
         accDecisionModal === 'APPROVED'
           ? tr(
-              `Absensi ${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'id')}) telah di-ACC oleh Supervisor.`,
-              `${groupUnit} 月度考勤表已由主管批准 (ACC)。`
+              `Absensi ${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'id')}) telah di-ACC Final oleh Supervisor & terkunci permanen.`,
+              `${groupUnit} 月度考勤表已由主管最终批准 (ACC) 并永久锁定。`
             )
           : tr(
-              `Absensi ${groupUnit} dikembalikan untuk revisi.`,
-              `${groupUnit} 月度考勤表已退回修改。`
+              `Absensi ${groupUnit} dikembalikan Supervisor. Portal absensi terbuka untuk revisi.`,
+              `${groupUnit} 月度考勤表已由主管退回修改，已解锁。`
             )
       );
       setAccDecisionModal(null);
@@ -683,7 +824,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
               <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
             </button>
 
-            {canEdit && !editMode && (
+            {canEditEffective && !editMode && (
               <button
                 type="button"
                 onClick={() => setEditMode(true)}
@@ -694,7 +835,14 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
               </button>
             )}
 
-            {canEdit && editMode && (
+            {canEdit && isSheetLocked && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-slate-100 border border-slate-300 text-slate-600 text-xs font-semibold min-h-[38px]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>{tr('Portal Terkunci', '已锁定')}</span>
+              </span>
+            )}
+
+            {canEditEffective && editMode && (
               <>
                 <button
                   type="button"
@@ -713,7 +861,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>
-                    {saving ? tr('Menyimpan...', '保存中...') : tr('Simpan Perubahan', '保存更改')}
+                    {saving
+                      ? tr('Menyimpan...', '保存中...')
+                      : tr('Simpan Perubahan (Draft)', '保存更改（草稿）')}
                   </span>
                 </button>
               </>
@@ -721,86 +871,236 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
           </div>
         </div>
 
-        {/* Supervisor ACC Status & Action Strip */}
+        {/* 4-Stage Approval Progress & Action Strip */}
         <div
-          className={`rounded-xl border p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
-            savedSnapshot.approvalStatus === 'APPROVED'
+          className={`rounded-xl border p-3.5 space-y-3 ${
+            currentStatus === 'APPROVED'
               ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
-              : savedSnapshot.approvalStatus === 'REJECTED'
+              : currentStatus === 'ADMIN_REJECTED' || currentStatus === 'REJECTED'
               ? 'bg-red-50 border-red-300 text-red-950'
-              : 'bg-amber-50/70 border-amber-300 text-amber-950'
+              : currentStatus === 'PJ_SUBMITTED' || currentStatus === 'ADMIN_VERIFIED'
+              ? 'bg-sky-50 border-sky-300 text-sky-950'
+              : 'bg-amber-50/75 border-amber-300 text-amber-950'
           }`}
         >
-          <div className="flex items-start gap-2.5 text-xs">
-            {savedSnapshot.approvalStatus === 'APPROVED' ? (
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
-            ) : savedSnapshot.approvalStatus === 'REJECTED' ? (
-              <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
-            ) : (
-              <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
-            )}
-            <div className="space-y-0.5">
-              <div className="font-bold flex flex-wrap items-center gap-1.5">
-                <span>
-                  {savedSnapshot.approvalStatus === 'APPROVED'
-                    ? tr('Status ACC Supervisor: DISETUJUI (ACC)', '主管审批状态：已批准 (ACC)')
-                    : savedSnapshot.approvalStatus === 'REJECTED'
-                    ? tr('Status ACC Supervisor: PERLU REVISI', '主管审批状态：需退回修改')
-                    : tr('Status ACC Supervisor: MENUNGGU PERSETUJUAN', '主管审批状态：待审批')}
-                </span>
-                {savedSnapshot.approvalStatus !== 'DRAFT' && savedSnapshot.approvedByName && (
-                  <span className="font-normal opacity-85">
-                    — {savedSnapshot.approvedByName} ({savedSnapshot.approvedByRole || 'Supervisor'})
-                    {savedSnapshot.approvedAt
-                      ? ` · ${new Date(savedSnapshot.approvedAt).toLocaleString('id-ID')}`
-                      : ''}
-                  </span>
-                )}
+          {/* Visual 4-Step Pipeline */}
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-[10.5px]">
+            {[
+              {
+                step: '1',
+                title: tr('Tahap Perubahan', '修改草稿'),
+                active:
+                  currentStatus === 'DRAFT' ||
+                  currentStatus === 'ADMIN_REJECTED' ||
+                  currentStatus === 'REJECTED',
+                done:
+                  currentStatus === 'PJ_SUBMITTED' ||
+                  currentStatus === 'ADMIN_VERIFIED' ||
+                  currentStatus === 'APPROVED',
+              },
+              {
+                step: '2',
+                title: tr('Setuju PJ (Kunci)', '负责人确认锁定'),
+                active: currentStatus === 'PJ_SUBMITTED',
+                done: currentStatus === 'ADMIN_VERIFIED' || currentStatus === 'APPROVED',
+              },
+              {
+                step: '3',
+                title: tr('Verifikasi Admin', '管理员核验'),
+                active: currentStatus === 'ADMIN_VERIFIED',
+                done: currentStatus === 'APPROVED',
+              },
+              {
+                step: '4',
+                title: tr('ACC Supervisor', '主管总审批'),
+                active: false,
+                done: currentStatus === 'APPROVED',
+              },
+            ].map((st) => (
+              <div
+                key={st.step}
+                className={`px-2.5 py-1.5 rounded-lg border font-semibold flex items-center gap-1.5 ${
+                  st.done
+                    ? 'bg-emerald-600 text-white border-emerald-700'
+                    : st.active
+                    ? 'bg-[#102A43] text-white border-[#102A43]'
+                    : 'bg-white/70 text-slate-600 border-slate-300'
+                }`}
+              >
+                <span className="font-mono text-[10px] opacity-90">{st.step}.</span>
+                <span className="truncate">{st.title}</span>
+                {st.done && <CheckCircle2 className="w-3 h-3 ml-auto shrink-0" />}
               </div>
-              {savedSnapshot.approvalNotes && (
-                <div className="text-[11px] opacity-90">
-                  {tr('Catatan Supervisor:', '主管备注:')} {savedSnapshot.approvalNotes}
-                </div>
+            ))}
+          </div>
+
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5 text-xs">
+              {currentStatus === 'APPROVED' ? (
+                <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+              ) : currentStatus === 'ADMIN_REJECTED' || currentStatus === 'REJECTED' ? (
+                <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+              ) : currentStatus === 'PJ_SUBMITTED' || currentStatus === 'ADMIN_VERIFIED' ? (
+                <Lock className="w-4 h-4 shrink-0 mt-0.5 text-[#2563A6]" />
+              ) : (
+                <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
               )}
-              {!canEdit && !canApprove && (
-                <div className="text-[11px] opacity-80">
-                  {tr(
-                    'Mode lihat saja. Perubahan absensi hanya dapat dilakukan oleh Admin, Penanggung Jawab, atau Wakil Penanggung Jawab.',
-                    '当前为只读模式。仅管理员、负责人及副负责人可编辑考勤表。'
-                  )}
+              <div className="space-y-0.5">
+                <div className="font-bold flex flex-wrap items-center gap-1.5">
+                  <span>
+                    {currentStatus === 'APPROVED'
+                      ? tr('ACC FINAL SUPERVISOR — TERKUNCI PERMANEN', '主管已最终批准 (ACC) — 永久锁定')
+                      : currentStatus === 'ADMIN_VERIFIED'
+                      ? tr(
+                          'TERVERIFIKASI ADMIN — MENUNGGU ACC SUPERVISOR (TERKUNCI)',
+                          '管理员已核验 — 等待主管审批 (已锁定)'
+                        )
+                      : currentStatus === 'PJ_SUBMITTED'
+                      ? tr(
+                          'DISETUJUI PJ & DIKUNCI — MENUNGGU VERIFIKASI ADMIN',
+                          '负责人已确认锁定 — 等待管理员核验'
+                        )
+                      : currentStatus === 'ADMIN_REJECTED'
+                      ? tr(
+                          'DITOLAK ADMIN — PORTAL TERBUKA OTOMATIS UNTUK REVISI PJ',
+                          '管理员未通过 — 考勤表已自动解锁供负责人修改'
+                        )
+                      : currentStatus === 'REJECTED'
+                      ? tr(
+                          'DIKEMBALIKAN SUPERVISOR — PORTAL TERBUKA UNTUK REVISI PJ',
+                          '主管已退回 — 考勤表已解锁供负责人修改'
+                        )
+                      : tr(
+                          'TAHAP PERUBAHAN (DRAFT) — Belum Dikunci oleh PJ',
+                          '修改草稿阶段 — 尚未由负责人确认锁定'
+                        )}
+                  </span>
                 </div>
+
+                {savedSnapshot.pjApprovedByName && currentStatus !== 'DRAFT' && (
+                  <div className="text-[11px] opacity-90">
+                    {tr('PJ:', '负责人:')} <strong>{savedSnapshot.pjApprovedByName}</strong>
+                    {savedSnapshot.pjApprovedAt
+                      ? ` · ${new Date(savedSnapshot.pjApprovedAt).toLocaleString('id-ID')}`
+                      : ''}
+                    {savedSnapshot.pjNotes ? ` — “${savedSnapshot.pjNotes}”` : ''}
+                  </div>
+                )}
+
+                {savedSnapshot.adminVerifiedByName &&
+                  (currentStatus === 'ADMIN_VERIFIED' ||
+                    currentStatus === 'ADMIN_REJECTED' ||
+                    currentStatus === 'APPROVED' ||
+                    currentStatus === 'REJECTED') && (
+                    <div className="text-[11px] opacity-90">
+                      {tr('Admin:', '管理员:')} <strong>{savedSnapshot.adminVerifiedByName}</strong>
+                      {savedSnapshot.adminVerifiedAt
+                        ? ` · ${new Date(savedSnapshot.adminVerifiedAt).toLocaleString('id-ID')}`
+                        : ''}
+                      {savedSnapshot.adminNotes ? ` — “${savedSnapshot.adminNotes}”` : ''}
+                    </div>
+                  )}
+
+                {savedSnapshot.approvedByName &&
+                  (currentStatus === 'APPROVED' || currentStatus === 'REJECTED') && (
+                    <div className="text-[11px] opacity-90">
+                      {tr('Supervisor:', '主管:')} <strong>{savedSnapshot.approvedByName}</strong> (
+                      {savedSnapshot.approvedByRole || 'Supervisor'})
+                      {savedSnapshot.approvedAt
+                        ? ` · ${new Date(savedSnapshot.approvedAt).toLocaleString('id-ID')}`
+                        : ''}
+                      {savedSnapshot.approvalNotes ? ` — “${savedSnapshot.approvalNotes}”` : ''}
+                    </div>
+                  )}
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              {/* Stage 1 -> 2: PJ locks & submits to Admin */}
+              {canEditEffective && (
+                <button
+                  type="button"
+                  disabled={pjSubmitting || dirty || loading}
+                  onClick={() => {
+                    setPjNoteInput(savedSnapshot.pjNotes || '');
+                    setPjSubmitModalOpen(true);
+                  }}
+                  title={
+                    dirty
+                      ? tr(
+                          'Simpan perubahan draft terlebih dahulu',
+                          '请先保存草稿更改'
+                        )
+                      : undefined
+                  }
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1b3a5c] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  <Send className="w-3.5 h-3.5" />
+                  <span>{tr('Setujui & Ajukan ke Admin', '负责人确认并提交管理员')}</span>
+                </button>
+              )}
+
+              {/* Stage 2 -> 3: Admin verifies or rejects (unlocks portal automatically) */}
+              {canAdminVerify && currentStatus === 'PJ_SUBMITTED' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={adminVerifying || loading}
+                    onClick={() => {
+                      setAdminNoteInput('');
+                      setAdminDecisionModal('ADMIN_REJECTED');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>{tr('Tolak & Buka Revisi PJ', '驳回并解锁给负责人')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={adminVerifying || loading}
+                    onClick={() => {
+                      setAdminNoteInput('');
+                      setAdminDecisionModal('ADMIN_VERIFIED');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#2563A6] hover:bg-[#1d4f85] text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{tr('Verifikasi → Lanjut Supervisor', '核验通过 → 提交主管')}</span>
+                  </button>
+                </>
+              )}
+
+              {/* Stage 3 -> 4: Supervisor final ACC */}
+              {canApprove && currentStatus === 'ADMIN_VERIFIED' && (
+                <>
+                  <button
+                    type="button"
+                    disabled={approving || dirty || loading}
+                    onClick={() => {
+                      setAccNoteInput('');
+                      setAccDecisionModal('REJECTED');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <XCircle className="w-3.5 h-3.5" />
+                    <span>{tr('Kembalikan / Revisi', '退回修改')}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={approving || dirty || loading}
+                    onClick={() => {
+                      setAccNoteInput('');
+                      setAccDecisionModal('APPROVED');
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5" />
+                    <span>{tr('ACC Absensi Keseluruhan', '主管总审批 (ACC)')}</span>
+                  </button>
+                </>
               )}
             </div>
           </div>
-
-          {canApprove && (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <button
-                type="button"
-                disabled={approving || dirty || loading}
-                onClick={() => {
-                  setAccNoteInput(savedSnapshot.approvalNotes || '');
-                  setAccDecisionModal('REJECTED');
-                }}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold disabled:opacity-40 cursor-pointer"
-              >
-                <XCircle className="w-3.5 h-3.5" />
-                <span>{tr('Kembalikan / Revisi', '退回修改')}</span>
-              </button>
-              <button
-                type="button"
-                disabled={approving || dirty || loading}
-                onClick={() => {
-                  setAccNoteInput(savedSnapshot.approvalNotes || '');
-                  setAccDecisionModal('APPROVED');
-                }}
-                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
-              >
-                <ShieldCheck className="w-3.5 h-3.5" />
-                <span>{tr('ACC Absensi Keseluruhan', '主管总审批 (ACC)')}</span>
-              </button>
-            </div>
-          )}
         </div>
 
         {/* Controls Row */}
@@ -919,7 +1219,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
           )}
 
           {/* Shift rotation offset control in Edit Mode */}
-          {editMode && canEdit && !isReguler && (
+          {editMode && canEditEffective && !isReguler && (
             <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
               <span>{tr('Geser Rotasi Shift:', '调整轮班偏移:')}</span>
               <select
@@ -990,7 +1290,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       </div>
 
       {/* Edit Mode: Add Employee Bar (Autocomplete + Manual External Input) */}
-      {editMode && canEdit && (
+      {editMode && canEditEffective && (
         <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="inline-flex items-center gap-2 text-xs font-bold text-[#102A43]">
@@ -1169,7 +1469,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       )}
 
       {/* Edit Mode Hint Banner */}
-      {editMode && canEdit && (
+      {editMode && canEditEffective && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2">
           <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
           <div>
@@ -1285,7 +1585,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                         d.isRedDate
                           ? 'bg-red-100 text-red-700 font-bold'
                           : 'bg-white text-slate-900 font-bold'
-                      } ${editMode && canEdit ? 'cursor-pointer hover:ring-2 hover:ring-inset hover:ring-[#2563A6]' : ''}`}
+                      } ${editMode && canEditEffective ? 'cursor-pointer hover:ring-2 hover:ring-inset hover:ring-[#2563A6]' : ''}`}
                     >
                       <div className="text-xs font-mono leading-none">{d.day}</div>
                       {d.isRedDate && (
@@ -1381,7 +1681,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                         }
                         className={`px-0.5 py-0.5 border border-slate-600 text-center text-[8.5px] font-extrabold tracking-tight uppercase ${
                           blockFirstDayIndices.has(idx) ? 'border-l-[3px] border-l-slate-900' : ''
-                        } ${cls} ${editMode && canEdit ? 'cursor-pointer hover:opacity-90' : ''}`}
+                        } ${cls} ${editMode && canEditEffective ? 'cursor-pointer hover:opacity-90' : ''}`}
                       >
                         {txt}
                       </th>
@@ -1403,12 +1703,12 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                             type="button"
                             onClick={() => openAliasModal(m)}
                             title={
-                              editMode && canEdit
+                              editMode && canEditEffective
                                 ? tr('Klik untuk tambah/ubah nama Mandarin', '点击添加/修改中文名')
                                 : `${m.fullName} · ${m.position} · ${m.groupUnit}`
                             }
                             className={`flex-1 min-w-0 text-center font-bold ${
-                              editMode && canEdit ? 'cursor-pointer hover:underline' : 'cursor-default'
+                              editMode && canEditEffective ? 'cursor-pointer hover:underline' : 'cursor-default'
                             }`}
                           >
                             <div className="text-[11px] leading-tight truncate">
@@ -1432,7 +1732,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                                 : ''}
                             </div>
                           </button>
-                          {editMode && canEdit && (
+                          {editMode && canEditEffective && (
                             <button
                               type="button"
                               onClick={() => handleRemoveRosterMember(m)}
@@ -1466,7 +1766,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                                 : ''
                             } ${bgClass}`}
                           >
-                            {editMode && canEdit ? (
+                            {editMode && canEditEffective ? (
                               <select
                                 aria-label={`${m.fullName} ${d.dateKey}`}
                                 value={status}
@@ -1649,7 +1949,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
               </span>
             )}
           </div>
-          {editMode && canEdit ? (
+          {editMode && canEditEffective ? (
             <textarea
               rows={2}
               value={notes}
@@ -1823,6 +2123,160 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
         </div>
       )}
 
+      {/* PJ Lock & Submit Confirmation Modal (With Irreversible Warning) */}
+      {pjSubmitModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmPjSubmit}
+            className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-amber-700">
+                <AlertTriangle className="w-5 h-5 shrink-0" />
+                <h4 className="font-display font-bold text-base text-[#102A43]">
+                  {tr('Persetujuan Penanggung Jawab', '负责人确认并提交')}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPjSubmitModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-xl bg-red-50 border border-red-300 text-xs text-red-900 space-y-1.5">
+              <div className="font-bold uppercase tracking-wide flex items-center gap-1.5">
+                <Lock className="w-3.5 h-3.5" />
+                <span>{tr('PERINGATAN PENTING', '重要警告')}</span>
+              </div>
+              <p className="leading-relaxed">
+                {tr(
+                  'Setelah Anda menyetujui absensi ini, data akan DIKUNCI dan tidak dapat diubah lagi oleh Penanggung Jawab. Perubahan hanya dapat dilakukan jika Admin menolak dan membuka kembali portal untuk revisi.',
+                  '一旦您确认提交，考勤表将被锁定且负责人无法再修改。仅当管理员驳回后才会自动解锁供修改。'
+                )}
+              </p>
+            </div>
+
+            <div className="text-xs text-slate-600">
+              {groupUnit} · <span className="font-mono font-semibold">{periodRangeLabel}</span> (
+              {allGroupMembers.length} {tr('karyawan', '人')})
+            </div>
+
+            <textarea
+              rows={2}
+              value={pjNoteInput}
+              maxLength={1000}
+              onChange={(e) => setPjNoteInput(e.target.value)}
+              placeholder={tr('Catatan pengajuan ke Admin (opsional)...', '提交备注（可选）...')}
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+            />
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={pjSubmitting}
+                onClick={() => setPjSubmitModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
+              >
+                {tr('Periksa Kembali', '返回检查')}
+              </button>
+              <button
+                type="submit"
+                disabled={pjSubmitting}
+                className="px-4 py-2 rounded-lg bg-[#102A43] hover:bg-[#1b3a5c] text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {pjSubmitting
+                  ? tr('Mengunci...', '提交中...')
+                  : tr('Ya, Setujui & Kunci Absensi', '确认锁定并提交管理员')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Admin Verification / Reject Modal */}
+      {adminDecisionModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmAdminVerify}
+            className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h4
+                className={`font-display font-bold text-base ${
+                  adminDecisionModal === 'ADMIN_VERIFIED' ? 'text-[#2563A6]' : 'text-red-700'
+                }`}
+              >
+                {adminDecisionModal === 'ADMIN_VERIFIED'
+                  ? tr('Verifikasi Admin → Lanjut Supervisor', '管理员核验通过')
+                  : tr('Tolak & Buka Portal Revisi PJ', '管理员驳回并解锁')}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setAdminDecisionModal(null)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-xs text-slate-600 leading-relaxed">
+              {adminDecisionModal === 'ADMIN_VERIFIED'
+                ? tr(
+                    'Absensi akan diteruskan ke Supervisor untuk ACC final dan tetap dalam kondisi terkunci.',
+                    '考勤表将继续保持锁定状态，并提交至主管进行最终审批 (ACC)。'
+                  )
+                : tr(
+                    'Portal absensi akan otomatis terbuka kembali sehingga Penanggung Jawab dapat langsung melakukan revisi.',
+                    '考勤表将自动解锁，负责人可以立即进行修订并重新提交。'
+                  )}
+            </p>
+
+            <textarea
+              rows={3}
+              value={adminNoteInput}
+              maxLength={1000}
+              onChange={(e) => setAdminNoteInput(e.target.value)}
+              placeholder={
+                adminDecisionModal === 'ADMIN_VERIFIED'
+                  ? tr('Catatan verifikasi Admin (opsional)...', '核验备注（可选）...')
+                  : tr('Wajib tulis alasan penolakan / bagian yang perlu direvisi...', '请填写驳回原因...')
+              }
+              required={adminDecisionModal === 'ADMIN_REJECTED'}
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+            />
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={adminVerifying}
+                onClick={() => setAdminDecisionModal(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
+              >
+                {tr('Batal', '取消')}
+              </button>
+              <button
+                type="submit"
+                disabled={adminVerifying}
+                className={`px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                  adminDecisionModal === 'ADMIN_VERIFIED'
+                    ? 'bg-[#2563A6] hover:bg-[#1d4f85]'
+                    : 'bg-red-600 hover:bg-red-700'
+                }`}
+              >
+                {adminVerifying
+                  ? tr('Memproses...', '处理中...')
+                  : adminDecisionModal === 'ADMIN_VERIFIED'
+                  ? tr('Setujui & Teruskan ke Supervisor', '确认并提交主管')
+                  : tr('Tolak & Buka Portal PJ', '确认驳回并解锁')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
       {/* Supervisor ACC Confirmation Modal */}
       {accDecisionModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
@@ -1837,7 +2291,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                 }`}
               >
                 {accDecisionModal === 'APPROVED'
-                  ? tr('Konfirmasi ACC Absensi', '确认批准考勤 (ACC)')
+                  ? tr('Konfirmasi ACC Final Supervisor', '确认主管最终批准 (ACC)')
                   : tr('Kembalikan untuk Revisi', '退回修改')}
               </h4>
               <button

@@ -1,6 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
-  Award,
+  Building2,
   CreditCard,
   Edit3,
   ImagePlus,
@@ -33,7 +33,6 @@ import {
   MAX_SUPERVISOR,
   ORG_LEADERSHIP_POSITIONS,
   ORG_OPERATIONAL_GROUPS,
-  ORG_SKILL_LABELS,
   ORG_ID,
   type OrgGroupUnit,
   type OrgMember,
@@ -61,6 +60,7 @@ interface MemberFormState {
   id?: string;
   fullName: string;
   idCardNumber: string;
+  divisionOrigin: string;
   groupUnit: OrgGroupUnit;
   position: OrgPosition;
   skillLevel: OrgSkillLevel;
@@ -71,19 +71,12 @@ interface MemberFormState {
 const INITIAL_FORM: MemberFormState = {
   fullName: '',
   idCardNumber: '',
+  divisionOrigin: '',
   groupUnit: 'GRUP A',
   position: 'Anggota',
   skillLevel: 1,
   photoUrl: '',
   notes: '',
-};
-
-const SKILL_SHORT_LABELS: Record<OrgSkillLevel, string> = {
-  1: 'Pemula',
-  2: 'Terbimbing',
-  3: 'Mandiri',
-  4: 'Mahir',
-  5: 'Ahli',
 };
 
 const POSITION_ORDER: Record<OrgPosition, number> = {
@@ -109,7 +102,7 @@ function getInitials(name: string): string {
 
 export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionProps) {
   const { profile, permissions } = useAuth();
-  const { tr, groupUnitLabel, orgPositionLabel, orgSkillLabel } = useLanguage();
+  const { tr, groupUnitLabel, orgPositionLabel } = useLanguage();
   const canManageOrg =
     permissions.canManageSettings ||
     permissions.canEvaluateInspection ||
@@ -119,7 +112,6 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
   const [viewMode, setViewMode] = useState<'chart' | 'list'>('chart');
   const [activeTab, setActiveTab] = useState<GroupTab>('ALL');
   const [searchTerm, setSearchTerm] = useState('');
-  const [skillFilter, setSkillFilter] = useState<'ALL' | OrgSkillLevel>('ALL');
 
   const [modalOpen, setModalOpen] = useState(false);
   const [form, setForm] = useState<MemberFormState>(INITIAL_FORM);
@@ -169,11 +161,11 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
     const q = searchTerm.trim().toLowerCase();
     return [...members]
       .filter((m) => {
-        if (skillFilter !== 'ALL' && Number(m.skillLevel) !== skillFilter) return false;
         if (q) {
           const hit =
             m.fullName.toLowerCase().includes(q) ||
             m.idCardNumber.toLowerCase().includes(q) ||
+            (m.divisionOrigin || '').toLowerCase().includes(q) ||
             m.position.toLowerCase().includes(q) ||
             m.groupUnit.toLowerCase().includes(q);
           if (!hit) return false;
@@ -185,7 +177,7 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
         if (orderDiff !== 0) return orderDiff;
         return a.fullName.localeCompare(b.fullName, 'id');
       });
-  }, [members, searchTerm, skillFilter]);
+  }, [members, searchTerm]);
 
   const leadershipMembers = useMemo(
     () => filteredMembers.filter((m) => m.groupUnit === 'PIMPINAN'),
@@ -226,9 +218,10 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
       id: member.id,
       fullName: member.fullName,
       idCardNumber: member.idCardNumber,
+      divisionOrigin: member.divisionOrigin || '',
       groupUnit: member.groupUnit,
       position: member.position,
-      skillLevel: member.skillLevel,
+      skillLevel: member.skillLevel || 1,
       photoUrl: member.photoUrl || '',
       notes: member.notes || '',
     });
@@ -276,9 +269,10 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
           organizationId: ORG_ID,
           fullName: form.fullName,
           idCardNumber: form.idCardNumber,
+          divisionOrigin: form.divisionOrigin || undefined,
           groupUnit: form.groupUnit,
           position: form.position,
-          skillLevel: form.skillLevel,
+          skillLevel: form.skillLevel || 1,
           photoUrl: form.photoUrl || undefined,
           notes: form.notes || undefined,
         },
@@ -360,8 +354,8 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
           </div>
           <h2 className="font-display text-lg sm:text-xl font-bold text-[#102A43] mt-1">
             {tr(
-              'Struktur Personel, Grup Operasional & Matriks Skill (1–5)',
-              '人员架构、作业班组与技能矩阵（1–5 级）'
+              'Struktur Personel & Grup Operasional Divisi QM-GP',
+              'QM-GP 部门人员架构与作业班组'
             )}
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -518,31 +512,16 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <div className="relative flex-1 sm:w-56">
+          <div className="relative flex-1 sm:w-64">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              placeholder={tr('Cari nama / ID Card...', '搜索姓名 / 工号...')}
+              placeholder={tr('Cari nama / ID Card / asal divisi...', '搜索姓名 / 工号 / 原部门...')}
               className="w-full pl-8 pr-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-h-[38px]"
             />
           </div>
-          <select
-            value={skillFilter}
-            onChange={(e) =>
-              setSkillFilter(e.target.value === 'ALL' ? 'ALL' : (Number(e.target.value) as OrgSkillLevel))
-            }
-            aria-label={tr('Filter tingkatan skill', '筛选技能等级')}
-            className="px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white min-h-[38px]"
-          >
-            <option value="ALL">{tr('Semua Skill (1–5)', '全部技能 (1–5级)')}</option>
-            <option value="1">{tr('Skill Level 1', '技能 1 级')}</option>
-            <option value="2">{tr('Skill Level 2', '技能 2 级')}</option>
-            <option value="3">{tr('Skill Level 3', '技能 3 级')}</option>
-            <option value="4">{tr('Skill Level 4', '技能 4 级')}</option>
-            <option value="5">{tr('Skill Level 5', '技能 5 级')}</option>
-          </select>
         </div>
       </div>
 
@@ -930,13 +909,13 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
               <div>
                 <h3 className="font-display font-bold text-base text-[#102A43]">
                   {form.id
-                    ? tr('Edit Personel & Tingkatan Skill', '编辑人员信息与技能等级')
+                    ? tr('Edit Data Personel', '编辑人员信息')
                     : tr('Tambah Personel Struktur QM-GP', '添加 QM-GP 组织成员')}
                 </h3>
                 <p className="text-xs text-slate-500 mt-0.5">
                   {tr(
-                    'Lengkapi nomor ID Card, foto profil, dan tingkatan skill 1–5 oleh Administrator / Administrator Grup.',
-                    '请由管理员完善工号、头像及 1–5 级技能评定。'
+                    'Lengkapi nama, nomor ID Card, asal divisi, unit grup, dan jabatan/peran karyawan.',
+                    '请填写姓名、工号、所属部门来源、班组及职位/岗位。'
                   )}
                 </p>
               </div>
@@ -1030,6 +1009,23 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                   />
                 </label>
 
+                <label className="block sm:col-span-2">
+                  <span className="block text-xs font-medium text-slate-600 mb-1">
+                    {tr('Asal Divisi', '所属部门来源')}
+                  </span>
+                  <input
+                    type="text"
+                    maxLength={100}
+                    value={form.divisionOrigin}
+                    onChange={(e) => setForm((p) => ({ ...p, divisionOrigin: e.target.value }))}
+                    placeholder={tr(
+                      'Contoh: QM-GP / Produksi / Rolling Mill',
+                      '例如：QM-GP / 生产部 / 轧钢车间'
+                    )}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
+                  />
+                </label>
+
                 <label className="block">
                   <span className="block text-xs font-medium text-slate-600 mb-1">
                     {tr('Unit / Grup *', '所属部门/班组 *')}
@@ -1077,71 +1073,6 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
                   </select>
                 </label>
               </div>
-
-              {/* Skill Level 1 - 5 Selector */}
-              <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <span className="text-xs font-medium text-slate-600">
-                    {tr('Tingkatan Skill (1–5) *', '技能等级 (1–5 级) *')}
-                  </span>
-                  <span className="text-xs font-semibold text-[#2563A6]">
-                    {orgSkillLabel(form.skillLevel, ORG_SKILL_LABELS[form.skillLevel])}
-                  </span>
-                </div>
-                <div className="grid grid-cols-5 gap-2">
-                  {([1, 2, 3, 4, 5] as OrgSkillLevel[]).map((lvl) => {
-                    const selected = form.skillLevel === lvl;
-                    return (
-                      <button
-                        key={lvl}
-                        type="button"
-                        onClick={() => setForm((p) => ({ ...p, skillLevel: lvl }))}
-                        className={`py-2.5 px-2 rounded-lg border text-center transition-colors cursor-pointer min-h-[44px] ${
-                          selected
-                            ? 'bg-[#102A43] border-[#102A43] text-white'
-                            : 'bg-white border-slate-300 text-slate-700 hover:bg-slate-50'
-                        }`}
-                      >
-                        <div className="font-mono text-sm font-bold tabular-nums">{lvl}</div>
-                        <div className="text-[10px] opacity-85 truncate">
-                          {tr(
-                            SKILL_SHORT_LABELS[lvl],
-                            lvl === 1
-                              ? '初级'
-                              : lvl === 2
-                              ? '辅导'
-                              : lvl === 3
-                              ? '独立'
-                              : lvl === 4
-                              ? '熟练'
-                              : '专家'
-                          )}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <label className="block">
-                <span className="block text-xs font-medium text-slate-600 mb-1">
-                  {tr(
-                    'Catatan Kompetensi / Area Tugas (Opsional)',
-                    '能力备注 / 负责区域（选填）'
-                  )}
-                </span>
-                <input
-                  type="text"
-                  maxLength={300}
-                  value={form.notes}
-                  onChange={(e) => setForm((p) => ({ ...p, notes: e.target.value }))}
-                  placeholder={tr(
-                    'Contoh: Sertifikasi inspeksi Baja Balok & G6/G7',
-                    '例如：型钢检验资质及 G6/G7 区域负责人'
-                  )}
-                  className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg min-h-[42px]"
-                />
-              </label>
 
               <div className="flex justify-end gap-2 pt-2 border-t border-slate-200">
                 <button
@@ -1259,19 +1190,6 @@ function MemberCompactRow({
   onDelete: () => void;
 }) {
   const { tr, orgPositionLabel } = useLanguage();
-  const skill = Math.min(5, Math.max(1, Number(member.skillLevel) || 1)) as OrgSkillLevel;
-  const skillShort = tr(
-    SKILL_SHORT_LABELS[skill],
-    skill === 1
-      ? '初级'
-      : skill === 2
-      ? '辅导'
-      : skill === 3
-      ? '独立'
-      : skill === 4
-      ? '熟练'
-      : '专家'
-  );
 
   return (
     <div className="bg-white border border-slate-200 rounded-lg p-3 flex items-start justify-between gap-2.5">
@@ -1290,29 +1208,13 @@ function MemberCompactRow({
             </span>
           </div>
 
-          {/* Skill Level 1 - 5 Bar */}
-          <div className="flex items-center gap-2 pt-0.5">
-            <div
-              className="flex items-center gap-0.5"
-              aria-label={tr(`Skill level ${skill} dari 5`, `技能等级 ${skill}/5`)}
-            >
-              {[1, 2, 3, 4, 5].map((step) => (
-                <span
-                  key={step}
-                  className={`w-3.5 h-1.5 rounded-xs ${
-                    step <= skill ? 'bg-[#2563A6]' : 'bg-slate-200'
-                  }`}
-                />
-              ))}
+          {member.divisionOrigin && (
+            <div className="inline-flex items-center gap-1 text-[11px] text-teal-800 bg-teal-50 border border-teal-200/80 rounded px-2 py-0.5 max-w-full">
+              <Building2 className="w-3 h-3 text-teal-600 shrink-0" />
+              <span className="truncate">
+                {tr('Asal Divisi', '原部门')}: {member.divisionOrigin}
+              </span>
             </div>
-            <span className="inline-flex items-center gap-1 font-mono text-[11px] font-semibold text-[#102A43] tabular-nums">
-              <Award className="w-3 h-3 text-[#2563A6]" />
-              {tr('Skill', '技能')} {skill}/5 ({skillShort})
-            </span>
-          </div>
-
-          {member.notes && (
-            <p className="text-[11px] text-slate-400 truncate">{member.notes}</p>
           )}
         </div>
       </div>
@@ -1323,7 +1225,7 @@ function MemberCompactRow({
             <button
               type="button"
               onClick={onEdit}
-              title={tr('Edit data / ubah level skill', '编辑资料 / 修改技能等级')}
+              title={tr('Edit data personel', '编辑人员资料')}
               aria-label={`${tr('Edit', '编辑')} ${member.fullName}`}
               className="p-1.5 rounded-md border border-slate-200 text-slate-600 hover:bg-slate-100 hover:text-[#102A43] cursor-pointer"
             >
