@@ -1,13 +1,21 @@
 import type {
+  AttendanceGroupUnit,
   AttendanceShiftOverride,
   AttendanceShiftType,
   AttendanceStatusCode,
   OrgMember,
 } from '../types/qmgp';
 
-export type AttendanceGroup = 'GRUP A' | 'GRUP B' | 'GRUP C';
+export type AttendanceGroup = AttendanceGroupUnit;
 
-export const ATTENDANCE_GROUPS: AttendanceGroup[] = ['GRUP A', 'GRUP B', 'GRUP C'];
+export const ATTENDANCE_GROUPS: AttendanceGroup[] = [
+  'GRUP A',
+  'GRUP B',
+  'GRUP C',
+  'REGULER',
+];
+
+export type AttendanceRangeMode = 'CYCLE_20_20' | 'FULL_MONTH';
 
 export interface AttendanceStatusMeta {
   code: AttendanceStatusCode;
@@ -18,7 +26,7 @@ export interface AttendanceStatusMeta {
   countsAsAbsent: boolean;
   cellClass: string;
   badgeClass: string;
-  excelBgHex: string; // ARGB without '#'
+  excelBgHex: string; // RGB without '#'
   excelFgHex: string;
 }
 
@@ -27,7 +35,7 @@ export const ATTENDANCE_STATUS_META: Record<AttendanceStatusCode, AttendanceStat
     code: 'HADIR',
     labelId: 'Hadir (Shift)',
     labelZh: '出勤（按班）',
-    shortDescId: 'Masuk sesuai jadwal shift',
+    shortDescId: 'Masuk sesuai jadwal kerja',
     shortDescZh: '按排班正常出勤',
     countsAsAbsent: false,
     cellClass: '',
@@ -171,6 +179,17 @@ export const SHIFT_VISUAL_META: Record<AttendanceShiftType, ShiftVisualMeta> = {
   },
 };
 
+export const REGULER_VISUAL_META = {
+  labelId: 'Reguler',
+  labelZh: '常规班',
+  hoursTop: '08:00',
+  hoursBottom: '17:00',
+  cellClass: 'bg-[#BFDBFE] text-[#1E3A8A]',
+  headerClass: 'bg-[#1D4ED8] text-white',
+  excelBgHex: 'BFDBFE',
+  excelFgHex: '1E3A8A',
+};
+
 export const OVERSHIFT_META = {
   cellClass: 'bg-[#FEF08A] text-[#422006]',
   headerClass: 'bg-[#FACC15] text-[#422006]',
@@ -181,7 +200,6 @@ export const OVERSHIFT_META = {
 };
 
 // Indonesian National Holidays (2025–2027) for automatic Tanggal Merah labeling.
-// Users can also toggle/add custom tanggal merah per month directly in Edit mode.
 export const NATIONAL_HOLIDAYS: Record<string, string> = {
   // 2025
   '2025-01-01': 'Tahun Baru Masehi',
@@ -238,13 +256,17 @@ export const NATIONAL_HOLIDAYS: Record<string, string> = {
   '2027-12-25': 'Hari Raya Natal',
 };
 
-const DAY_SHORT_ID = ['M', 'S', 'S', 'R', 'K', 'J', 'S']; // Sun..Sat -> M S S R K J S
+const DAY_SHORT_ID = ['M', 'S', 'S', 'R', 'K', 'J', 'S'];
 const DAY_SHORT_ZH = ['日', '一', '二', '三', '四', '五', '六'];
 const DAY_FULL_ID = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
 const DAY_FULL_ZH = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六'];
 const MONTH_NAMES_ID = [
   'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
+];
+const MONTH_SHORT_ID = [
+  'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+  'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
 ];
 
 export function formatYearMonthId(yearMonth: string): string {
@@ -263,9 +285,12 @@ export function formatYearMonthZh(yearMonth: string): string {
 
 export function getCurrentYearMonth(): string {
   const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, '0');
-  return `${y}-${m}`;
+  // Default to previous month if today is before the 20th so active cycle 20→20 includes today
+  if (now.getDate() < 20) {
+    const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
+  }
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
 }
 
 export function shiftYearMonth(yearMonth: string, delta: number): string {
@@ -274,25 +299,73 @@ export function shiftYearMonth(yearMonth: string, delta: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
 }
 
+export function formatCyclePeriodLabel(
+  yearMonth: string,
+  rangeMode: AttendanceRangeMode,
+  lang: 'id' | 'zh'
+): string {
+  if (rangeMode === 'FULL_MONTH') {
+    const [y, m] = yearMonth.split('-').map(Number);
+    const last = new Date(y, m, 0).getDate();
+    return lang === 'zh'
+      ? `${formatYearMonthZh(yearMonth)} (1–${last}日)`
+      : `1–${last} ${formatYearMonthId(yearMonth)}`;
+  }
+  const nextYm = shiftYearMonth(yearMonth, 1);
+  const [y1, m1] = yearMonth.split('-').map(Number);
+  const [y2, m2] = nextYm.split('-').map(Number);
+  if (lang === 'zh') {
+    return `${y1}/${String(m1).padStart(2, '0')}/20 – ${y2}/${String(m2).padStart(2, '0')}/20`;
+  }
+  return `20 ${MONTH_SHORT_ID[m1 - 1]} ${y1} – 20 ${MONTH_SHORT_ID[m2 - 1]} ${y2}`;
+}
+
+export interface AttendanceMonthSpan {
+  yearMonth: string;
+  labelId: string;
+  labelZh: string;
+  count: number;
+}
+
+export function groupDaysByMonth(days: AttendanceDayInfo[]): AttendanceMonthSpan[] {
+  const spans: AttendanceMonthSpan[] = [];
+  for (const d of days) {
+    const last = spans[spans.length - 1];
+    if (last && last.yearMonth === d.yearMonth) {
+      last.count++;
+    } else {
+      spans.push({
+        yearMonth: d.yearMonth,
+        labelId: formatYearMonthId(d.yearMonth).toUpperCase(),
+        labelZh: `${formatYearMonthZh(d.yearMonth)}份印尼员工排班表`,
+        count: 1,
+      });
+    }
+  }
+  return spans;
+}
+
 export interface AttendanceDayInfo {
   dateKey: string; // YYYY-MM-DD
+  yearMonth: string; // YYYY-MM
   day: number; // 1..31
   dayOfWeek: number; // 0=Sun..6=Sat
   dayShortId: string;
   dayShortZh: string;
   dayFullId: string;
   dayFullZh: string;
-  cycleDayNumber: number; // 1..7 (Thu=1, Fri=2, Sat=3, Sun=4, Mon=5, Tue=6, Wed=7)
+  cycleDayNumber: number; // 1..7 (Thu=1 .. Wed=7) for shift groups, or ISO 1..7 Mon..Sun for REGULER
   isWednesday: boolean;
   isSunday: boolean;
   isOvershift: boolean;
   isRedDate: boolean;
   redDateLabel: string;
+  isReguler: boolean;
   baseShift: AttendanceShiftType;
   hoursTop: string;
   hoursBottom: string;
   isTransitionOff: boolean;
-  blockIndex: number; // rotation block index starting Thu
+  blockIndex: number;
 }
 
 // Reference Thursday anchor aligned with the attached schedule photo (GRUP C):
@@ -303,15 +376,15 @@ const ANCHOR_UTC_MS = Date.UTC(2026, 11, 17); // 2026-12-17 (Thursday)
 const MS_PER_DAY = 86400000;
 const CYCLE_ORDER: AttendanceShiftType[] = ['PAGI', 'SIANG', 'MALAM'];
 
-const GROUP_BASE_OFFSET: Record<AttendanceGroup, number> = {
-  'GRUP C': 0, // PAGI on 2026-12-17..23
-  'GRUP B': 1, // SIANG on 2026-12-17..23
-  'GRUP A': 2, // MALAM on 2026-12-17..23
+const GROUP_BASE_OFFSET: Record<'GRUP A' | 'GRUP B' | 'GRUP C', number> = {
+  'GRUP C': 0,
+  'GRUP B': 1,
+  'GRUP A': 2,
 };
 
 export function resolveCycleShift(
   dateKey: string,
-  groupUnit: AttendanceGroup,
+  groupUnit: 'GRUP A' | 'GRUP B' | 'GRUP C',
   customOffset = 0
 ): { shift: AttendanceShiftType; cycleDayNumber: number; blockIndex: number } {
   const [y, m, d] = dateKey.split('-').map(Number);
@@ -332,7 +405,7 @@ export function buildAttendanceDays(params: {
   yearMonth: string;
   groupUnit: AttendanceGroup;
   cycleOffset?: number;
-  startDay?: number; // Default 20 per requirement #1
+  rangeMode?: AttendanceRangeMode; // Default 'CYCLE_20_20' (tgl 20 bulan berjalan s/d tgl 20 bulan selanjutnya)
   customRedDates?: Record<string, string>;
   removedRedDates?: string[];
   shiftOverrides?: Record<string, AttendanceShiftOverride>;
@@ -341,25 +414,41 @@ export function buildAttendanceDays(params: {
     yearMonth,
     groupUnit,
     cycleOffset = 0,
-    startDay = 20,
+    rangeMode = 'CYCLE_20_20',
     customRedDates = {},
     removedRedDates = [],
     shiftOverrides = {},
   } = params;
 
+  const isReguler = groupUnit === 'REGULER';
   const [yStr, mStr] = yearMonth.split('-');
   const year = Number(yStr);
   const month = Number(mStr); // 1..12
-  const lastDay = new Date(year, month, 0).getDate();
-  const safeStart = Math.max(1, Math.min(startDay, lastDay));
-  const removedSet = new Set(removedRedDates);
 
+  const dateList: Date[] = [];
+  if (rangeMode === 'CYCLE_20_20') {
+    const start = new Date(year, month - 1, 20);
+    const end = new Date(year, month, 20); // 20th of next month (handles Dec -> Jan automatically)
+    for (let dt = new Date(start); dt <= end; dt.setDate(dt.getDate() + 1)) {
+      dateList.push(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()));
+    }
+  } else {
+    const lastDay = new Date(year, month, 0).getDate();
+    for (let d = 1; d <= lastDay; d++) {
+      dateList.push(new Date(year, month - 1, d));
+    }
+  }
+
+  const removedSet = new Set(removedRedDates);
   const days: AttendanceDayInfo[] = [];
 
-  for (let day = safeStart; day <= lastDay; day++) {
-    const dateKey = `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    const dt = new Date(year, month - 1, day);
-    const dayOfWeek = dt.getDay(); // 0=Sun .. 6=Sat
+  for (const dt of dateList) {
+    const y = dt.getFullYear();
+    const m = dt.getMonth() + 1;
+    const day = dt.getDate();
+    const ymKey = `${y}-${String(m).padStart(2, '0')}`;
+    const dateKey = `${ymKey}-${String(day).padStart(2, '0')}`;
+    const dayOfWeek = dt.getDay(); // 0=Sun..6=Sat
     const isSunday = dayOfWeek === 0;
     const isWednesday = dayOfWeek === 3;
 
@@ -378,9 +467,59 @@ export function buildAttendanceDays(params: {
       redDateLabel = autoHolidayLabel || 'Hari Minggu';
     }
 
-    const cycle = resolveCycleShift(dateKey, groupUnit, cycleOffset);
     const override = shiftOverrides[dateKey];
 
+    if (isReguler) {
+      // ISO weekday: Mon=1 .. Sun=7
+      const isoDow = dayOfWeek === 0 ? 7 : dayOfWeek;
+      const utcMs = Date.UTC(y, m - 1, day);
+      const weekBlock = Math.floor((utcMs - Date.UTC(2026, 0, 5)) / (7 * MS_PER_DAY));
+      let baseShift: AttendanceShiftType = 'PAGI';
+      let hoursTop = REGULER_VISUAL_META.hoursTop;
+      let hoursBottom = REGULER_VISUAL_META.hoursBottom;
+      let isOvershift = false;
+      let isTransitionOff = isRedDate;
+
+      if (override === 'PAGI' || override === 'SIANG' || override === 'MALAM') {
+        baseShift = override;
+        hoursTop = SHIFT_VISUAL_META[override].hoursTop;
+        hoursBottom = SHIFT_VISUAL_META[override].hoursBottom;
+        isTransitionOff = false;
+      } else if (override === 'OVERSHIFT_OFF') {
+        isTransitionOff = true;
+        hoursTop = 'OFF';
+        hoursBottom = 'LIBUR';
+      } else if (isRedDate) {
+        hoursTop = 'OFF';
+        hoursBottom = 'LIBUR';
+      }
+
+      days.push({
+        dateKey,
+        yearMonth: ymKey,
+        day,
+        dayOfWeek,
+        dayShortId: DAY_SHORT_ID[dayOfWeek],
+        dayShortZh: DAY_SHORT_ZH[dayOfWeek],
+        dayFullId: DAY_FULL_ID[dayOfWeek],
+        dayFullZh: DAY_FULL_ZH[dayOfWeek],
+        cycleDayNumber: isoDow,
+        isWednesday,
+        isSunday,
+        isOvershift,
+        isRedDate,
+        redDateLabel,
+        isReguler: true,
+        baseShift,
+        hoursTop,
+        hoursBottom,
+        isTransitionOff,
+        blockIndex: weekBlock,
+      });
+      continue;
+    }
+
+    const cycle = resolveCycleShift(dateKey, groupUnit, cycleOffset);
     let baseShift: AttendanceShiftType = cycle.shift;
     let isOvershift = isWednesday;
     let isTransitionOff = false;
@@ -411,7 +550,6 @@ export function buildAttendanceDays(params: {
         hoursBottom = 'TRANS';
       }
     } else if (isWednesday) {
-      // Every Wednesday is Overshift (matches reference photo: Pagi 08-20, Siang 20-08, Malam OFF)
       if (baseShift === 'PAGI') {
         hoursTop = '08:00';
         hoursBottom = '20:00';
@@ -427,6 +565,7 @@ export function buildAttendanceDays(params: {
 
     days.push({
       dateKey,
+      yearMonth: ymKey,
       day,
       dayOfWeek,
       dayShortId: DAY_SHORT_ID[dayOfWeek],
@@ -439,6 +578,7 @@ export function buildAttendanceDays(params: {
       isOvershift,
       isRedDate,
       redDateLabel,
+      isReguler: false,
       baseShift,
       hoursTop,
       hoursBottom,
@@ -465,19 +605,44 @@ export function getEffectiveCellStatus(
   return dayInfo.isTransitionOff ? 'OFF' : 'HADIR';
 }
 
+const UNIT_SORT_ORDER: Record<string, number> = {
+  PIMPINAN: 0,
+  'CADANGAN KEAHLIAN': 1,
+  'KARYAWAN MULTITALENTA': 2,
+  'GRUP A': 3,
+  'GRUP B': 4,
+  'GRUP C': 5,
+};
+
+const POSITION_SORT_ORDER: Record<string, number> = {
+  Supervisor: 0,
+  Sekretaris: 1,
+  Admin: 2,
+  'Admin Statistik': 3,
+  Foreman: 4,
+  'Wakil Foreman': 5,
+  'Cadangan Keahlian': 6,
+  'Karyawan Multitalenta': 7,
+  'Penanggung Jawab': 8,
+  'Wakil Penanggung Jawab': 9,
+  Anggota: 10,
+};
+
 export function getGroupMembersSorted(members: OrgMember[], groupUnit: AttendanceGroup): OrgMember[] {
-  const rank = (pos: string): number => {
-    if (pos === 'Penanggung Jawab') return 0;
-    if (pos === 'Wakil Penanggung Jawab') return 1;
-    return 2;
-  };
-  return members
-    .filter((m) => m.groupUnit === groupUnit && Boolean(m.id))
-    .sort((a, b) => {
-      const rDiff = rank(a.position) - rank(b.position);
-      if (rDiff !== 0) return rDiff;
-      return a.fullName.localeCompare(b.fullName, 'id-ID');
-    });
+  const filtered =
+    groupUnit === 'REGULER'
+      ? members.filter((m) => Boolean(m.id))
+      : members.filter((m) => m.groupUnit === groupUnit && Boolean(m.id));
+
+  return filtered.sort((a, b) => {
+    if (groupUnit === 'REGULER') {
+      const uDiff = (UNIT_SORT_ORDER[a.groupUnit] ?? 99) - (UNIT_SORT_ORDER[b.groupUnit] ?? 99);
+      if (uDiff !== 0) return uDiff;
+    }
+    const pDiff = (POSITION_SORT_ORDER[a.position] ?? 99) - (POSITION_SORT_ORDER[b.position] ?? 99);
+    if (pDiff !== 0) return pDiff;
+    return a.fullName.localeCompare(b.fullName, 'id-ID');
+  });
 }
 
 export function getAttendanceDocId(yearMonth: string, groupUnit: AttendanceGroup): string {

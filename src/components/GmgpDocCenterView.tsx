@@ -150,12 +150,13 @@ export function GmgpDocumentCenterView() {
   const canDelete = effectiveDocRole === 'Administrator';
   const canManageAccess = profile?.role === 'Administrator';
   const canEditAttendance =
-    canUploadEdit ||
-    canApprove ||
-    profile?.role === 'Supervisor' ||
-    profile?.role === 'Sekretaris' ||
+    profile?.role === 'Administrator' ||
+    profile?.role === 'Admin Statistik' ||
     profile?.role === 'Penanggung Jawab' ||
     profile?.role === 'Wakil Penanggung Jawab';
+  const canApproveAttendance =
+    profile?.role === 'Administrator' ||
+    profile?.role === 'Supervisor';
 
   const actor: GmgpDocActor | null = useMemo(() => {
     if (!profile) return null;
@@ -966,7 +967,10 @@ export function GmgpDocumentCenterView() {
 
       {/* TAB 2.5: MONTHLY ATTENDANCE (ABSENSI BULANAN) */}
       {activeTab === 'attendance' && (
-        <MonthlyAttendancePanel canEdit={canEditAttendance} />
+        <MonthlyAttendancePanel
+          canEdit={canEditAttendance}
+          canApprove={canApproveAttendance}
+        />
       )}
 
       {/* TAB 3: APPROVAL QUEUE */}

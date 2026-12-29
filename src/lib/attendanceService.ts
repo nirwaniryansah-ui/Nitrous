@@ -10,6 +10,7 @@ import { recordActivityLog } from './dbService';
 import {
   ORG_ID,
   sanitizeText,
+  type AttendanceApprovalStatus,
   type AttendanceShiftOverride,
   type AttendanceStatusCode,
   type MonthlyAttendanceDoc,
@@ -70,11 +71,10 @@ export async function saveMonthlyAttendanceSheet(params: {
   const ref = doc(db, COLLECTION, id);
   const path = `${COLLECTION}/${id}`;
 
-  // Clean & bound maps to satisfy Firestore security rules
   const cleanRecords: Record<string, AttendanceStatusCode> = {};
   let recordCount = 0;
   for (const [k, v] of Object.entries(params.records)) {
-    if (recordCount >= 1000) break;
+    if (recordCount >= 2500) break;
     if (k && VALID_STATUS_SET.has(v)) {
       cleanRecords[k.slice(0, 140)] = v;
       recordCount++;
@@ -84,7 +84,7 @@ export async function saveMonthlyAttendanceSheet(params: {
   const cleanCustomRed: Record<string, string> = {};
   let redCount = 0;
   for (const [k, v] of Object.entries(params.customRedDates)) {
-    if (redCount >= 40) break;
+    if (redCount >= 45) break;
     if (/^\d{4}-\d{2}-\d{2}$/.test(k)) {
       cleanCustomRed[k] = sanitizeText(v || 'Tanggal Merah', 80);
       redCount++;
@@ -93,12 +93,12 @@ export async function saveMonthlyAttendanceSheet(params: {
 
   const cleanRemovedRed = Array.from(
     new Set(params.removedRedDates.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)))
-  ).slice(0, 40);
+  ).slice(0, 45);
 
   const cleanShiftOverrides: Record<string, AttendanceShiftOverride> = {};
   let shiftCount = 0;
   for (const [k, v] of Object.entries(params.shiftOverrides)) {
-    if (shiftCount >= 40) break;
+    if (shiftCount >= 45) break;
     if (/^\d{4}-\d{2}-\d{2}$/.test(k) && VALID_SHIFT_OVERRIDES.has(v)) {
       cleanShiftOverrides[k] = v;
       shiftCount++;
@@ -108,7 +108,7 @@ export async function saveMonthlyAttendanceSheet(params: {
   const cleanAliases: Record<string, string> = {};
   let aliasCount = 0;
   for (const [k, v] of Object.entries(params.employeeAliases)) {
-    if (aliasCount >= 100) break;
+    if (aliasCount >= 150) break;
     const trimmed = sanitizeText(v, 60);
     if (k && trimmed) {
       cleanAliases[k.slice(0, 128)] = trimmed;
@@ -119,6 +119,7 @@ export async function saveMonthlyAttendanceSheet(params: {
   const safeOffset = Math.max(0, Math.min(2, Math.floor(params.cycleOffset) || 0));
   const safeNotes = sanitizeText(params.notes || '', 1000);
 
+  // Any edit resets Supervisor ACC back to DRAFT so changes require fresh verification
   const payloadBase = {
     organizationId: ORG_ID,
     yearMonth: params.yearMonth,
@@ -129,7 +130,8 @@ export async function saveMonthlyAttendanceSheet(params: {
     removedRedDates: cleanRemovedRed,
     shiftOverrides: cleanShiftOverrides,
     employeeAliases: cleanAliases,
-    ...(safeNotes ? { notes: safeNotes } : { notes: '' }),
+    notes: safeNotes,
+    approvalStatus: 'DRAFT' as AttendanceApprovalStatus,
     updatedBy: params.actor.uid,
     updatedByName: sanitizeText(params.actor.name, 120) || 'User',
     updatedAt: serverTimestamp(),
@@ -153,17 +155,77 @@ export async function saveMonthlyAttendanceSheet(params: {
       action: existing.exists() ? 'UPDATE_ATTENDANCE' : 'CREATE_ATTENDANCE',
       module: 'gmgp_docs',
       targetId: id,
-      details: `Memperbarui Absensi Bulanan ${params.groupUnit} periode ${params.yearMonth}`,
+      details: `Memperbarui Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}`,
     });
 
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    handleFirestoreError(
-      error,
-      OperationType.WRITE,
-      path
-    );
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
+  }
+}
+
+export async function decideMonthlyAttendanceApproval(params: {
+  yearMonth: string;
+  groupUnit: AttendanceGroup;
+  decision: 'APPROVED' | 'REJECTED';
+  approvalNotes?: string;
+  actor: { uid: string; name: string; role: string };
+}): Promise<MonthlyAttendanceDoc> {
+  const id = getAttendanceDocId(params.yearMonth, params.groupUnit);
+  const ref = doc(db, COLLECTION, id);
+  const path = `${COLLECTION}/${id}`;
+  const nowIso = new Date().toISOString();
+  const safeNote = sanitizeText(params.approvalNotes || '', 1000);
+
+  const approvalPayload = {
+    approvalStatus: params.decision as AttendanceApprovalStatus,
+    approvedBy: params.actor.uid,
+    approvedByName: sanitizeText(params.actor.name, 120) || 'Supervisor',
+    approvedByRole: sanitizeText(params.actor.role, 60) || 'Supervisor',
+    approvedAt: nowIso,
+    approvalNotes: safeNote,
+    updatedBy: params.actor.uid,
+    updatedByName: sanitizeText(params.actor.name, 120) || 'Supervisor',
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      await updateDoc(ref, approvalPayload);
+    } else {
+      await setDoc(ref, {
+        organizationId: ORG_ID,
+        yearMonth: params.yearMonth,
+        groupUnit: params.groupUnit,
+        cycleOffset: 0,
+        records: {},
+        customRedDates: {},
+        removedRedDates: [],
+        shiftOverrides: {},
+        employeeAliases: {},
+        notes: '',
+        ...approvalPayload,
+        createdAt: serverTimestamp(),
+      });
+    }
+
+    await recordActivityLog({
+      userId: params.actor.uid,
+      userName: params.actor.name,
+      userRole: params.actor.role,
+      action: params.decision === 'APPROVED' ? 'ACC_ATTENDANCE' : 'REJECT_ATTENDANCE',
+      module: 'gmgp_docs',
+      targetId: id,
+      details: `${params.decision === 'APPROVED' ? 'Menyetujui (ACC)' : 'Mengembalikan untuk revisi'} Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
+    });
+
+    const refreshed = await getDoc(ref);
+    return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
   }
 }

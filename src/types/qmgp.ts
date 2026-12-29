@@ -1893,11 +1893,15 @@ export type AttendanceShiftOverride =
   | 'OVERSHIFT_SIANG'
   | 'OVERSHIFT_OFF';
 
+export type AttendanceGroupUnit = 'GRUP A' | 'GRUP B' | 'GRUP C' | 'REGULER';
+
+export type AttendanceApprovalStatus = 'DRAFT' | 'APPROVED' | 'REJECTED';
+
 export interface MonthlyAttendanceDoc {
   id?: string;
   organizationId: typeof ORG_ID;
-  yearMonth: string; // e.g. '2026-12'
-  groupUnit: 'GRUP A' | 'GRUP B' | 'GRUP C';
+  yearMonth: string; // e.g. '2026-12' (cycle: 20 Des 2026 - 20 Jan 2027)
+  groupUnit: AttendanceGroupUnit;
   cycleOffset: number; // 0 | 1 | 2 rotation shift offset
   // Sparse map keyed by `${memberId}__${YYYY-MM-DD}` -> AttendanceStatusCode
   records: Record<string, AttendanceStatusCode>;
@@ -1911,10 +1915,18 @@ export interface MonthlyAttendanceDoc {
   employeeAliases?: Record<string, string>;
   // Optional notes for the monthly sheet
   notes?: string;
+  // Supervisor ACC (overall approval) metadata
+  approvalStatus?: AttendanceApprovalStatus;
+  approvedBy?: string;
+  approvedByName?: string;
+  approvedByRole?: string;
+  approvedAt?: string;
+  approvalNotes?: string;
   updatedBy: string;
   updatedByName: string;
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
 
 

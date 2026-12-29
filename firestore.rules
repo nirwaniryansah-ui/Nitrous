@@ -1574,7 +1574,9 @@ service cloud.firestore {
       );
     }
 
-    // 24. Monthly Attendance Sheets (Pusat Dokumen Divisi — Absensi Bulanan)
+    // 24. Monthly Attendance Sheets (Pusat Dokumen Divisi — Absensi Bulanan 20->20 + REGULER)
+    // Edit: Admin, Admin Statistik, Penanggung Jawab, Wakil Penanggung Jawab
+    // ACC Keseluruhan: Supervisor (and Administrator fallback)
     match /monthly_attendance/{sheetId} {
       function isValidMonthlyAttendance(data) {
         return data.keys().hasAll([
@@ -1585,21 +1587,29 @@ service cloud.firestore {
             'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
             'records', 'customRedDates', 'removedRedDates',
             'shiftOverrides', 'employeeAliases', 'notes',
+            'approvalStatus', 'approvedBy', 'approvedByName',
+            'approvedByRole', 'approvedAt', 'approvalNotes',
             'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
           && data.yearMonth is string && data.yearMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
-          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C']
+          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
           && data.cycleOffset is int && data.cycleOffset >= 0 && data.cycleOffset <= 2
-          && data.records is map && data.records.size() <= 1000
-          && (!('customRedDates' in data) || (data.customRedDates is map && data.customRedDates.size() <= 40))
+          && data.records is map && data.records.size() <= 2500
+          && (!('customRedDates' in data) || (data.customRedDates is map && data.customRedDates.size() <= 45))
           && (!('removedRedDates' in data) || (
-            data.removedRedDates is list && data.removedRedDates.size() <= 40
+            data.removedRedDates is list && data.removedRedDates.size() <= 45
             && (data.removedRedDates.size() == 0 || data.removedRedDates[0] is string)
           ))
-          && (!('shiftOverrides' in data) || (data.shiftOverrides is map && data.shiftOverrides.size() <= 40))
-          && (!('employeeAliases' in data) || (data.employeeAliases is map && data.employeeAliases.size() <= 100))
+          && (!('shiftOverrides' in data) || (data.shiftOverrides is map && data.shiftOverrides.size() <= 45))
+          && (!('employeeAliases' in data) || (data.employeeAliases is map && data.employeeAliases.size() <= 150))
           && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+          && (!('approvalStatus' in data) || data.approvalStatus in ['DRAFT', 'APPROVED', 'REJECTED'])
+          && (!('approvedBy' in data) || isValidId(data.approvedBy))
+          && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
+          && (!('approvedByRole' in data) || (data.approvedByRole is string && data.approvedByRole.size() <= 60))
+          && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40))
+          && (!('approvalNotes' in data) || (data.approvalNotes is string && data.approvalNotes.size() <= 1000))
           && isValidId(data.updatedBy)
           && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
           && data.createdAt is timestamp
@@ -1608,26 +1618,48 @@ service cloud.firestore {
 
       function canEditMonthlyAttendance() {
         return isAdminOrAdminStatistik()
-          || gmgpDocRole() in ['Administrator', 'Pengelola Dokumen', 'Approver']
-          || (isActiveUser() && userRole() in ['Supervisor', 'Sekretaris', 'Penanggung Jawab', 'Wakil Penanggung Jawab']);
+          || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
+      }
+
+      function canApproveMonthlyAttendance() {
+        return isAdmin()
+          || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
       }
 
       allow get: if isValidId(sheetId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(sheetId)
-        && canEditMonthlyAttendance()
         && isValidMonthlyAttendance(incoming())
         && incoming().updatedBy == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (canEditMonthlyAttendance() && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT'))
+          || (canApproveMonthlyAttendance() && incoming().approvalStatus in ['APPROVED', 'REJECTED'] && incoming().approvedBy == request.auth.uid)
+        );
       allow update: if isValidId(sheetId)
-        && canEditMonthlyAttendance()
         && isValidMonthlyAttendance(incoming())
         && incoming().yearMonth == existing().yearMonth
         && incoming().groupUnit == existing().groupUnit
         && incoming().createdAt == existing().createdAt
         && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time;
+        && incoming().updatedAt == request.time
+        && (
+          (
+            canApproveMonthlyAttendance()
+            && incoming().approvalStatus in ['APPROVED', 'REJECTED']
+            && incoming().approvedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus', 'approvedBy', 'approvedByName',
+              'approvedByRole', 'approvedAt', 'approvalNotes',
+              'updatedBy', 'updatedByName', 'updatedAt'
+            ])
+          )
+          || (
+            canEditMonthlyAttendance()
+            && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT')
+          )
+        );
       allow delete: if isValidId(sheetId) && isAdminOrAdminStatistik();
     }
   }

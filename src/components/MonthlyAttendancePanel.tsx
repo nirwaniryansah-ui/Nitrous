@@ -1,21 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Calendar,
+  CheckCircle2,
   ChevronLeft,
   ChevronRight,
+  Clock,
   Download,
   Edit3,
   Info,
   RefreshCw,
   RotateCcw,
   Save,
+  ShieldCheck,
   Users,
   X,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { listOrgMembers } from '../lib/dbService';
 import {
+  decideMonthlyAttendanceApproval,
   getMonthlyAttendanceSheet,
   saveMonthlyAttendanceSheet,
 } from '../lib/attendanceService';
@@ -24,21 +29,25 @@ import {
   ATTENDANCE_STATUS_META,
   NATIONAL_HOLIDAYS,
   OVERSHIFT_META,
+  REGULER_VISUAL_META,
   SHIFT_VISUAL_META,
   attendanceCellKey,
   buildAttendanceDays,
-  formatYearMonthId,
-  formatYearMonthZh,
+  formatCyclePeriodLabel,
   getCurrentYearMonth,
   getEffectiveCellStatus,
   getGroupMembersSorted,
+  groupDaysByMonth,
   shiftYearMonth,
   type AttendanceDayInfo,
   type AttendanceGroup,
+  type AttendanceRangeMode,
 } from '../lib/attendanceUtils';
 import { exportMonthlyAttendanceToExcel } from '../lib/exportAttendanceExcel';
 import {
   ATTENDANCE_STATUS_CODES,
+  ORG_GROUP_UNITS,
+  type AttendanceApprovalStatus,
   type AttendanceShiftOverride,
   type AttendanceStatusCode,
   type OrgMember,
@@ -46,24 +55,27 @@ import {
 
 interface MonthlyAttendancePanelProps {
   canEdit: boolean;
+  canApprove: boolean;
 }
 
-export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps) {
+export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendancePanelProps) {
   const { profile } = useAuth();
   const { tr, lang } = useLanguage();
 
   const [yearMonth, setYearMonth] = useState<string>(() => getCurrentYearMonth());
+  const [rangeMode, setRangeMode] = useState<AttendanceRangeMode>('CYCLE_20_20');
   const [groupUnit, setGroupUnit] = useState<AttendanceGroup>('GRUP C');
-  const [startDay, setStartDay] = useState<number>(20); // Requirement #1: tanggal 20 sampai akhir bulan
+  const [regulerUnitFilter, setRegulerUnitFilter] = useState<string>('ALL');
 
   const [allOrgMembers, setAllOrgMembers] = useState<OrgMember[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
+  const [approving, setApproving] = useState<boolean>(false);
   const [exporting, setExporting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
-  // Saved snapshot (for cancel/reset)
+  // Saved snapshot
   const [savedSnapshot, setSavedSnapshot] = useState<{
     cycleOffset: number;
     records: Record<string, AttendanceStatusCode>;
@@ -72,6 +84,11 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
     shiftOverrides: Record<string, AttendanceShiftOverride>;
     employeeAliases: Record<string, string>;
     notes: string;
+    approvalStatus: AttendanceApprovalStatus;
+    approvedByName: string;
+    approvedByRole: string;
+    approvedAt: string;
+    approvalNotes: string;
     updatedByName: string;
     updatedAtText: string;
   }>({
@@ -82,11 +99,16 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
     shiftOverrides: {},
     employeeAliases: {},
     notes: '',
+    approvalStatus: 'DRAFT',
+    approvedByName: '',
+    approvedByRole: '',
+    approvedAt: '',
+    approvalNotes: '',
     updatedByName: '',
     updatedAtText: '',
   });
 
-  // Working draft state
+  // Draft state
   const [editMode, setEditMode] = useState<boolean>(false);
   const [cycleOffset, setCycleOffset] = useState<number>(0);
   const [records, setRecords] = useState<Record<string, AttendanceStatusCode>>({});
@@ -97,7 +119,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
   const [notes, setNotes] = useState<string>('');
   const [dirty, setDirty] = useState<boolean>(false);
 
-  // Date header config modal (in Edit Mode)
+  // Date header config modal
   const [activeDateModal, setActiveDateModal] = useState<AttendanceDayInfo | null>(null);
   const [modalIsRed, setModalIsRed] = useState<boolean>(false);
   const [modalRedLabel, setModalRedLabel] = useState<string>('');
@@ -106,6 +128,12 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
   // Alias editor modal
   const [aliasTarget, setAliasTarget] = useState<OrgMember | null>(null);
   const [aliasInput, setAliasInput] = useState<string>('');
+
+  // Supervisor ACC modal
+  const [accDecisionModal, setAccDecisionModal] = useState<'APPROVED' | 'REJECTED' | null>(null);
+  const [accNoteInput, setAccNoteInput] = useState<string>('');
+
+  const isReguler = groupUnit === 'REGULER';
 
   const loadRosterAndSheet = useCallback(async () => {
     setLoading(true);
@@ -149,6 +177,11 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
         shiftOverrides: nextOverrides,
         employeeAliases: nextAliases,
         notes: nextNotes,
+        approvalStatus: sheet?.approvalStatus || 'DRAFT',
+        approvedByName: sheet?.approvedByName || '',
+        approvedByRole: sheet?.approvedByRole || '',
+        approvedAt: sheet?.approvedAt || '',
+        approvalNotes: sheet?.approvalNotes || '',
         updatedByName: sheet?.updatedByName || '',
         updatedAtText,
       });
@@ -163,10 +196,15 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
     loadRosterAndSheet();
   }, [loadRosterAndSheet]);
 
-  const groupMembers = useMemo(
+  const allGroupMembers = useMemo(
     () => getGroupMembersSorted(allOrgMembers, groupUnit),
     [allOrgMembers, groupUnit]
   );
+
+  const visibleMembers = useMemo(() => {
+    if (!isReguler || regulerUnitFilter === 'ALL') return allGroupMembers;
+    return allGroupMembers.filter((m) => m.groupUnit === regulerUnitFilter);
+  }, [allGroupMembers, isReguler, regulerUnitFilter]);
 
   const days = useMemo(
     () =>
@@ -174,20 +212,18 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
         yearMonth,
         groupUnit,
         cycleOffset,
-        startDay,
+        rangeMode,
         customRedDates,
         removedRedDates,
         shiftOverrides,
       }),
-    [yearMonth, groupUnit, cycleOffset, startDay, customRedDates, removedRedDates, shiftOverrides]
+    [yearMonth, groupUnit, cycleOffset, rangeMode, customRedDates, removedRedDates, shiftOverrides]
   );
 
-  const redDatesInRange = useMemo(
-    () => days.filter((d) => d.isRedDate),
-    [days]
-  );
+  const monthSpans = useMemo(() => groupDaysByMonth(days), [days]);
 
-  // Per-day absent & present counters + per-employee recaps
+  const redDatesInRange = useMemo(() => days.filter((d) => d.isRedDate), [days]);
+
   const summary = useMemo(() => {
     const absentPerDay: number[] = new Array(days.length).fill(0);
     const presentPerDay: number[] = new Array(days.length).fill(0);
@@ -197,7 +233,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
       { counts: Record<AttendanceStatusCode, number>; totalAbsent: number }
     > = {};
 
-    groupMembers.forEach((m) => {
+    visibleMembers.forEach((m) => {
       const mId = m.id || m.idCardNumber;
       const counts: Record<AttendanceStatusCode, number> = {
         HADIR: 0,
@@ -228,13 +264,16 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
 
     const totalAbsentAll = absentPerDay.reduce((a, b) => a + b, 0);
     return { absentPerDay, presentPerDay, splPerDay, memberRecap, totalAbsentAll };
-  }, [groupMembers, days, records]);
+  }, [visibleMembers, days, records]);
 
-  // Group days into visual Thu->Wed blocks separated by subtle gaps (just like reference image!)
+  // Visual vertical divider at each new 7-day block OR new calendar month
   const blockFirstDayIndices = useMemo(() => {
     const set = new Set<number>();
     days.forEach((d, idx) => {
-      if (idx > 0 && d.blockIndex !== days[idx - 1].blockIndex) {
+      if (
+        idx > 0 &&
+        (d.blockIndex !== days[idx - 1].blockIndex || d.yearMonth !== days[idx - 1].yearMonth)
+      ) {
         set.add(idx);
       }
     });
@@ -278,7 +317,10 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
     setCustomRedDates((prev) => {
       const copy = { ...prev };
       if (modalIsRed) {
-        copy[dk] = modalRedLabel.trim() || NATIONAL_HOLIDAYS[dk] || (activeDateModal.isSunday ? 'Hari Minggu' : 'Tanggal Merah');
+        copy[dk] =
+          modalRedLabel.trim() ||
+          NATIONAL_HOLIDAYS[dk] ||
+          (activeDateModal.isSunday ? 'Hari Minggu' : 'Tanggal Merah');
       } else {
         delete copy[dk];
       }
@@ -370,8 +412,8 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
       });
       setFeedback(
         tr(
-          `Absensi bulanan ${groupUnit} (${formatYearMonthId(yearMonth)}) berhasil disimpan.`,
-          `${groupUnit} ${formatYearMonthZh(yearMonth)} 月度考勤表已保存。`
+          `Absensi ${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'id')}) berhasil disimpan. Status ACC direset ke Menunggu ACC Supervisor.`,
+          `${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'zh')}) 考勤表已保存，审批状态已重置为待主管审批。`
         )
       );
       setEditMode(false);
@@ -383,24 +425,77 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
     }
   };
 
+  const handleConfirmAcc = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || !canApprove || !accDecisionModal) return;
+    if (dirty) {
+      setErrorMsg(
+        tr(
+          'Simpan atau batalkan perubahan edit terlebih dahulu sebelum melakukan ACC.',
+          '审批前请先保存或取消当前编辑更改。'
+        )
+      );
+      return;
+    }
+    setApproving(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await decideMonthlyAttendanceApproval({
+        yearMonth,
+        groupUnit,
+        decision: accDecisionModal,
+        approvalNotes: accNoteInput,
+        actor: {
+          uid: profile.uid,
+          name: profile.displayName,
+          role: profile.role,
+        },
+      });
+      setFeedback(
+        accDecisionModal === 'APPROVED'
+          ? tr(
+              `Absensi ${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'id')}) telah di-ACC oleh Supervisor.`,
+              `${groupUnit} 月度考勤表已由主管批准 (ACC)。`
+            )
+          : tr(
+              `Absensi ${groupUnit} dikembalikan untuk revisi.`,
+              `${groupUnit} 月度考勤表已退回修改。`
+            )
+      );
+      setAccDecisionModal(null);
+      setAccNoteInput('');
+      await loadRosterAndSheet();
+    } catch (err: any) {
+      setErrorMsg(err?.message || tr('Gagal memproses ACC absensi.', '无法处理考勤审批。'));
+    } finally {
+      setApproving(false);
+    }
+  };
+
   const handleExportExcel = async () => {
     setExporting(true);
     setErrorMsg(null);
     try {
       await exportMonthlyAttendanceToExcel({
         yearMonth,
+        rangeMode,
         groupUnit,
-        members: groupMembers,
+        members: allGroupMembers,
         days,
         records,
         employeeAliases,
         notes,
-        startDay,
+        approvalStatus: savedSnapshot.approvalStatus,
+        approvedByName: savedSnapshot.approvedByName,
+        approvedByRole: savedSnapshot.approvedByRole,
+        approvedAt: savedSnapshot.approvedAt,
+        approvalNotes: savedSnapshot.approvalNotes,
       });
       setFeedback(
         tr(
-          `File Excel absensi ${groupUnit} (${formatYearMonthId(yearMonth)}) berhasil diunduh.`,
-          `${groupUnit} ${formatYearMonthZh(yearMonth)} 考勤 Excel 文件已下载。`
+          `File Excel absensi ${groupUnit} (${formatCyclePeriodLabel(yearMonth, rangeMode, 'id')}) berhasil diunduh.`,
+          `${groupUnit} 考勤 Excel 文件已下载。`
         )
       );
     } catch (err: any) {
@@ -410,12 +505,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
     }
   };
 
-  const periodRangeLabel =
-    days.length > 0
-      ? `${days[0].day}–${days[days.length - 1].day} ${
-          lang === 'zh' ? formatYearMonthZh(yearMonth) : formatYearMonthId(yearMonth)
-        }`
-      : yearMonth;
+  const periodRangeLabel = formatCyclePeriodLabel(yearMonth, rangeMode, lang === 'zh' ? 'zh' : 'id');
 
   return (
     <div className="space-y-4">
@@ -439,25 +529,22 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
             </div>
             <p className="text-xs text-slate-500">
               {tr(
-                'Format standar QM-GP: tanggal 20 sampai akhir bulan, label tanggal merah otomatis, setiap hari Rabu Overshift, tersinkron dengan jumlah karyawan per grup.',
-                'QM-GP 标准格式：当月 20 日至月底，自动标红节假日，每周三为换班（Overshift），人数与各班组员工自动同步。'
+                'Siklus tanggal 20 bulan berjalan s/d 20 bulan berikutnya. Hak edit: Admin, PJ & Wakil PJ. ACC keseluruhan: Supervisor.',
+                '周期为当月 20 日至次月 20 日。编辑权限：管理员、班组负责人及副负责人。总审批 (ACC)：主管。'
               )}
             </p>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Export Excel */}
             <button
               type="button"
-              disabled={exporting || loading || groupMembers.length === 0}
+              disabled={exporting || loading || allGroupMembers.length === 0}
               onClick={handleExportExcel}
               className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-emerald-300 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold min-h-[38px] disabled:opacity-50 cursor-pointer"
             >
               <Download className="w-3.5 h-3.5" />
               <span>
-                {exporting
-                  ? tr('Menyiapkan...', '正在导出...')
-                  : tr('Unduh Excel', '导出 Excel')}
+                {exporting ? tr('Menyiapkan...', '正在导出...') : tr('Unduh Excel', '导出 Excel')}
               </span>
             </button>
 
@@ -501,9 +588,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                 >
                   <Save className="w-3.5 h-3.5" />
                   <span>
-                    {saving
-                      ? tr('Menyimpan...', '保存中...')
-                      : tr('Simpan Perubahan', '保存更改')}
+                    {saving ? tr('Menyimpan...', '保存中...') : tr('Simpan Perubahan', '保存更改')}
                   </span>
                 </button>
               </>
@@ -511,16 +596,98 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
           </div>
         </div>
 
-        {/* Controls Row: Month, Period, Group, Rotation Offset */}
-        <div className="flex flex-wrap items-center gap-3 pt-2 border-t border-slate-100">
-          {/* Month selector */}
+        {/* Supervisor ACC Status & Action Strip */}
+        <div
+          className={`rounded-xl border p-3 flex flex-col md:flex-row md:items-center justify-between gap-3 ${
+            savedSnapshot.approvalStatus === 'APPROVED'
+              ? 'bg-emerald-50 border-emerald-300 text-emerald-950'
+              : savedSnapshot.approvalStatus === 'REJECTED'
+              ? 'bg-red-50 border-red-300 text-red-950'
+              : 'bg-amber-50/70 border-amber-300 text-amber-950'
+          }`}
+        >
+          <div className="flex items-start gap-2.5 text-xs">
+            {savedSnapshot.approvalStatus === 'APPROVED' ? (
+              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-emerald-700" />
+            ) : savedSnapshot.approvalStatus === 'REJECTED' ? (
+              <XCircle className="w-4 h-4 shrink-0 mt-0.5 text-red-700" />
+            ) : (
+              <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+            )}
+            <div className="space-y-0.5">
+              <div className="font-bold flex flex-wrap items-center gap-1.5">
+                <span>
+                  {savedSnapshot.approvalStatus === 'APPROVED'
+                    ? tr('Status ACC Supervisor: DISETUJUI (ACC)', '主管审批状态：已批准 (ACC)')
+                    : savedSnapshot.approvalStatus === 'REJECTED'
+                    ? tr('Status ACC Supervisor: PERLU REVISI', '主管审批状态：需退回修改')
+                    : tr('Status ACC Supervisor: MENUNGGU PERSETUJUAN', '主管审批状态：待审批')}
+                </span>
+                {savedSnapshot.approvalStatus !== 'DRAFT' && savedSnapshot.approvedByName && (
+                  <span className="font-normal opacity-85">
+                    — {savedSnapshot.approvedByName} ({savedSnapshot.approvedByRole || 'Supervisor'})
+                    {savedSnapshot.approvedAt
+                      ? ` · ${new Date(savedSnapshot.approvedAt).toLocaleString('id-ID')}`
+                      : ''}
+                  </span>
+                )}
+              </div>
+              {savedSnapshot.approvalNotes && (
+                <div className="text-[11px] opacity-90">
+                  {tr('Catatan Supervisor:', '主管备注:')} {savedSnapshot.approvalNotes}
+                </div>
+              )}
+              {!canEdit && !canApprove && (
+                <div className="text-[11px] opacity-80">
+                  {tr(
+                    'Mode lihat saja. Perubahan absensi hanya dapat dilakukan oleh Admin, Penanggung Jawab, atau Wakil Penanggung Jawab.',
+                    '当前为只读模式。仅管理员、负责人及副负责人可编辑考勤表。'
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+
+          {canApprove && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                disabled={approving || dirty || loading}
+                onClick={() => {
+                  setAccNoteInput(savedSnapshot.approvalNotes || '');
+                  setAccDecisionModal('REJECTED');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white border border-red-300 text-red-700 hover:bg-red-50 text-xs font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                <XCircle className="w-3.5 h-3.5" />
+                <span>{tr('Kembalikan / Revisi', '退回修改')}</span>
+              </button>
+              <button
+                type="button"
+                disabled={approving || dirty || loading}
+                onClick={() => {
+                  setAccNoteInput(savedSnapshot.approvalNotes || '');
+                  setAccDecisionModal('APPROVED');
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+              >
+                <ShieldCheck className="w-3.5 h-3.5" />
+                <span>{tr('ACC Absensi Keseluruhan', '主管总审批 (ACC)')}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* Controls Row */}
+        <div className="flex flex-wrap items-center gap-3 pt-1 border-t border-slate-100">
+          {/* Cycle Month selector */}
           <div className="inline-flex items-center rounded-lg border border-slate-300 bg-white overflow-hidden">
             <button
               type="button"
               disabled={dirty}
               onClick={() => setYearMonth((ym) => shiftYearMonth(ym, -1))}
               className="px-2 py-2 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-              title={tr('Bulan sebelumnya', '上个月')}
+              title={tr('Siklus sebelumnya', '上一周期')}
             >
               <ChevronLeft className="w-4 h-4 text-slate-700" />
             </button>
@@ -536,63 +703,89 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
               disabled={dirty}
               onClick={() => setYearMonth((ym) => shiftYearMonth(ym, 1))}
               className="px-2 py-2 hover:bg-slate-100 disabled:opacity-40 cursor-pointer"
-              title={tr('Bulan berikutnya', '下个月')}
+              title={tr('Siklus berikutnya', '下一周期')}
             >
               <ChevronRight className="w-4 h-4 text-slate-700" />
             </button>
           </div>
 
-          {/* Date range toggle (default 20–Akhir Bulan) */}
+          {/* Date range toggle (default 20 -> 20 next month) */}
           <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold">
             <button
               type="button"
-              onClick={() => setStartDay(20)}
+              onClick={() => setRangeMode('CYCLE_20_20')}
               className={`px-3 py-1.5 rounded-md cursor-pointer transition-colors ${
-                startDay === 20
+                rangeMode === 'CYCLE_20_20'
                   ? 'bg-[#102A43] text-white'
                   : 'text-slate-600 hover:text-[#102A43]'
               }`}
             >
-              {tr('Tgl 20 – Akhir Bulan', '20日 – 月底')}
+              {tr('Tgl 20 – Tgl 20', '20日 – 次月20日')}
             </button>
             <button
               type="button"
-              onClick={() => setStartDay(1)}
+              onClick={() => setRangeMode('FULL_MONTH')}
               className={`px-3 py-1.5 rounded-md cursor-pointer transition-colors ${
-                startDay === 1
+                rangeMode === 'FULL_MONTH'
                   ? 'bg-[#102A43] text-white'
                   : 'text-slate-600 hover:text-[#102A43]'
               }`}
             >
-              {tr('Tgl 1 – Akhir Bulan', '1日 – 月底')}
+              {tr('1 Bulan Kalender', '自然月 (1–月底)')}
             </button>
           </div>
 
-          {/* Group Selector */}
-          <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold">
+          {/* Group Selector: GRUP A, GRUP B, GRUP C, REGULER */}
+          <div className="inline-flex flex-wrap rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold">
             {ATTENDANCE_GROUPS.map((g) => {
-              const count = allOrgMembers.filter((m) => m.groupUnit === g).length;
+              const count =
+                g === 'REGULER'
+                  ? allOrgMembers.filter((m) => Boolean(m.id)).length
+                  : allOrgMembers.filter((m) => m.groupUnit === g).length;
               return (
                 <button
                   key={g}
                   type="button"
                   disabled={dirty}
-                  onClick={() => setGroupUnit(g)}
+                  onClick={() => {
+                    setGroupUnit(g);
+                    setRegulerUnitFilter('ALL');
+                  }}
                   className={`px-3 py-1.5 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
                     groupUnit === g
-                      ? 'bg-[#FACC15] text-[#422006] shadow-xs'
+                      ? g === 'REGULER'
+                        ? 'bg-[#1D4ED8] text-white shadow-xs'
+                        : 'bg-[#FACC15] text-[#422006] shadow-xs'
                       : 'text-slate-600 hover:text-[#102A43]'
                   }`}
                 >
-                  <span>{g}</span>
-                  <span className="text-[10px] font-mono opacity-80">({count})</span>
+                  <span>{g === 'REGULER' ? tr('REGULER (Semua Divisi)', '常规班（全员）') : g}</span>
+                  <span className="text-[10px] font-mono opacity-85">({count})</span>
                 </button>
               );
             })}
           </div>
 
-          {/* Shift rotation offset control in Edit Mode */}
-          {editMode && canEdit && (
+          {/* Filter unit inside REGULER */}
+          {isReguler && (
+            <select
+              value={regulerUnitFilter}
+              onChange={(e) => setRegulerUnitFilter(e.target.value)}
+              className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 min-h-[34px]"
+            >
+              <option value="ALL">
+                {tr('Filter Unit: Semua Karyawan Divisi', '筛选单位：全部门员工')}
+              </option>
+              {ORG_GROUP_UNITS.map((u) => (
+                <option key={u} value={u}>
+                  {u} ({allGroupMembers.filter((m) => m.groupUnit === u).length})
+                </option>
+              ))}
+            </select>
+          )}
+
+          {/* Shift rotation offset control in Edit Mode (only for shift groups) */}
+          {editMode && canEdit && !isReguler && (
             <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
               <span>{tr('Geser Rotasi Shift:', '调整轮班偏移:')}</span>
               <select
@@ -611,23 +804,31 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
           )}
         </div>
 
-        {/* Shift & Status Legends */}
+        {/* Legends */}
         <div className="flex flex-wrap items-center gap-2 text-[11px] pt-1">
           <span className="font-semibold text-slate-500 mr-1">
             {tr('Warna Shift:', '班次颜色:')}
           </span>
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-sky-500 bg-[#38BDF8] text-[#082F49] font-semibold">
-            {tr('Pagi (08:00–16:00)', '早班 (08:00–16:00)')}
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-600 bg-[#4ADE80] text-[#052E16] font-semibold">
-            {tr('Siang (16:00–24:00)', '中班 (16:00–24:00)')}
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-pink-500 bg-[#F9A8D4] text-[#500724] font-semibold">
-            {tr('Malam (24:00–08:00)', '夜班 (24:00–08:00)')}
-          </span>
-          <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-amber-500 bg-[#FEF08A] text-[#422006] font-semibold">
-            {tr('Rabu = Overshift', '周三 = 换班 (Overshift)')}
-          </span>
+          {isReguler ? (
+            <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-blue-600 bg-[#BFDBFE] text-[#1E3A8A] font-semibold">
+              {tr('Reguler (08:00–17:00)', '常规班 (08:00–17:00)')}
+            </span>
+          ) : (
+            <>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-sky-500 bg-[#38BDF8] text-[#082F49] font-semibold">
+                {tr('Pagi (08:00–16:00)', '早班 (08:00–16:00)')}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-emerald-600 bg-[#4ADE80] text-[#052E16] font-semibold">
+                {tr('Siang (16:00–24:00)', '中班 (16:00–24:00)')}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-pink-500 bg-[#F9A8D4] text-[#500724] font-semibold">
+                {tr('Malam (24:00–08:00)', '夜班 (24:00–08:00)')}
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-amber-500 bg-[#FEF08A] text-[#422006] font-semibold">
+                {tr('Rabu = Overshift', '周三 = 换班 (Overshift)')}
+              </span>
+            </>
+          )}
           <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded border border-red-400 bg-red-100 text-red-700 font-bold">
             {tr('Tanggal Merah', '红日 / 节假日')}
           </span>
@@ -676,16 +877,12 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
       {editMode && canEdit && (
         <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2">
           <Info className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
-          <div className="space-y-0.5">
-            <div className="font-bold">
-              {tr('Mode Edit Aktif', '编辑模式已开启')}
-            </div>
-            <div>
-              {tr(
-                '• Klik kotak tanggal karyawan untuk memilih Hadir/Shift, OFF, SPL, SAKIT, IZIN, CFM, CT, atau CM. • Klik angka tanggal di header untuk mengatur Tanggal Merah atau Shift/Overshift. • Klik nama karyawan untuk menambahkan nama Mandarin. • Jangan lupa tekan Simpan Perubahan.',
-                '• 点击员工日期格子可选择 出勤/班次、OFF、SPL、SAKIT、IZIN、CFM、CT、CM。• 点击表头日期可设置红日/节假日或手动调整班次/换班。• 点击员工姓名可添加中文别名。• 完成后请点击“保存更改”。'
-              )}
-            </div>
+          <div>
+            <strong>{tr('Mode Edit Aktif:', '编辑模式已开启：')}</strong>{' '}
+            {tr(
+              'Klik kotak tanggal untuk memilih Hadir, OFF, SPL, SAKIT, IZIN, CFM, CT, atau CM. Klik tanggal di header untuk mengatur Tanggal Merah / Shift. Klik nama karyawan untuk alias Mandarin. Setelah disimpan, lembar akan menunggu ACC ulang dari Supervisor.',
+              '点击日期格子选择出勤、OFF、SPL、SAKIT、IZIN、CFM、CT、CM。点击表头日期可设置红日/班次。点击姓名可添加中文别名。保存后将重置为待主管审批。'
+            )}
           </div>
         </div>
       )}
@@ -696,50 +893,65 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
           <div className="py-16 text-center text-xs text-slate-500">
             {tr('Memuat jadwal absensi bulanan...', '正在加载月度考勤表...')}
           </div>
-        ) : groupMembers.length === 0 ? (
+        ) : visibleMembers.length === 0 ? (
           <div className="py-16 px-4 text-center space-y-2">
             <Users className="w-8 h-8 text-slate-300 mx-auto" />
             <div className="text-sm font-semibold text-slate-700">
-              {tr(
-                `Belum ada karyawan terdaftar di ${groupUnit}.`,
-                `${groupUnit} 暂无已登记员工。`
-              )}
+              {tr(`Belum ada karyawan terdaftar pada filter ini.`, `当前筛选下暂无已登记员工。`)}
             </div>
-            <p className="text-xs text-slate-500 max-w-md mx-auto">
-              {tr(
-                'Tambahkan anggota grup pada menu Struktur Organisasi terlebih dahulu agar tabel absensi otomatis menyesuaikan jumlah karyawan per shift.',
-                '请先在“组织架构”菜单中添加班组成员，考勤表将自动同步各班组人数。'
-              )}
-            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[11px] leading-tight select-none">
               <thead>
-                {/* Row 1: Top green banner matching reference image */}
+                {/* Row 1: Spanning Month Headers matching reference photo */}
                 <tr>
-                  <th className="sticky left-0 z-20 bg-[#4ADE80] text-[#052E16] font-display font-bold text-sm px-3 py-2 border border-slate-600 min-w-[168px] whitespace-nowrap">
+                  <th className="sticky left-0 z-20 bg-[#4ADE80] text-[#052E16] font-display font-bold text-sm px-3 py-2 border border-slate-600 min-w-[180px] whitespace-nowrap">
                     QM. GP
                   </th>
+                  {monthSpans.map((span, sIdx) => (
+                    <th
+                      key={span.yearMonth}
+                      colSpan={span.count}
+                      className={`px-3 py-2 border border-slate-600 font-display font-bold text-xs sm:text-sm text-[#052E16] text-center tracking-wide ${
+                        sIdx % 2 === 0 ? 'bg-[#4ADE80]' : 'bg-[#86EFAC]'
+                      } ${sIdx > 0 ? 'border-l-[3px] border-l-slate-900' : ''}`}
+                    >
+                      {lang === 'zh'
+                        ? `${span.labelZh} (${groupUnit})`
+                        : `${span.labelId} — ${groupUnit}`}
+                    </th>
+                  ))}
                   <th
-                    colSpan={days.length + 9}
-                    className="bg-[#4ADE80] text-[#052E16] font-display font-bold text-sm sm:text-base px-4 py-2 border border-slate-600 tracking-wide text-center"
+                    colSpan={9}
+                    className="bg-slate-200 text-slate-800 font-display font-bold text-xs px-2 py-2 border border-slate-600 text-center"
                   >
-                    {lang === 'zh'
-                      ? `${formatYearMonthZh(yearMonth)} ${groupUnit} 印尼员工排班考勤表 (${days[0]?.day}–${days[days.length - 1]?.day}日)`
-                      : `ABSENSI BULANAN ${groupUnit} — ${formatYearMonthId(yearMonth).toUpperCase()} (TGL ${days[0]?.day}–${days[days.length - 1]?.day})`}
+                    {tr('REKAP', '汇总')}
                   </th>
                 </tr>
 
-                {/* Row 2: Tanggal + Red Date Label */}
+                {/* Row 2: Tanggal + Label Merah */}
                 <tr>
                   <th
                     rowSpan={4}
-                    className="sticky left-0 z-20 bg-[#FACC15] text-[#1E293B] font-display font-bold text-lg px-3 py-2 border border-slate-600 align-middle text-center"
+                    className={`sticky left-0 z-20 font-display font-bold text-base px-2.5 py-2 border border-slate-600 align-middle text-center ${
+                      isReguler ? 'bg-[#1D4ED8] text-white' : 'bg-[#FACC15] text-[#1E293B]'
+                    }`}
                   >
-                    <div>{groupUnit}</div>
-                    <div className="text-[11px] font-sans font-semibold text-amber-950 mt-0.5">
-                      {groupMembers.length} {tr('Karyawan', '人')}
+                    <div>{isReguler ? 'REGULER' : groupUnit}</div>
+                    <div
+                      className={`text-[10.5px] font-sans font-semibold mt-0.5 ${
+                        isReguler ? 'text-blue-100' : 'text-amber-950'
+                      }`}
+                    >
+                      {visibleMembers.length} {tr('Karyawan', '人')}
+                    </div>
+                    <div
+                      className={`text-[9.5px] font-mono font-normal mt-0.5 ${
+                        isReguler ? 'text-blue-200' : 'text-amber-900'
+                      }`}
+                    >
+                      {days.length} {tr('Hari', '天')}
                     </div>
                   </th>
                   {days.map((d, idx) => (
@@ -753,7 +965,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                           ? tr('Klik untuk atur tanggal merah / shift', '点击设置红日/班次')
                           : d.dateKey
                       }
-                      className={`px-1 py-1.5 border border-slate-600 text-center min-w-[58px] ${
+                      className={`px-1 py-1.5 border border-slate-600 text-center min-w-[52px] ${
                         blockFirstDayIndices.has(idx) ? 'border-l-[3px] border-l-slate-900' : ''
                       } ${
                         d.isRedDate
@@ -763,21 +975,20 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                     >
                       <div className="text-xs font-mono leading-none">{d.day}</div>
                       {d.isRedDate && (
-                        <div className="mt-0.5 text-[8.5px] font-extrabold uppercase tracking-tight text-red-700 bg-red-200/80 rounded px-0.5 leading-tight">
+                        <div className="mt-0.5 text-[8px] font-extrabold uppercase tracking-tight text-red-700 bg-red-200/80 rounded px-0.5 leading-tight">
                           {tr('MERAH', '红日')}
                         </div>
                       )}
                     </th>
                   ))}
-                  {/* Recap headers */}
                   {['H', 'OFF', 'SPL', 'S', 'I', 'CFM', 'CT', 'CM', tr('TDK HDR', '缺勤')].map(
                     (lbl, rIdx) => (
                       <th
                         key={`recap-${rIdx}`}
                         rowSpan={4}
-                        className={`px-1.5 py-2 border border-slate-600 text-center font-bold text-[10px] min-w-[36px] ${
+                        className={`px-1 py-2 border border-slate-600 text-center font-bold text-[10px] min-w-[34px] ${
                           rIdx === 8
-                            ? 'bg-pink-200 text-pink-950 min-w-[46px]'
+                            ? 'bg-pink-200 text-pink-950 min-w-[44px]'
                             : 'bg-slate-100 text-slate-800'
                         }`}
                       >
@@ -787,12 +998,12 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   )}
                 </tr>
 
-                {/* Row 3: Cycle Day Number (1..7, Thu..Wed) */}
+                {/* Row 3: Cycle day number */}
                 <tr>
                   {days.map((d, idx) => (
                     <th
                       key={`cyc-${d.dateKey}`}
-                      className={`px-1 py-0.5 border border-slate-600 text-center font-mono text-[10px] font-semibold ${
+                      className={`px-1 py-0.5 border border-slate-600 text-center font-mono text-[9.5px] font-semibold ${
                         blockFirstDayIndices.has(idx) ? 'border-l-[3px] border-l-slate-900' : ''
                       } ${d.isOvershift ? 'bg-yellow-100 text-amber-900' : 'bg-slate-50 text-slate-600'}`}
                     >
@@ -801,7 +1012,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   ))}
                 </tr>
 
-                {/* Row 4: Day abbreviation */}
+                {/* Row 4: Day short name */}
                 <tr>
                   {days.map((d, idx) => (
                     <th
@@ -821,25 +1032,44 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   ))}
                 </tr>
 
-                {/* Row 5: Shift Label / OVERSHIFT Badge */}
+                {/* Row 5: Shift / Overshift / Reguler badge */}
                 <tr>
                   {days.map((d, idx) => {
-                    const shiftMeta = SHIFT_VISUAL_META[d.baseShift];
+                    const cls = d.isReguler
+                      ? d.isRedDate
+                        ? 'bg-red-600 text-white'
+                        : REGULER_VISUAL_META.headerClass
+                      : d.isOvershift
+                      ? OVERSHIFT_META.headerClass
+                      : SHIFT_VISUAL_META[d.baseShift].headerClass;
+                    const txt = d.isReguler
+                      ? d.isRedDate
+                        ? tr('LIBUR', '休')
+                        : tr('REG', '常')
+                      : d.isOvershift
+                      ? tr('OVER', '换班')
+                      : lang === 'zh'
+                      ? SHIFT_VISUAL_META[d.baseShift].labelZh
+                      : SHIFT_VISUAL_META[d.baseShift].labelId;
+
                     return (
                       <th
                         key={`sh-${d.dateKey}`}
                         onClick={() => openDateConfigModal(d)}
+                        title={
+                          d.isOvershift
+                            ? 'OVERSHIFT (Rabu)'
+                            : d.isReguler
+                            ? d.isRedDate
+                              ? d.redDateLabel
+                              : 'Jam Reguler (08:00–17:00)'
+                            : SHIFT_VISUAL_META[d.baseShift].labelId
+                        }
                         className={`px-0.5 py-0.5 border border-slate-600 text-center text-[8.5px] font-extrabold tracking-tight uppercase ${
                           blockFirstDayIndices.has(idx) ? 'border-l-[3px] border-l-slate-900' : ''
-                        } ${
-                          d.isOvershift ? OVERSHIFT_META.headerClass : shiftMeta.headerClass
-                        } ${editMode && canEdit ? 'cursor-pointer hover:opacity-90' : ''}`}
+                        } ${cls} ${editMode && canEdit ? 'cursor-pointer hover:opacity-90' : ''}`}
                       >
-                        {d.isOvershift
-                          ? tr('OVERSHIFT', '换班')
-                          : lang === 'zh'
-                          ? shiftMeta.labelZh
-                          : shiftMeta.labelId}
+                        {txt}
                       </th>
                     );
                   })}
@@ -847,26 +1077,25 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
               </thead>
 
               <tbody>
-                {groupMembers.map((m) => {
+                {visibleMembers.map((m) => {
                   const memberId = m.id || m.idCardNumber;
                   const alias = employeeAliases[memberId] || '';
                   const recap = summary.memberRecap[memberId];
 
                   return (
                     <tr key={memberId} className="hover:brightness-[0.98]">
-                      {/* Sticky yellow employee name column */}
                       <td
                         onClick={() => openAliasModal(m)}
                         title={
-                          editMode
+                          editMode && canEdit
                             ? tr('Klik untuk tambah/ubah nama Mandarin', '点击添加/修改中文名')
-                            : `${m.fullName} · ${m.position} (${m.idCardNumber})`
+                            : `${m.fullName} · ${m.position} · ${m.groupUnit}`
                         }
-                        className={`sticky left-0 z-10 bg-[#FDE047] text-[#0F172A] px-2.5 py-1.5 border border-slate-600 text-center font-bold ${
+                        className={`sticky left-0 z-10 bg-[#FDE047] text-[#0F172A] px-2 py-1.5 border border-slate-600 text-center font-bold ${
                           editMode && canEdit ? 'cursor-pointer hover:bg-[#FACC15]' : ''
                         }`}
                       >
-                        <div className="text-[11px] leading-tight truncate max-w-[160px]">
+                        <div className="text-[11px] leading-tight truncate max-w-[168px]">
                           {m.fullName}
                         </div>
                         {alias && (
@@ -874,9 +1103,11 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                             {alias}
                           </div>
                         )}
-                        <div className="text-[9px] font-mono font-medium text-amber-900/80 leading-tight">
+                        <div className="text-[8.5px] font-mono font-medium text-amber-900/90 leading-tight mt-0.5 truncate max-w-[168px]">
                           {m.idCardNumber}
-                          {m.position === 'Penanggung Jawab'
+                          {isReguler
+                            ? ` · ${m.groupUnit}`
+                            : m.position === 'Penanggung Jawab'
                             ? ' · PJ'
                             : m.position === 'Wakil Penanggung Jawab'
                             ? ' · WPJ'
@@ -884,13 +1115,14 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                         </div>
                       </td>
 
-                      {/* Attendance cells */}
                       {days.map((d, dIdx) => {
                         const status = getEffectiveCellStatus(records, memberId, d);
                         const isHadir = status === 'HADIR';
                         const statusMeta = ATTENDANCE_STATUS_META[status];
                         const bgClass = isHadir
-                          ? d.isOvershift
+                          ? d.isReguler
+                            ? REGULER_VISUAL_META.cellClass
+                            : d.isOvershift
                             ? OVERSHIFT_META.cellClass
                             : SHIFT_VISUAL_META[d.baseShift].cellClass
                           : statusMeta.cellClass;
@@ -898,7 +1130,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                         return (
                           <td
                             key={`${memberId}-${d.dateKey}`}
-                            className={`p-0 border border-slate-600 text-center align-middle h-[40px] ${
+                            className={`p-0 border border-slate-600 text-center align-middle h-[38px] ${
                               blockFirstDayIndices.has(dIdx)
                                 ? 'border-l-[3px] border-l-slate-900'
                                 : ''
@@ -915,7 +1147,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                                     e.target.value as AttendanceStatusCode
                                   )
                                 }
-                                className="w-full h-full min-h-[38px] bg-transparent text-center text-[10px] font-bold focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#102A43] cursor-pointer px-0.5"
+                                className="w-full h-full min-h-[36px] bg-transparent text-center text-[9.5px] font-bold focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#102A43] cursor-pointer px-0.5"
                               >
                                 {ATTENDANCE_STATUS_CODES.map((code) => (
                                   <option
@@ -923,19 +1155,17 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                                     value={code}
                                     className="bg-white text-slate-900 font-semibold"
                                   >
-                                    {code === 'HADIR'
-                                      ? `${d.hoursTop}-${d.hoursBottom}`
-                                      : code}
+                                    {code === 'HADIR' ? `${d.hoursTop}-${d.hoursBottom}` : code}
                                   </option>
                                 ))}
                               </select>
                             ) : isHadir ? (
-                              <div className="flex flex-col items-center justify-center leading-[1.05] px-0.5 text-[9.5px] font-mono font-semibold">
+                              <div className="flex flex-col items-center justify-center leading-[1.05] px-0.5 text-[9px] font-mono font-semibold">
                                 <span>{d.hoursTop}</span>
                                 <span>{d.hoursBottom}</span>
                               </div>
                             ) : (
-                              <span className="text-[10.5px] tracking-tight font-extrabold">
+                              <span className="text-[10px] tracking-tight font-extrabold">
                                 {status}
                               </span>
                             )}
@@ -943,7 +1173,6 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                         );
                       })}
 
-                      {/* Per-employee recap columns */}
                       {recap && (
                         <>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-sky-50/70 text-slate-800">
@@ -987,7 +1216,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   {days.map((d, idx) => (
                     <td
                       key={`ftgl-${d.dateKey}`}
-                      className={`py-1 border border-slate-600 text-center font-mono font-bold text-[10.5px] ${
+                      className={`py-1 border border-slate-600 text-center font-mono font-bold text-[10px] ${
                         blockFirstDayIndices.has(idx) ? 'border-l-[3px] border-l-slate-900' : ''
                       } ${d.isRedDate ? 'bg-red-100 text-red-700' : 'bg-white text-slate-800'}`}
                     >
@@ -997,7 +1226,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   <td colSpan={9} className="border border-slate-600 bg-slate-100" />
                 </tr>
 
-                {/* Footer Row 2: JUMLAH TIDAK HADIR (matches pink bar in reference photo) */}
+                {/* Footer Row 2: JUMLAH TIDAK HADIR */}
                 <tr>
                   <td className="sticky left-0 z-10 bg-[#EC4899] text-white font-bold text-[10px] px-2 py-1.5 border border-slate-600 text-center uppercase tracking-wide">
                     {tr('JUMLAH TIDAK HADIR', '缺勤人数')}
@@ -1005,7 +1234,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   {summary.absentPerDay.map((cnt, idx) => (
                     <td
                       key={`fabs-${days[idx].dateKey}`}
-                      className={`py-1 border border-slate-600 text-center font-mono font-extrabold text-[11px] bg-pink-100 text-pink-950 ${
+                      className={`py-1 border border-slate-600 text-center font-mono font-extrabold text-[10.5px] bg-pink-100 text-pink-950 ${
                         blockFirstDayIndices.has(idx) ? 'border-l-[3px] border-l-slate-900' : ''
                       }`}
                     >
@@ -1013,20 +1242,20 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                     </td>
                   ))}
                   <td colSpan={8} className="border border-slate-600 bg-pink-100" />
-                  <td className="border border-slate-600 bg-pink-200 text-pink-950 font-mono font-extrabold text-center text-[11px]">
+                  <td className="border border-slate-600 bg-pink-200 text-pink-950 font-mono font-extrabold text-center text-[10.5px]">
                     {summary.totalAbsentAll}
                   </td>
                 </tr>
 
-                {/* Footer Row 3: Total Karyawan + Day Abbreviation & Hadir Count */}
+                {/* Footer Row 3: Total Karyawan + Hadir Count */}
                 <tr>
                   <td className="sticky left-0 z-10 bg-[#FACC15] text-[#0F172A] font-display font-bold text-base px-2 py-1.5 border border-slate-600 text-center">
-                    {groupMembers.length}
+                    {visibleMembers.length}
                   </td>
                   {days.map((d, idx) => (
                     <td
                       key={`ftot-${d.dateKey}`}
-                      className={`py-1 border border-slate-600 text-center font-mono text-[9.5px] leading-tight ${
+                      className={`py-1 border border-slate-600 text-center font-mono text-[9px] leading-tight ${
                         blockFirstDayIndices.has(idx) ? 'border-l-[3px] border-l-slate-900' : ''
                       } ${d.isOvershift ? 'bg-yellow-200 text-amber-950 font-bold' : 'bg-slate-50 text-slate-700'}`}
                     >
@@ -1039,7 +1268,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   ))}
                   <td
                     colSpan={9}
-                    className="border border-slate-600 bg-slate-100 text-[9.5px] text-slate-600 text-center font-medium px-2"
+                    className="border border-slate-600 bg-slate-100 text-[9px] text-slate-600 text-center font-medium px-2"
                   >
                     {tr('Total Hadir (incl. SPL)', '出勤总计（含 SPL）')}
                   </td>
@@ -1050,7 +1279,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
         )}
       </div>
 
-      {/* Red Dates List & Sheet Notes */}
+      {/* Red Dates & Notes */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2">
           <div className="text-xs font-bold text-red-700">
@@ -1069,7 +1298,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   className="inline-flex items-center gap-1 px-2 py-1 rounded-md bg-red-50 border border-red-200 text-red-800 text-[11px] font-medium"
                 >
                   <span className="font-mono font-bold">
-                    {d.day}/{yearMonth.split('-')[1]}
+                    {d.day}/{d.yearMonth.split('-')[1]}
                   </span>
                   <span>· {d.redDateLabel}</span>
                 </span>
@@ -1100,8 +1329,8 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                 setDirty(true);
               }}
               placeholder={tr(
-                'Contoh: Penyesuaian jadwal overshift Rabu, lembur khusus akhir bulan...',
-                '例如：周三换班安排调整、月底加班说明...'
+                'Contoh: Penyesuaian jadwal overshift Rabu, lembur khusus akhir siklus...',
+                '例如：周三换班安排调整、周期末加班说明...'
               )}
               className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
             />
@@ -1113,7 +1342,7 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
         </div>
       </div>
 
-      {/* Date Header Edit Modal (Tanggal Merah & Shift Override) */}
+      {/* Date Header Config Modal */}
       {activeDateModal && (
         <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
           <form
@@ -1171,22 +1400,25 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                   className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white"
                 >
                   <option value="AUTO">
-                    {tr(
-                      'Otomatis (Ikuti Rotasi Mingguan & Rabu Overshift)',
-                      '自动（遵循每周轮班及周三换班）'
-                    )}
+                    {isReguler
+                      ? tr('Otomatis (Reguler 08:00–17:00, Libur di Tanggal Merah)', '自动（常规班，红日休）')
+                      : tr('Otomatis (Rotasi Mingguan & Rabu Overshift)', '自动（每周轮班及周三换班）')}
                   </option>
                   <option value="PAGI">{tr('Pagi — Biru (08:00–16:00)', '早班 — 蓝色 (08:00–16:00)')}</option>
                   <option value="SIANG">{tr('Siang — Hijau (16:00–24:00)', '中班 — 绿色 (16:00–24:00)')}</option>
                   <option value="MALAM">{tr('Malam — Merah Muda (24:00–08:00)', '夜班 — 粉色 (24:00–08:00)')}</option>
-                  <option value="OVERSHIFT_PAGI">
-                    {tr('Overshift Pagi — Kuning (08:00–20:00)', '早班换班 — 黄色 (08:00–20:00)')}
-                  </option>
-                  <option value="OVERSHIFT_SIANG">
-                    {tr('Overshift Siang — Kuning (20:00–08:00)', '中班换班 — 黄色 (20:00–08:00)')}
-                  </option>
+                  {!isReguler && (
+                    <>
+                      <option value="OVERSHIFT_PAGI">
+                        {tr('Overshift Pagi — Kuning (08:00–20:00)', '早班换班 — 黄色 (08:00–20:00)')}
+                      </option>
+                      <option value="OVERSHIFT_SIANG">
+                        {tr('Overshift Siang — Kuning (20:00–08:00)', '中班换班 — 黄色 (20:00–08:00)')}
+                      </option>
+                    </>
+                  )}
                   <option value="OVERSHIFT_OFF">
-                    {tr('Overshift Transisi — Kuning (OFF)', '换班过渡 — 黄色 (OFF)')}
+                    {tr('Libur / OFF Transisi', '休息 / 过渡 OFF')}
                   </option>
                 </select>
               </div>
@@ -1255,6 +1487,76 @@ export function MonthlyAttendancePanel({ canEdit }: MonthlyAttendancePanelProps)
                 className="px-4 py-1.5 rounded-lg bg-[#102A43] text-white text-xs font-semibold cursor-pointer"
               >
                 {tr('Simpan Alias', '保存别名')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Supervisor ACC Confirmation Modal */}
+      {accDecisionModal && (
+        <div className="fixed inset-0 z-50 bg-slate-950/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmAcc}
+            className="bg-white border border-slate-200 rounded-xl max-w-md w-full p-5 space-y-4 shadow-xl"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h4
+                className={`font-display font-bold text-base ${
+                  accDecisionModal === 'APPROVED' ? 'text-emerald-800' : 'text-red-700'
+                }`}
+              >
+                {accDecisionModal === 'APPROVED'
+                  ? tr('Konfirmasi ACC Absensi', '确认批准考勤 (ACC)')
+                  : tr('Kembalikan untuk Revisi', '退回修改')}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setAccDecisionModal(null)}
+                className="text-slate-500 hover:text-slate-800 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-xs text-slate-600">
+              {groupUnit} · <span className="font-mono font-semibold">{periodRangeLabel}</span> (
+              {allGroupMembers.length} {tr('karyawan', '人')})
+            </p>
+            <textarea
+              rows={3}
+              value={accNoteInput}
+              maxLength={1000}
+              onChange={(e) => setAccNoteInput(e.target.value)}
+              placeholder={
+                accDecisionModal === 'APPROVED'
+                  ? tr('Catatan persetujuan (opsional)...', '审批备注（可选）...')
+                  : tr('Alasan revisi yang diperlukan...', '请填写需修改的原因...')
+              }
+              required={accDecisionModal === 'REJECTED'}
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setAccDecisionModal(null)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
+              >
+                {tr('Batal', '取消')}
+              </button>
+              <button
+                type="submit"
+                disabled={approving}
+                className={`px-4 py-2 rounded-lg text-white text-xs font-semibold cursor-pointer disabled:opacity-50 ${
+                  accDecisionModal === 'APPROVED'
+                    ? 'bg-emerald-700 hover:bg-emerald-800'
+                    : 'bg-red-600 hover:bg-red-700'
+                }`}
+              >
+                {approving
+                  ? tr('Memproses...', '处理中...')
+                  : accDecisionModal === 'APPROVED'
+                  ? tr('Ya, ACC Sekarang', '确认批准 (ACC)')
+                  : tr('Kirim Permintaan Revisi', '确认退回')}
               </button>
             </div>
           </form>
