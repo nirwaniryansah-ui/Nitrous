@@ -791,6 +791,21 @@
         "groupUnit": { "type": "string", "enum": ["GRUP A", "GRUP B", "GRUP C", "REGULER"] },
         "cycleOffset": { "type": "integer", "minimum": 0, "maximum": 2 },
         "records": { "type": "object" },
+        "includedMemberIds": { "type": "array", "items": { "type": "string" }, "maxItems": 120 },
+        "excludedMemberIds": { "type": "array", "items": { "type": "string" }, "maxItems": 120 },
+        "manualMembers": {
+          "type": "array",
+          "maxItems": 60,
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "maxLength": 128 },
+              "fullName": { "type": "string", "maxLength": 120 },
+              "idCardNumber": { "type": "string", "maxLength": 60 },
+              "unitLabel": { "type": "string", "maxLength": 60 }
+            }
+          }
+        },
         "customRedDates": { "type": "object" },
         "removedRedDates": { "type": "array", "items": { "type": "string" }, "maxItems": 45 },
         "shiftOverrides": { "type": "object" },
@@ -817,6 +832,68 @@
         "updatedByName",
         "createdAt",
         "updatedAt"
+      ]
+    },
+    "TrainingMaterial": {
+      "title": "TrainingMaterial",
+      "description": "Training materials (Word, Excel, PPT, Video, PDF) uploaded by Admin inside Pusat Dokumen Divisi",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 200 },
+        "description": { "type": "string", "minLength": 1, "maxLength": 2000 },
+        "materialType": { "type": "string", "enum": ["WORD", "EXCEL", "PPT", "VIDEO", "PDF", "OTHER"] },
+        "targetGroups": { "type": "array", "items": { "type": "string" }, "minItems": 1, "maxItems": 4 },
+        "targetDate": { "type": "string", "maxLength": 40 },
+        "fileName": { "type": "string", "maxLength": 220 },
+        "fileUrl": { "type": "string", "maxLength": 500000 },
+        "storagePath": { "type": "string", "maxLength": 400 },
+        "fileSize": { "type": "number", "minimum": 0 },
+        "mimeType": { "type": "string", "maxLength": 150 },
+        "storageProvider": { "type": "string", "enum": ["firebase-storage", "inline-cloud", "external-link"] },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId", "title", "description", "materialType",
+        "targetGroups", "targetDate", "fileUrl", "storageProvider",
+        "createdBy", "createdByName", "createdAt", "updatedAt"
+      ]
+    },
+    "TrainingReport": {
+      "title": "TrainingReport",
+      "description": "Per-group training report with mandatory photo submitted by PJ/WPJ and verified by Admin",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "materialId": { "type": "string", "maxLength": 128 },
+        "materialTitle": { "type": "string", "maxLength": 200 },
+        "groupUnit": { "type": "string", "enum": ["GRUP A", "GRUP B", "GRUP C", "REGULER"] },
+        "trainingDate": { "type": "string", "maxLength": 40 },
+        "participantCount": { "type": "integer", "minimum": 0, "maximum": 500 },
+        "trainerName": { "type": "string", "maxLength": 120 },
+        "notes": { "type": "string", "maxLength": 1000 },
+        "photoUrl": { "type": "string", "maxLength": 450000 },
+        "photoFileName": { "type": "string", "maxLength": 200 },
+        "status": { "type": "string", "enum": ["SUBMITTED", "VERIFIED", "REJECTED"] },
+        "submittedBy": { "type": "string", "maxLength": 128 },
+        "submittedByName": { "type": "string", "maxLength": 120 },
+        "submittedByRole": { "type": "string", "maxLength": 60 },
+        "submittedAt": { "type": "string", "maxLength": 40 },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 120 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "verificationNotes": { "type": "string", "maxLength": 1000 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId", "materialId", "materialTitle", "groupUnit",
+        "trainingDate", "participantCount", "trainerName", "photoUrl",
+        "status", "submittedBy", "submittedByName", "submittedByRole",
+        "submittedAt", "createdAt", "updatedAt"
       ]
     }
   },
@@ -920,6 +997,14 @@
     "/monthly_attendance/{sheetId}": {
       "schema": { "$ref": "#/entities/MonthlyAttendance" },
       "description": "Monthly attendance sheets per group inside Pusat Dokumen Divisi"
+    },
+    "/training_materials/{materialId}": {
+      "schema": { "$ref": "#/entities/TrainingMaterial" },
+      "description": "Training materials (Word, Excel, PPT, Video, PDF) uploaded by Admin inside Pusat Dokumen Divisi"
+    },
+    "/training_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/TrainingReport" },
+      "description": "Per-group training completion reports with mandatory photo evidence submitted by PJ and verified by Admin"
     }
   }
 }

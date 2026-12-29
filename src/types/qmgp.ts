@@ -1897,6 +1897,13 @@ export type AttendanceGroupUnit = 'GRUP A' | 'GRUP B' | 'GRUP C' | 'REGULER';
 
 export type AttendanceApprovalStatus = 'DRAFT' | 'APPROVED' | 'REJECTED';
 
+export interface ManualAttendanceMember {
+  id: string;
+  fullName: string;
+  idCardNumber?: string;
+  unitLabel?: string;
+}
+
 export interface MonthlyAttendanceDoc {
   id?: string;
   organizationId: typeof ORG_ID;
@@ -1905,6 +1912,12 @@ export interface MonthlyAttendanceDoc {
   cycleOffset: number; // 0 | 1 | 2 rotation shift offset
   // Sparse map keyed by `${memberId}__${YYYY-MM-DD}` -> AttendanceStatusCode
   records: Record<string, AttendanceStatusCode>;
+  // Registered org_members explicitly added to this sheet (required for REGULER, extra for GRUP A/B/C)
+  includedMemberIds?: string[];
+  // Group org_members hidden/removed from this specific month's sheet
+  excludedMemberIds?: string[];
+  // Manual employees not registered in org_members (e.g. external/cross-division)
+  manualMembers?: ManualAttendanceMember[];
   // Custom red dates (tanggal merah) keyed by YYYY-MM-DD -> label
   customRedDates?: Record<string, string>;
   // Auto red dates (Sundays / national holidays) explicitly toggled off
@@ -1927,6 +1940,66 @@ export interface MonthlyAttendanceDoc {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+// --- Pusat Pelatihan (Training Center) inside Pusat Dokumen Divisi ---
+
+export type TrainingMaterialType = 'WORD' | 'EXCEL' | 'PPT' | 'VIDEO' | 'PDF' | 'OTHER';
+
+export const TRAINING_MATERIAL_TYPES: TrainingMaterialType[] = [
+  'WORD',
+  'EXCEL',
+  'PPT',
+  'VIDEO',
+  'PDF',
+];
+
+export type TrainingReportStatus = 'SUBMITTED' | 'VERIFIED' | 'REJECTED';
+
+export interface TrainingMaterial {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  title: string;
+  description: string;
+  materialType: TrainingMaterialType;
+  targetGroups: AttendanceGroupUnit[];
+  targetDate: string;
+  fileName?: string;
+  fileUrl: string;
+  storagePath?: string;
+  fileSize?: number;
+  mimeType?: string;
+  storageProvider: 'firebase-storage' | 'inline-cloud' | 'external-link';
+  createdBy: string;
+  createdByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface TrainingReport {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  materialId: string;
+  materialTitle: string;
+  groupUnit: AttendanceGroupUnit;
+  trainingDate: string;
+  participantCount: number;
+  trainerName: string;
+  notes?: string;
+  photoUrl: string;
+  photoFileName?: string;
+  status: TrainingReportStatus;
+  submittedBy: string;
+  submittedByName: string;
+  submittedByRole: string;
+  submittedAt: string;
+  verifiedBy?: string;
+  verifiedByName?: string;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 
 
 

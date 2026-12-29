@@ -1,5 +1,5 @@
 import ExcelJS from 'exceljs';
-import type { AttendanceApprovalStatus, AttendanceStatusCode, OrgMember } from '../types/qmgp';
+import type { AttendanceApprovalStatus, AttendanceStatusCode } from '../types/qmgp';
 import {
   ATTENDANCE_STATUS_META,
   OVERSHIFT_META,
@@ -11,6 +11,7 @@ import {
   type AttendanceDayInfo,
   type AttendanceGroup,
   type AttendanceRangeMode,
+  type AttendanceRosterEntry,
 } from './attendanceUtils';
 
 const THIN_BORDER: Partial<ExcelJS.Borders> = {
@@ -32,7 +33,7 @@ export async function exportMonthlyAttendanceToExcel(params: {
   yearMonth: string;
   rangeMode: AttendanceRangeMode;
   groupUnit: AttendanceGroup;
-  members: OrgMember[];
+  members: AttendanceRosterEntry[];
   days: AttendanceDayInfo[];
   records: Record<string, AttendanceStatusCode>;
   employeeAliases: Record<string, string>;
@@ -201,12 +202,19 @@ export async function exportMonthlyAttendanceToExcel(params: {
 
   let rowIdx = 6;
   members.forEach((m) => {
-    const memberId = m.id || m.idCardNumber;
+    const memberId = m.id;
     const alias = employeeAliases[memberId] || '';
     const nameCell = ws.getCell(rowIdx, 1);
     const lines = [m.fullName];
     if (alias) lines.push(alias);
-    lines.push(isReguler ? `${m.idCardNumber} · ${m.groupUnit}` : `(${m.idCardNumber})`);
+    const idLabel = m.idCardNumber || (m.isManual ? 'MANUAL' : '-');
+    lines.push(
+      m.isManual
+        ? `${idLabel} · ${m.groupUnit || 'LUAR DIVISI'}`
+        : isReguler || m.isExtraFromOtherGroup
+        ? `${idLabel} · ${m.groupUnit}`
+        : `(${idLabel})`
+    );
     nameCell.value = lines.join('\n');
     nameCell.fill = solidFill('FDE047');
     nameCell.font = { bold: true, size: 8.5, color: { argb: 'FF0F172A' } };

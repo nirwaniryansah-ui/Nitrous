@@ -1585,7 +1585,8 @@ service cloud.firestore {
           ])
           && data.keys().hasOnly([
             'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
-            'records', 'customRedDates', 'removedRedDates',
+            'records', 'includedMemberIds', 'excludedMemberIds', 'manualMembers',
+            'customRedDates', 'removedRedDates',
             'shiftOverrides', 'employeeAliases', 'notes',
             'approvalStatus', 'approvedBy', 'approvedByName',
             'approvedByRole', 'approvedAt', 'approvalNotes',
@@ -1596,6 +1597,18 @@ service cloud.firestore {
           && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
           && data.cycleOffset is int && data.cycleOffset >= 0 && data.cycleOffset <= 2
           && data.records is map && data.records.size() <= 2500
+          && (!('includedMemberIds' in data) || (
+            data.includedMemberIds is list && data.includedMemberIds.size() <= 120
+            && (data.includedMemberIds.size() == 0 || data.includedMemberIds[0] is string)
+          ))
+          && (!('excludedMemberIds' in data) || (
+            data.excludedMemberIds is list && data.excludedMemberIds.size() <= 120
+            && (data.excludedMemberIds.size() == 0 || data.excludedMemberIds[0] is string)
+          ))
+          && (!('manualMembers' in data) || (
+            data.manualMembers is list && data.manualMembers.size() <= 60
+            && (data.manualMembers.size() == 0 || data.manualMembers[0] is map)
+          ))
           && (!('customRedDates' in data) || (data.customRedDates is map && data.customRedDates.size() <= 45))
           && (!('removedRedDates' in data) || (
             data.removedRedDates is list && data.removedRedDates.size() <= 45
@@ -1661,6 +1674,132 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(sheetId) && isAdminOrAdminStatistik();
+    }
+
+    // 25. Training Center Materials (Pusat Pelatihan — Word, Excel, PPT, Video, PDF)
+    // Upload/Edit/Delete: Admin & Admin Statistik; View: All active employees
+    match /training_materials/{materialId} {
+      function isValidTrainingMaterial(data) {
+        return data.keys().hasAll([
+            'organizationId', 'title', 'description', 'materialType',
+            'targetGroups', 'targetDate', 'fileUrl', 'storageProvider',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'title', 'description', 'materialType',
+            'targetGroups', 'targetDate', 'fileName', 'fileUrl', 'storagePath',
+            'fileSize', 'mimeType', 'storageProvider',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.title is string && data.title.size() >= 2 && data.title.size() <= 200
+          && data.description is string && data.description.size() >= 1 && data.description.size() <= 2000
+          && data.materialType in ['WORD', 'EXCEL', 'PPT', 'VIDEO', 'PDF', 'OTHER']
+          && data.targetGroups is list && data.targetGroups.size() >= 1 && data.targetGroups.size() <= 4
+          && data.targetGroups[0] in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
+          && data.targetDate is string && data.targetDate.size() >= 4 && data.targetDate.size() <= 40
+          && (!('fileName' in data) || (data.fileName is string && data.fileName.size() <= 220))
+          && data.fileUrl is string && data.fileUrl.size() >= 1 && data.fileUrl.size() <= 500000
+          && (!('storagePath' in data) || (data.storagePath is string && data.storagePath.size() <= 400))
+          && (!('fileSize' in data) || (data.fileSize is number && data.fileSize >= 0))
+          && (!('mimeType' in data) || (data.mimeType is string && data.mimeType.size() <= 150))
+          && data.storageProvider in ['firebase-storage', 'inline-cloud', 'external-link']
+          && isValidId(data.createdBy)
+          && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      allow get: if isValidId(materialId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(materialId)
+        && isAdminOrAdminStatistik()
+        && isValidTrainingMaterial(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(materialId)
+        && isAdminOrAdminStatistik()
+        && isValidTrainingMaterial(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isValidId(materialId) && isAdminOrAdminStatistik();
+    }
+
+    // 26. Training Center Completion Reports (mandatory photo from PJ/WPJ, verified by Admin)
+    match /training_reports/{reportId} {
+      function isValidTrainingReport(data) {
+        return data.keys().hasAll([
+            'organizationId', 'materialId', 'materialTitle', 'groupUnit',
+            'trainingDate', 'participantCount', 'trainerName', 'photoUrl',
+            'status', 'submittedBy', 'submittedByName', 'submittedByRole',
+            'submittedAt', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'materialId', 'materialTitle', 'groupUnit',
+            'trainingDate', 'participantCount', 'trainerName', 'notes',
+            'photoUrl', 'photoFileName', 'status',
+            'submittedBy', 'submittedByName', 'submittedByRole', 'submittedAt',
+            'verifiedBy', 'verifiedByName', 'verifiedAt', 'verificationNotes',
+            'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && isValidId(data.materialId)
+          && data.materialTitle is string && data.materialTitle.size() >= 1 && data.materialTitle.size() <= 200
+          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
+          && data.trainingDate is string && data.trainingDate.size() >= 4 && data.trainingDate.size() <= 40
+          && data.participantCount is int && data.participantCount >= 0 && data.participantCount <= 500
+          && data.trainerName is string && data.trainerName.size() >= 1 && data.trainerName.size() <= 120
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+          && data.photoUrl is string && data.photoUrl.size() >= 10 && data.photoUrl.size() <= 450000
+          && (!('photoFileName' in data) || (data.photoFileName is string && data.photoFileName.size() <= 200))
+          && data.status in ['SUBMITTED', 'VERIFIED', 'REJECTED']
+          && isValidId(data.submittedBy)
+          && data.submittedByName is string && data.submittedByName.size() >= 1 && data.submittedByName.size() <= 120
+          && data.submittedByRole is string && data.submittedByRole.size() >= 1 && data.submittedByRole.size() <= 60
+          && data.submittedAt is string && data.submittedAt.size() >= 4 && data.submittedAt.size() <= 40
+          && (!('verifiedBy' in data) || isValidId(data.verifiedBy))
+          && (!('verifiedByName' in data) || (data.verifiedByName is string && data.verifiedByName.size() <= 120))
+          && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+          && (!('verificationNotes' in data) || (data.verificationNotes is string && data.verificationNotes.size() <= 1000))
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      function canSubmitTrainingReport() {
+        return isAdminOrAdminStatistik()
+          || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
+      }
+
+      allow get: if isValidId(reportId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(reportId)
+        && canSubmitTrainingReport()
+        && isValidTrainingReport(incoming())
+        && incoming().status == 'SUBMITTED'
+        && incoming().submittedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(reportId)
+        && isValidTrainingReport(incoming())
+        && incoming().materialId == existing().materialId
+        && incoming().groupUnit == existing().groupUnit
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (
+            isAdminOrAdminStatistik()
+            && incoming().status in ['VERIFIED', 'REJECTED']
+            && incoming().verifiedBy == request.auth.uid
+          )
+          || (
+            canSubmitTrainingReport()
+            && incoming().status == 'SUBMITTED'
+            && incoming().submittedBy == request.auth.uid
+          )
+        );
+      allow delete: if isValidId(reportId) && isAdminOrAdminStatistik();
     }
   }
 }

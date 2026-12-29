@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
+import { DocumentFullPreview } from './DocumentFullPreview';
 import {
   GMGP_DOC_CATEGORIES,
   GMGP_DOC_STATUS_INFO,
@@ -517,17 +518,6 @@ export function GmgpDocDetailModal({
   if (!docItem) return null;
 
   const statusMeta = GMGP_DOC_STATUS_INFO[docItem.status];
-  const isImage = Boolean(
-    docItem.mimeType?.startsWith('image/') ||
-      /\.(png|jpe?g|webp|gif)$/i.test(docItem.fileName || '')
-  );
-  const isPdf = Boolean(
-    docItem.mimeType === 'application/pdf' || /\.pdf$/i.test(docItem.fileName || '')
-  );
-  const isVideo = Boolean(
-    docItem.mimeType?.startsWith('video/') || /\.(mp4|webm)$/i.test(docItem.fileName || '')
-  );
-
   const canManage = docRole === 'Administrator' || docRole === 'Pengelola Dokumen';
   const canApprove = docRole === 'Administrator' || docRole === 'Approver';
 
@@ -602,51 +592,15 @@ export function GmgpDocDetailModal({
             {docItem.description}
           </div>
 
-          {/* File Preview */}
-          {docItem.fileUrl ? (
-            isImage ? (
-              <div className="border border-slate-200 rounded-xl p-3 bg-slate-50 flex justify-center">
-                <img
-                  src={docItem.fileUrl}
-                  alt={docItem.title}
-                  className="max-h-[45vh] object-contain rounded-lg"
-                />
-              </div>
-            ) : isPdf ? (
-              <iframe
-                src={docItem.fileUrl}
-                title={docItem.title}
-                className="w-full h-[50vh] border border-slate-200 rounded-xl bg-slate-50"
-              />
-            ) : isVideo ? (
-              <video
-                src={docItem.fileUrl}
-                controls
-                className="w-full max-h-[45vh] rounded-xl border border-slate-200 bg-black"
-              />
-            ) : (
-              <div className="p-6 rounded-xl bg-slate-50 border border-slate-200 text-center space-y-2">
-                <FileText className="w-9 h-9 text-[#2563A6] mx-auto" />
-                <div className="text-sm font-semibold text-[#102A43]">{docItem.fileName}</div>
-                <p className="text-xs text-slate-500">
-                  {tr(
-                    `Format file (${docItem.mimeType || 'dokumen'}) tersimpan di penyimpanan cloud.`,
-                    `文件格式（${docItem.mimeType || '文档'}）已保存至云端存储。`
-                  )}
-                  {canDownload
-                    ? tr(' Klik Unduh untuk membuka dokumen ini.', ' 点击“下载”即可打开此文件。')
-                    : ''}
-                </p>
-              </div>
-            )
-          ) : (
-            <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-900">
-              {tr(
-                'Dokumen ini belum memiliki file lampiran cloud. Metadata tetap tercatat dan dapat diunduh sebagai ringkasan teks.',
-                '该文件暂未上传云端附件。元数据已记录，仍可下载文本摘要。'
-              )}
-            </div>
-          )}
+          {/* Full-Content Document Preview */}
+          <DocumentFullPreview
+            title={docItem.title}
+            fileName={docItem.fileName}
+            fileUrl={docItem.fileUrl}
+            mimeType={docItem.mimeType}
+            canDownload={canDownload}
+            onDownload={() => onDownload(docItem)}
+          />
 
           {/* Approval Info */}
           {(docItem.approvedByName || docItem.publishedByName) && (

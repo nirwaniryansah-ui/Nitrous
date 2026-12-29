@@ -20,6 +20,7 @@ import {
   FileCheck2,
   FileText,
   FolderOpen,
+  GraduationCap,
   History,
   Lock,
   Plus,
@@ -66,11 +67,13 @@ import {
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { GmgpDocDetailModal, GmgpDocFormModal } from './GmgpDocCenterModals';
 import { MonthlyAttendancePanel } from './MonthlyAttendancePanel';
+import { TrainingCenterPanel } from './TrainingCenterPanel';
 
 type DocCenterTab =
   | 'dashboard'
   | 'documents'
   | 'attendance'
+  | 'training'
   | 'approvals'
   | 'notifications'
   | 'logs'
@@ -576,6 +579,7 @@ export function GmgpDocumentCenterView() {
           { id: 'dashboard', label: tr('Dashboard', '总览看板'), icon: FolderOpen },
           { id: 'documents', label: `${tr('Dokumen', '文件列表')} (${documents.length})`, icon: FileText },
           { id: 'attendance', label: tr('Absensi Bulanan', '月度考勤表'), icon: CalendarDays },
+          { id: 'training', label: tr('Pusat Pelatihan', '培训中心'), icon: GraduationCap },
           { id: 'approvals', label: `${tr('Persetujuan', '待审批')} (${pendingQueue.length})`, icon: FileCheck2 },
           { id: 'notifications', label: `${tr('Notifikasi', '通知')} (${unreadCount})`, icon: Bell },
           { id: 'logs', label: tr('Riwayat Aktivitas', '活动日志'), icon: History },
@@ -972,6 +976,9 @@ export function GmgpDocumentCenterView() {
           canApprove={canApproveAttendance}
         />
       )}
+
+      {/* TAB 2.6: TRAINING CENTER (PUSAT PELATIHAN) */}
+      {activeTab === 'training' && <TrainingCenterPanel />}
 
       {/* TAB 3: APPROVAL QUEUE */}
       {activeTab === 'approvals' && (

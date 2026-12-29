@@ -11,7 +11,10 @@ import {
   RefreshCw,
   RotateCcw,
   Save,
+  Search,
   ShieldCheck,
+  Trash2,
+  UserPlus,
   Users,
   X,
   XCircle,
@@ -36,20 +39,23 @@ import {
   formatCyclePeriodLabel,
   getCurrentYearMonth,
   getEffectiveCellStatus,
-  getGroupMembersSorted,
   groupDaysByMonth,
+  resolveSheetRoster,
   shiftYearMonth,
   type AttendanceDayInfo,
   type AttendanceGroup,
   type AttendanceRangeMode,
+  type AttendanceRosterEntry,
 } from '../lib/attendanceUtils';
 import { exportMonthlyAttendanceToExcel } from '../lib/exportAttendanceExcel';
 import {
   ATTENDANCE_STATUS_CODES,
   ORG_GROUP_UNITS,
+  generateDocId,
   type AttendanceApprovalStatus,
   type AttendanceShiftOverride,
   type AttendanceStatusCode,
+  type ManualAttendanceMember,
   type OrgMember,
 } from '../types/qmgp';
 
@@ -79,6 +85,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   const [savedSnapshot, setSavedSnapshot] = useState<{
     cycleOffset: number;
     records: Record<string, AttendanceStatusCode>;
+    includedMemberIds: string[];
+    excludedMemberIds: string[];
+    manualMembers: ManualAttendanceMember[];
     customRedDates: Record<string, string>;
     removedRedDates: string[];
     shiftOverrides: Record<string, AttendanceShiftOverride>;
@@ -94,6 +103,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   }>({
     cycleOffset: 0,
     records: {},
+    includedMemberIds: [],
+    excludedMemberIds: [],
+    manualMembers: [],
     customRedDates: {},
     removedRedDates: [],
     shiftOverrides: {},
@@ -112,12 +124,22 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   const [editMode, setEditMode] = useState<boolean>(false);
   const [cycleOffset, setCycleOffset] = useState<number>(0);
   const [records, setRecords] = useState<Record<string, AttendanceStatusCode>>({});
+  const [includedMemberIds, setIncludedMemberIds] = useState<string[]>([]);
+  const [excludedMemberIds, setExcludedMemberIds] = useState<string[]>([]);
+  const [manualMembers, setManualMembers] = useState<ManualAttendanceMember[]>([]);
   const [customRedDates, setCustomRedDates] = useState<Record<string, string>>({});
   const [removedRedDates, setRemovedRedDates] = useState<string[]>([]);
   const [shiftOverrides, setShiftOverrides] = useState<Record<string, AttendanceShiftOverride>>({});
   const [employeeAliases, setEmployeeAliases] = useState<Record<string, string>>({});
   const [notes, setNotes] = useState<string>('');
   const [dirty, setDirty] = useState<boolean>(false);
+
+  // Add employee bar (visible in Edit Mode)
+  const [addTab, setAddTab] = useState<'registered' | 'manual'>('registered');
+  const [empSearch, setEmpSearch] = useState<string>('');
+  const [manualName, setManualName] = useState<string>('');
+  const [manualIdCard, setManualIdCard] = useState<string>('');
+  const [manualUnit, setManualUnit] = useState<string>('');
 
   // Date header config modal
   const [activeDateModal, setActiveDateModal] = useState<AttendanceDayInfo | null>(null);
@@ -126,7 +148,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   const [modalShiftOverride, setModalShiftOverride] = useState<string>('AUTO');
 
   // Alias editor modal
-  const [aliasTarget, setAliasTarget] = useState<OrgMember | null>(null);
+  const [aliasTarget, setAliasTarget] = useState<AttendanceRosterEntry | null>(null);
   const [aliasInput, setAliasInput] = useState<string>('');
 
   // Supervisor ACC modal
@@ -147,6 +169,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
 
       const nextOffset = sheet?.cycleOffset ?? 0;
       const nextRecords = sheet?.records ?? {};
+      const nextIncluded = sheet?.includedMemberIds ?? [];
+      const nextExcluded = sheet?.excludedMemberIds ?? [];
+      const nextManual = sheet?.manualMembers ?? [];
       const nextCustomRed = sheet?.customRedDates ?? {};
       const nextRemovedRed = sheet?.removedRedDates ?? [];
       const nextOverrides = sheet?.shiftOverrides ?? {};
@@ -163,6 +188,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
 
       setCycleOffset(nextOffset);
       setRecords(nextRecords);
+      setIncludedMemberIds(nextIncluded);
+      setExcludedMemberIds(nextExcluded);
+      setManualMembers(nextManual);
       setCustomRedDates(nextCustomRed);
       setRemovedRedDates(nextRemovedRed);
       setShiftOverrides(nextOverrides);
@@ -172,6 +200,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       setSavedSnapshot({
         cycleOffset: nextOffset,
         records: nextRecords,
+        includedMemberIds: nextIncluded,
+        excludedMemberIds: nextExcluded,
+        manualMembers: nextManual,
         customRedDates: nextCustomRed,
         removedRedDates: nextRemovedRed,
         shiftOverrides: nextOverrides,
@@ -197,14 +228,42 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   }, [loadRosterAndSheet]);
 
   const allGroupMembers = useMemo(
-    () => getGroupMembersSorted(allOrgMembers, groupUnit),
-    [allOrgMembers, groupUnit]
+    () =>
+      resolveSheetRoster({
+        allOrgMembers,
+        groupUnit,
+        includedMemberIds,
+        excludedMemberIds,
+        manualMembers,
+      }),
+    [allOrgMembers, groupUnit, includedMemberIds, excludedMemberIds, manualMembers]
   );
 
   const visibleMembers = useMemo(() => {
     if (!isReguler || regulerUnitFilter === 'ALL') return allGroupMembers;
     return allGroupMembers.filter((m) => m.groupUnit === regulerUnitFilter);
   }, [allGroupMembers, isReguler, regulerUnitFilter]);
+
+  const activeMemberIds = useMemo(
+    () => new Set(allGroupMembers.map((m) => m.id)),
+    [allGroupMembers]
+  );
+
+  // Live autocomplete matches from org_members (not already on this sheet)
+  const searchSuggestions = useMemo(() => {
+    const q = empSearch.trim().toLowerCase();
+    if (!q) return [];
+    return allOrgMembers
+      .filter((m) => {
+        if (!m.id || activeMemberIds.has(m.id)) return false;
+        return (
+          m.fullName.toLowerCase().includes(q) ||
+          (m.idCardNumber || '').toLowerCase().includes(q) ||
+          (m.groupUnit || '').toLowerCase().includes(q)
+        );
+      })
+      .slice(0, 10);
+  }, [empSearch, allOrgMembers, activeMemberIds]);
 
   const days = useMemo(
     () =>
@@ -221,7 +280,6 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   );
 
   const monthSpans = useMemo(() => groupDaysByMonth(days), [days]);
-
   const redDatesInRange = useMemo(() => days.filter((d) => d.isRedDate), [days]);
 
   const summary = useMemo(() => {
@@ -234,7 +292,6 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
     > = {};
 
     visibleMembers.forEach((m) => {
-      const mId = m.id || m.idCardNumber;
       const counts: Record<AttendanceStatusCode, number> = {
         HADIR: 0,
         OFF: 0,
@@ -248,7 +305,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
       let totalAbsent = 0;
 
       days.forEach((d, dIdx) => {
-        const status = getEffectiveCellStatus(records, mId, d);
+        const status = getEffectiveCellStatus(records, m.id, d);
         counts[status]++;
         if (status === 'SPL') splPerDay[dIdx]++;
         if (ATTENDANCE_STATUS_META[status].countsAsAbsent) {
@@ -259,14 +316,13 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
         }
       });
 
-      memberRecap[mId] = { counts, totalAbsent };
+      memberRecap[m.id] = { counts, totalAbsent };
     });
 
     const totalAbsentAll = absentPerDay.reduce((a, b) => a + b, 0);
     return { absentPerDay, presentPerDay, splPerDay, memberRecap, totalAbsentAll };
   }, [visibleMembers, days, records]);
 
-  // Visual vertical divider at each new 7-day block OR new calendar month
   const blockFirstDayIndices = useMemo(() => {
     const set = new Set<number>();
     days.forEach((d, idx) => {
@@ -279,6 +335,67 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
     });
     return set;
   }, [days]);
+
+  const handleAddRegisteredMember = (member: OrgMember) => {
+    if (!editMode || !canEdit || !member.id) return;
+    const mid = member.id;
+    // Remove from excluded if it was previously hidden from this shift group
+    setExcludedMemberIds((prev) => prev.filter((id) => id !== mid));
+    if (isReguler || member.groupUnit !== groupUnit) {
+      setIncludedMemberIds((prev) => (prev.includes(mid) ? prev : [...prev, mid]));
+    }
+    setEmpSearch('');
+    setDirty(true);
+    setFeedback(
+      tr(
+        `${member.fullName} ditambahkan ke daftar absensi ${groupUnit}. Jangan lupa klik Simpan Perubahan.`,
+        `${member.fullName} 已添加到 ${groupUnit} 考勤表，请记得点击保存更改。`
+      )
+    );
+  };
+
+  const handleAddManualMember = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editMode || !canEdit) return;
+    const trimmedName = manualName.trim();
+    if (trimmedName.length < 2) {
+      setErrorMsg(tr('Nama karyawan minimal 2 karakter.', '员工姓名至少 2 个字符。'));
+      return;
+    }
+    if (manualMembers.length >= 60) {
+      setErrorMsg(tr('Maksimal 60 karyawan manual per lembar.', '每张表最多添加 60 名手动员工。'));
+      return;
+    }
+    const newEntry: ManualAttendanceMember = {
+      id: generateDocId('ext'),
+      fullName: trimmedName.slice(0, 120),
+      idCardNumber: manualIdCard.trim().slice(0, 60),
+      unitLabel: (manualUnit.trim() || 'LUAR DIVISI').slice(0, 60),
+    };
+    setManualMembers((prev) => [...prev, newEntry]);
+    setManualName('');
+    setManualIdCard('');
+    setManualUnit('');
+    setDirty(true);
+    setFeedback(
+      tr(
+        `${newEntry.fullName} (Manual) ditambahkan ke daftar absensi ${groupUnit}.`,
+        `${newEntry.fullName}（手动录入）已添加到 ${groupUnit} 考勤表。`
+      )
+    );
+  };
+
+  const handleRemoveRosterMember = (entry: AttendanceRosterEntry) => {
+    if (!editMode || !canEdit) return;
+    if (entry.isManual) {
+      setManualMembers((prev) => prev.filter((m) => m.id !== entry.id));
+    } else if (isReguler || entry.isExtraFromOtherGroup) {
+      setIncludedMemberIds((prev) => prev.filter((id) => id !== entry.id));
+    } else {
+      setExcludedMemberIds((prev) => (prev.includes(entry.id) ? prev : [...prev, entry.id]));
+    }
+    setDirty(true);
+  };
 
   const handleCellChange = (
     memberId: string,
@@ -351,24 +468,22 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
     setActiveDateModal(null);
   };
 
-  const openAliasModal = (member: OrgMember) => {
+  const openAliasModal = (member: AttendanceRosterEntry) => {
     if (!editMode || !canEdit) return;
-    const mId = member.id || member.idCardNumber;
     setAliasTarget(member);
-    setAliasInput(employeeAliases[mId] || '');
+    setAliasInput(employeeAliases[member.id] || '');
   };
 
   const handleApplyAlias = (e: React.FormEvent) => {
     e.preventDefault();
     if (!aliasTarget) return;
-    const mId = aliasTarget.id || aliasTarget.idCardNumber;
     setEmployeeAliases((prev) => {
       const copy = { ...prev };
       const trimmed = aliasInput.trim();
       if (trimmed) {
-        copy[mId] = trimmed;
+        copy[aliasTarget.id] = trimmed;
       } else {
-        delete copy[mId];
+        delete copy[aliasTarget.id];
       }
       return copy;
     });
@@ -379,11 +494,18 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
   const handleCancelEdit = () => {
     setCycleOffset(savedSnapshot.cycleOffset);
     setRecords(savedSnapshot.records);
+    setIncludedMemberIds(savedSnapshot.includedMemberIds);
+    setExcludedMemberIds(savedSnapshot.excludedMemberIds);
+    setManualMembers(savedSnapshot.manualMembers);
     setCustomRedDates(savedSnapshot.customRedDates);
     setRemovedRedDates(savedSnapshot.removedRedDates);
     setShiftOverrides(savedSnapshot.shiftOverrides);
     setEmployeeAliases(savedSnapshot.employeeAliases);
     setNotes(savedSnapshot.notes);
+    setEmpSearch('');
+    setManualName('');
+    setManualIdCard('');
+    setManualUnit('');
     setDirty(false);
     setEditMode(false);
   };
@@ -399,6 +521,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
         groupUnit,
         cycleOffset,
         records,
+        includedMemberIds,
+        excludedMemberIds,
+        manualMembers,
         customRedDates,
         removedRedDates,
         shiftOverrides,
@@ -709,7 +834,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
             </button>
           </div>
 
-          {/* Date range toggle (default 20 -> 20 next month) */}
+          {/* Date range toggle */}
           <div className="inline-flex rounded-lg border border-slate-300 bg-slate-50 p-0.5 text-xs font-semibold">
             <button
               type="button"
@@ -740,7 +865,9 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
             {ATTENDANCE_GROUPS.map((g) => {
               const count =
                 g === 'REGULER'
-                  ? allOrgMembers.filter((m) => Boolean(m.id)).length
+                  ? groupUnit === 'REGULER'
+                    ? allGroupMembers.length
+                    : null
                   : allOrgMembers.filter((m) => m.groupUnit === g).length;
               return (
                 <button
@@ -750,6 +877,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                   onClick={() => {
                     setGroupUnit(g);
                     setRegulerUnitFilter('ALL');
+                    setEmpSearch('');
                   }}
                   className={`px-3 py-1.5 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
                     groupUnit === g
@@ -759,32 +887,38 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                       : 'text-slate-600 hover:text-[#102A43]'
                   }`}
                 >
-                  <span>{g === 'REGULER' ? tr('REGULER (Semua Divisi)', '常规班（全员）') : g}</span>
-                  <span className="text-[10px] font-mono opacity-85">({count})</span>
+                  <span>{g === 'REGULER' ? tr('REGULER', '常规班') : g}</span>
+                  {count !== null && (
+                    <span className="text-[10px] font-mono opacity-85">({count})</span>
+                  )}
                 </button>
               );
             })}
           </div>
 
-          {/* Filter unit inside REGULER */}
-          {isReguler && (
+          {/* Unit filter inside REGULER when members exist */}
+          {isReguler && allGroupMembers.length > 0 && (
             <select
               value={regulerUnitFilter}
               onChange={(e) => setRegulerUnitFilter(e.target.value)}
               className="px-2.5 py-1.5 rounded-lg border border-slate-300 bg-white text-xs font-medium text-slate-700 min-h-[34px]"
             >
               <option value="ALL">
-                {tr('Filter Unit: Semua Karyawan Divisi', '筛选单位：全部门员工')}
+                {tr('Filter Unit: Semua', '筛选单位：全部')} ({allGroupMembers.length})
               </option>
-              {ORG_GROUP_UNITS.map((u) => (
-                <option key={u} value={u}>
-                  {u} ({allGroupMembers.filter((m) => m.groupUnit === u).length})
-                </option>
-              ))}
+              {[...ORG_GROUP_UNITS, 'LUAR DIVISI'].map((u) => {
+                const cnt = allGroupMembers.filter((m) => m.groupUnit === u).length;
+                if (cnt === 0) return null;
+                return (
+                  <option key={u} value={u}>
+                    {u} ({cnt})
+                  </option>
+                );
+              })}
             </select>
           )}
 
-          {/* Shift rotation offset control in Edit Mode (only for shift groups) */}
+          {/* Shift rotation offset control in Edit Mode */}
           {editMode && canEdit && !isReguler && (
             <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 bg-amber-50 border border-amber-200 px-2.5 py-1.5 rounded-lg">
               <span>{tr('Geser Rotasi Shift:', '调整轮班偏移:')}</span>
@@ -855,6 +989,167 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
         </div>
       </div>
 
+      {/* Edit Mode: Add Employee Bar (Autocomplete + Manual External Input) */}
+      {editMode && canEdit && (
+        <div className="bg-sky-50 border border-sky-200 rounded-xl p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-2 text-xs font-bold text-[#102A43]">
+              <UserPlus className="w-4 h-4 text-[#2563A6]" />
+              <span>
+                {tr(
+                  `Tambah Karyawan ke Absensi ${groupUnit}`,
+                  `添加员工至 ${groupUnit} 考勤表`
+                )}
+              </span>
+            </div>
+            <div className="inline-flex rounded-lg border border-sky-300 bg-white p-0.5 text-[11px] font-semibold">
+              <button
+                type="button"
+                onClick={() => setAddTab('registered')}
+                className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
+                  addTab === 'registered'
+                    ? 'bg-[#2563A6] text-white'
+                    : 'text-slate-600 hover:text-[#102A43]'
+                }`}
+              >
+                {tr('Dari Data Karyawan Divisi', '从部门员工库添加')}
+              </button>
+              <button
+                type="button"
+                onClick={() => setAddTab('manual')}
+                className={`px-3 py-1 rounded-md cursor-pointer transition-colors ${
+                  addTab === 'manual'
+                    ? 'bg-[#2563A6] text-white'
+                    : 'text-slate-600 hover:text-[#102A43]'
+                }`}
+              >
+                {tr('Input Manual (Luar Divisi)', '手动输入（外部员工）')}
+              </button>
+            </div>
+          </div>
+
+          {addTab === 'registered' ? (
+            <div className="relative max-w-xl">
+              <div className="relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={empSearch}
+                  onChange={(e) => setEmpSearch(e.target.value)}
+                  placeholder={tr(
+                    'Ketik nama atau ID karyawan untuk langsung menambahkan...',
+                    '输入员工姓名或工号以直接添加...'
+                  )}
+                  className="w-full pl-9 pr-3 py-2 text-xs sm:text-sm bg-white border border-sky-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+                />
+              </div>
+
+              {empSearch.trim() !== '' && (
+                <div className="mt-1.5 bg-white border border-slate-200 rounded-lg shadow-lg max-h-60 overflow-y-auto divide-y divide-slate-100">
+                  {searchSuggestions.length === 0 ? (
+                    <div className="px-3 py-3 text-xs text-slate-500 flex items-center justify-between gap-2">
+                      <span>
+                        {tr(
+                          'Karyawan tidak ditemukan atau sudah masuk di daftar ini.',
+                          '未找到匹配员工，或该员工已在表中。'
+                        )}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setManualName(empSearch.trim());
+                          setAddTab('manual');
+                        }}
+                        className="text-[#2563A6] font-semibold hover:underline shrink-0 cursor-pointer"
+                      >
+                        {tr('+ Input Manual', '+ 手动输入')}
+                      </button>
+                    </div>
+                  ) : (
+                    searchSuggestions.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => handleAddRegisteredMember(m)}
+                        className="w-full px-3 py-2 text-left hover:bg-sky-50 flex items-center justify-between gap-2 cursor-pointer"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-xs font-bold text-[#102A43] truncate">
+                            {m.fullName}
+                          </div>
+                          <div className="text-[10.5px] font-mono text-slate-500">
+                            {m.idCardNumber} · {m.groupUnit} · {m.position}
+                          </div>
+                        </div>
+                        <span className="px-2 py-0.5 rounded bg-[#2563A6] text-white text-[10px] font-semibold shrink-0">
+                          {tr('+ Tambah', '+ 添加')}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
+          ) : (
+            <form
+              onSubmit={handleAddManualMember}
+              className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+            >
+              <div className="sm:col-span-5">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  {tr('Nama Karyawan Luar Divisi *', '外部员工姓名 *')}
+                </label>
+                <input
+                  type="text"
+                  required
+                  minLength={2}
+                  maxLength={120}
+                  value={manualName}
+                  onChange={(e) => setManualName(e.target.value)}
+                  placeholder={tr('Contoh: Budi Santoso', '例如：Budi Santoso')}
+                  className="w-full px-3 py-2 text-xs bg-white border border-sky-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+                />
+              </div>
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  {tr('ID Karyawan (Opsional)', '工号（可选）')}
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={manualIdCard}
+                  onChange={(e) => setManualIdCard(e.target.value)}
+                  placeholder={tr('Contoh: 80519999', '例如：80519999')}
+                  className="w-full px-3 py-2 text-xs font-mono bg-white border border-sky-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                  {tr('Asal Divisi / Ket.', '所属部门 / 备注')}
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={manualUnit}
+                  onChange={(e) => setManualUnit(e.target.value)}
+                  placeholder={tr('LUAR DIVISI', '外部门')}
+                  className="w-full px-3 py-2 text-xs bg-white border border-sky-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#2563A6]"
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <button
+                  type="submit"
+                  className="w-full inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#102A43] hover:bg-[#1b3a5c] text-white text-xs font-semibold min-h-[34px] cursor-pointer"
+                >
+                  <UserPlus className="w-3.5 h-3.5" />
+                  <span>{tr('Tambah', '添加')}</span>
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      )}
+
       {/* Feedback & Errors */}
       {feedback && (
         <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-2">
@@ -880,8 +1175,8 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
           <div>
             <strong>{tr('Mode Edit Aktif:', '编辑模式已开启：')}</strong>{' '}
             {tr(
-              'Klik kotak tanggal untuk memilih Hadir, OFF, SPL, SAKIT, IZIN, CFM, CT, atau CM. Klik tanggal di header untuk mengatur Tanggal Merah / Shift. Klik nama karyawan untuk alias Mandarin. Setelah disimpan, lembar akan menunggu ACC ulang dari Supervisor.',
-              '点击日期格子选择出勤、OFF、SPL、SAKIT、IZIN、CFM、CT、CM。点击表头日期可设置红日/班次。点击姓名可添加中文别名。保存后将重置为待主管审批。'
+              'Klik kotak tanggal untuk memilih Hadir, OFF, SPL, SAKIT, IZIN, CFM, CT, atau CM. Klik tanggal di header untuk mengatur Tanggal Merah / Shift. Klik nama karyawan untuk alias Mandarin, atau ikon tempat sampah untuk menghapus baris dari lembar ini. Setelah disimpan, lembar akan menunggu ACC ulang dari Supervisor.',
+              '点击日期格子选择出勤、OFF、SPL、SAKIT、IZIN、CFM、CT、CM。点击表头日期设置红日/班次。点击姓名设置中文别名，点击垃圾桶图标从本表移除该行。保存后将重置为待主管审批。'
             )}
           </div>
         </div>
@@ -897,16 +1192,35 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
           <div className="py-16 px-4 text-center space-y-2">
             <Users className="w-8 h-8 text-slate-300 mx-auto" />
             <div className="text-sm font-semibold text-slate-700">
-              {tr(`Belum ada karyawan terdaftar pada filter ini.`, `当前筛选下暂无已登记员工。`)}
+              {isReguler
+                ? tr(
+                    'Belum ada karyawan yang ditambahkan ke absensi REGULER.',
+                    '常规班考勤表暂未添加员工。'
+                  )
+                : tr(
+                    `Belum ada karyawan di daftar absensi ${groupUnit}.`,
+                    `${groupUnit} 考勤表暂无员工。`
+                  )}
             </div>
+            <p className="text-xs text-slate-500 max-w-md mx-auto">
+              {canEdit
+                ? tr(
+                    'Klik tombol "Mode Edit" lalu ketik nama karyawan untuk langsung menambahkan dari data divisi atau gunakan tab "Input Manual (Luar Divisi)".',
+                    '请点击“编辑模式”，然后输入姓名从部门员工库添加，或使用“手动输入（外部员工）”。'
+                  )
+                : tr(
+                    'Daftar ini diisi oleh Admin, Penanggung Jawab, atau Wakil Penanggung Jawab.',
+                    '此名单由管理员、负责人或副负责人维护。'
+                  )}
+            </p>
           </div>
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full border-collapse text-[11px] leading-tight select-none">
               <thead>
-                {/* Row 1: Spanning Month Headers matching reference photo */}
+                {/* Row 1: Spanning Month Headers */}
                 <tr>
-                  <th className="sticky left-0 z-20 bg-[#4ADE80] text-[#052E16] font-display font-bold text-sm px-3 py-2 border border-slate-600 min-w-[180px] whitespace-nowrap">
+                  <th className="sticky left-0 z-20 bg-[#4ADE80] text-[#052E16] font-display font-bold text-sm px-3 py-2 border border-slate-600 min-w-[196px] whitespace-nowrap">
                     QM. GP
                   </th>
                   {monthSpans.map((span, sIdx) => (
@@ -1078,45 +1392,61 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
 
               <tbody>
                 {visibleMembers.map((m) => {
-                  const memberId = m.id || m.idCardNumber;
-                  const alias = employeeAliases[memberId] || '';
-                  const recap = summary.memberRecap[memberId];
+                  const alias = employeeAliases[m.id] || '';
+                  const recap = summary.memberRecap[m.id];
 
                   return (
-                    <tr key={memberId} className="hover:brightness-[0.98]">
-                      <td
-                        onClick={() => openAliasModal(m)}
-                        title={
-                          editMode && canEdit
-                            ? tr('Klik untuk tambah/ubah nama Mandarin', '点击添加/修改中文名')
-                            : `${m.fullName} · ${m.position} · ${m.groupUnit}`
-                        }
-                        className={`sticky left-0 z-10 bg-[#FDE047] text-[#0F172A] px-2 py-1.5 border border-slate-600 text-center font-bold ${
-                          editMode && canEdit ? 'cursor-pointer hover:bg-[#FACC15]' : ''
-                        }`}
-                      >
-                        <div className="text-[11px] leading-tight truncate max-w-[168px]">
-                          {m.fullName}
-                        </div>
-                        {alias && (
-                          <div className="text-[10px] font-semibold text-amber-950 leading-tight mt-0.5">
-                            {alias}
-                          </div>
-                        )}
-                        <div className="text-[8.5px] font-mono font-medium text-amber-900/90 leading-tight mt-0.5 truncate max-w-[168px]">
-                          {m.idCardNumber}
-                          {isReguler
-                            ? ` · ${m.groupUnit}`
-                            : m.position === 'Penanggung Jawab'
-                            ? ' · PJ'
-                            : m.position === 'Wakil Penanggung Jawab'
-                            ? ' · WPJ'
-                            : ''}
+                    <tr key={m.id} className="hover:brightness-[0.98]">
+                      <td className="sticky left-0 z-10 bg-[#FDE047] text-[#0F172A] px-2 py-1.5 border border-slate-600">
+                        <div className="flex items-center justify-between gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openAliasModal(m)}
+                            title={
+                              editMode && canEdit
+                                ? tr('Klik untuk tambah/ubah nama Mandarin', '点击添加/修改中文名')
+                                : `${m.fullName} · ${m.position} · ${m.groupUnit}`
+                            }
+                            className={`flex-1 min-w-0 text-center font-bold ${
+                              editMode && canEdit ? 'cursor-pointer hover:underline' : 'cursor-default'
+                            }`}
+                          >
+                            <div className="text-[11px] leading-tight truncate">
+                              {m.fullName}
+                            </div>
+                            {alias && (
+                              <div className="text-[10px] font-semibold text-amber-950 leading-tight mt-0.5">
+                                {alias}
+                              </div>
+                            )}
+                            <div className="text-[8.5px] font-mono font-medium text-amber-900/90 leading-tight mt-0.5 truncate">
+                              {m.idCardNumber ? m.idCardNumber : m.isManual ? 'MANUAL' : ''}
+                              {m.isManual
+                                ? ` · ${m.groupUnit}`
+                                : isReguler || m.isExtraFromOtherGroup
+                                ? `${m.idCardNumber ? ' · ' : ''}${m.groupUnit}`
+                                : m.position === 'Penanggung Jawab'
+                                ? ' · PJ'
+                                : m.position === 'Wakil Penanggung Jawab'
+                                ? ' · WPJ'
+                                : ''}
+                            </div>
+                          </button>
+                          {editMode && canEdit && (
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveRosterMember(m)}
+                              title={tr('Hapus karyawan dari daftar absensi ini', '从本表移除该员工')}
+                              className="p-1 rounded hover:bg-red-100 text-red-700 shrink-0 cursor-pointer"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
                         </div>
                       </td>
 
                       {days.map((d, dIdx) => {
-                        const status = getEffectiveCellStatus(records, memberId, d);
+                        const status = getEffectiveCellStatus(records, m.id, d);
                         const isHadir = status === 'HADIR';
                         const statusMeta = ATTENDANCE_STATUS_META[status];
                         const bgClass = isHadir
@@ -1129,7 +1459,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
 
                         return (
                           <td
-                            key={`${memberId}-${d.dateKey}`}
+                            key={`${m.id}-${d.dateKey}`}
                             className={`p-0 border border-slate-600 text-center align-middle h-[38px] ${
                               blockFirstDayIndices.has(dIdx)
                                 ? 'border-l-[3px] border-l-slate-900'
@@ -1142,7 +1472,7 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
                                 value={status}
                                 onChange={(e) =>
                                   handleCellChange(
-                                    memberId,
+                                    m.id,
                                     d,
                                     e.target.value as AttendanceStatusCode
                                   )
@@ -1463,8 +1793,8 @@ export function MonthlyAttendancePanel({ canEdit, canApprove }: MonthlyAttendanc
               </button>
             </div>
             <div className="text-xs text-slate-600">
-              <span className="font-bold text-[#102A43]">{aliasTarget.fullName}</span> (
-              {aliasTarget.idCardNumber})
+              <span className="font-bold text-[#102A43]">{aliasTarget.fullName}</span>
+              {aliasTarget.idCardNumber ? ` (${aliasTarget.idCardNumber})` : ''}
             </div>
             <input
               type="text"

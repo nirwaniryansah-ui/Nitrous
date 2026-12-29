@@ -645,6 +645,123 @@ export function getGroupMembersSorted(members: OrgMember[], groupUnit: Attendanc
   });
 }
 
+export interface AttendanceRosterEntry {
+  id: string;
+  fullName: string;
+  idCardNumber: string;
+  groupUnit: string;
+  position: string;
+  isManual: boolean;
+  isExtraFromOtherGroup: boolean;
+}
+
+/**
+ * Resolves the active employee rows for an attendance sheet:
+ * - For REGULER: starts EMPTY and only includes explicitly added org_members (`includedMemberIds`)
+ *   plus any manually entered external employees (`manualMembers`).
+ * - For GRUP A/B/C: starts with that group's org_members (minus `excludedMemberIds`),
+ *   plus any borrowed/extra org_members (`includedMemberIds`), plus `manualMembers`.
+ */
+export function resolveSheetRoster(params: {
+  allOrgMembers: OrgMember[];
+  groupUnit: AttendanceGroup;
+  includedMemberIds: string[];
+  excludedMemberIds: string[];
+  manualMembers: Array<{ id: string; fullName: string; idCardNumber?: string; unitLabel?: string }>;
+}): AttendanceRosterEntry[] {
+  const { allOrgMembers, groupUnit, includedMemberIds, excludedMemberIds, manualMembers } = params;
+  const includedSet = new Set(includedMemberIds);
+  const excludedSet = new Set(excludedMemberIds);
+  const byId = new Map<string, OrgMember>();
+  allOrgMembers.forEach((m) => {
+    if (m.id) byId.set(m.id, m);
+  });
+
+  const rows: AttendanceRosterEntry[] = [];
+  const addedIds = new Set<string>();
+
+  if (groupUnit === 'REGULER') {
+    // Only show registered employees explicitly added by editor
+    const picked: OrgMember[] = [];
+    for (const id of includedMemberIds) {
+      const m = byId.get(id);
+      if (m && m.id && !addedIds.has(m.id)) {
+        picked.push(m);
+        addedIds.add(m.id);
+      }
+    }
+    picked.sort((a, b) => {
+      const uDiff = (UNIT_SORT_ORDER[a.groupUnit] ?? 99) - (UNIT_SORT_ORDER[b.groupUnit] ?? 99);
+      if (uDiff !== 0) return uDiff;
+      const pDiff = (POSITION_SORT_ORDER[a.position] ?? 99) - (POSITION_SORT_ORDER[b.position] ?? 99);
+      if (pDiff !== 0) return pDiff;
+      return a.fullName.localeCompare(b.fullName, 'id-ID');
+    });
+    picked.forEach((m) => {
+      rows.push({
+        id: m.id!,
+        fullName: m.fullName,
+        idCardNumber: m.idCardNumber,
+        groupUnit: m.groupUnit,
+        position: m.position,
+        isManual: false,
+        isExtraFromOtherGroup: false,
+      });
+    });
+  } else {
+    // Base group roster minus excluded
+    const baseGroup = getGroupMembersSorted(allOrgMembers, groupUnit).filter(
+      (m) => m.id && !excludedSet.has(m.id)
+    );
+    baseGroup.forEach((m) => {
+      addedIds.add(m.id!);
+      rows.push({
+        id: m.id!,
+        fullName: m.fullName,
+        idCardNumber: m.idCardNumber,
+        groupUnit: m.groupUnit,
+        position: m.position,
+        isManual: false,
+        isExtraFromOtherGroup: false,
+      });
+    });
+    // Extra org members explicitly added from other groups
+    for (const id of includedSet) {
+      if (addedIds.has(id) || excludedSet.has(id)) continue;
+      const m = byId.get(id);
+      if (!m || !m.id) continue;
+      addedIds.add(m.id);
+      rows.push({
+        id: m.id,
+        fullName: m.fullName,
+        idCardNumber: m.idCardNumber,
+        groupUnit: m.groupUnit,
+        position: m.position,
+        isManual: false,
+        isExtraFromOtherGroup: m.groupUnit !== groupUnit,
+      });
+    }
+  }
+
+  // Append manual (unregistered / external) employees
+  for (const mm of manualMembers) {
+    if (!mm.id || addedIds.has(mm.id)) continue;
+    addedIds.add(mm.id);
+    rows.push({
+      id: mm.id,
+      fullName: mm.fullName,
+      idCardNumber: mm.idCardNumber || '',
+      groupUnit: mm.unitLabel || 'LUAR DIVISI',
+      position: 'Manual',
+      isManual: true,
+      isExtraFromOtherGroup: false,
+    });
+  }
+
+  return rows;
+}
+
 export function getAttendanceDocId(yearMonth: string, groupUnit: AttendanceGroup): string {
   return `${yearMonth}_${groupUnit.replace(/\s+/g, '_')}`;
 }
+

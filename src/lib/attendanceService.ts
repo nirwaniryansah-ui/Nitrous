@@ -13,6 +13,7 @@ import {
   type AttendanceApprovalStatus,
   type AttendanceShiftOverride,
   type AttendanceStatusCode,
+  type ManualAttendanceMember,
   type MonthlyAttendanceDoc,
 } from '../types/qmgp';
 import { getAttendanceDocId, type AttendanceGroup } from './attendanceUtils';
@@ -60,6 +61,9 @@ export async function saveMonthlyAttendanceSheet(params: {
   groupUnit: AttendanceGroup;
   cycleOffset: number;
   records: Record<string, AttendanceStatusCode>;
+  includedMemberIds: string[];
+  excludedMemberIds: string[];
+  manualMembers: ManualAttendanceMember[];
   customRedDates: Record<string, string>;
   removedRedDates: string[];
   shiftOverrides: Record<string, AttendanceShiftOverride>;
@@ -79,6 +83,30 @@ export async function saveMonthlyAttendanceSheet(params: {
       cleanRecords[k.slice(0, 140)] = v;
       recordCount++;
     }
+  }
+
+  const cleanIncluded = Array.from(
+    new Set(params.includedMemberIds.map((x) => sanitizeText(x, 128)).filter(Boolean))
+  ).slice(0, 120);
+
+  const cleanExcluded = Array.from(
+    new Set(params.excludedMemberIds.map((x) => sanitizeText(x, 128)).filter(Boolean))
+  ).slice(0, 120);
+
+  const seenManual = new Set<string>();
+  const cleanManual: ManualAttendanceMember[] = [];
+  for (const m of params.manualMembers) {
+    if (cleanManual.length >= 60) break;
+    const mid = sanitizeText(m.id, 128);
+    const fullName = sanitizeText(m.fullName, 120);
+    if (!mid || !fullName || seenManual.has(mid)) continue;
+    seenManual.add(mid);
+    cleanManual.push({
+      id: mid,
+      fullName,
+      idCardNumber: sanitizeText(m.idCardNumber || '', 60),
+      unitLabel: sanitizeText(m.unitLabel || '', 60),
+    });
   }
 
   const cleanCustomRed: Record<string, string> = {};
@@ -126,6 +154,9 @@ export async function saveMonthlyAttendanceSheet(params: {
     groupUnit: params.groupUnit,
     cycleOffset: safeOffset,
     records: cleanRecords,
+    includedMemberIds: cleanIncluded,
+    excludedMemberIds: cleanExcluded,
+    manualMembers: cleanManual,
     customRedDates: cleanCustomRed,
     removedRedDates: cleanRemovedRed,
     shiftOverrides: cleanShiftOverrides,
