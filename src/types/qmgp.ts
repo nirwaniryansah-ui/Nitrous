@@ -729,15 +729,65 @@ export interface DailyInspectionData {
   notes?: string;
 }
 
+export type DefectSeverityLevel = 'H' | 'M' | 'L';
+export type DefectKind = 'Cacat Bentuk' | 'Cacat Permukaan';
+
+export const DEFECT_KINDS: DefectKind[] = ['Cacat Bentuk', 'Cacat Permukaan'];
+export const MAX_DEFECTS_PER_LEVEL = 10;
+
+export interface DefectItemSnapshot {
+  id: string;
+  level: DefectSeverityLevel;
+  date: string;
+  location: string;
+  inspectorName: string;
+  steelCode?: string;
+  defectKind: DefectKind;
+  description: string;
+  photoId?: string;
+}
+
+export interface DailyDefectEntry {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  defectNumber: string;
+  level: DefectSeverityLevel; // H = Parah (wajib verifikasi Supervisor), M = Sedang, L = Ringan/Menengah (wajib verifikasi PJ / Wakil PJ)
+  date: string;
+  location: string;
+  inspectorName: string;
+  steelCode?: string;
+  defectKind: DefectKind;
+  description: string;
+  photoId?: string;
+  photoUrl?: string;
+  photoFileName?: string;
+  inspectionId?: string;
+  inspectionNumber?: string;
+  groupUnit?: InspectionGroupUnit;
+  shift?: WorkShift;
+  verified: boolean;
+  verifiedBy?: string;
+  verifiedByName?: string;
+  verifiedByRole?: string;
+  verifiedAt?: string;
+  verificationNotes?: string;
+  createdBy: string;
+  createdByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 export interface DefectSummaryData {
   tingkatParah: number;
   keteranganParah?: string;
   parahPhotoIds?: string[];
   tingkatSedang: number;
   keteranganSedang?: string;
+  sedangPhotoIds?: string[];
   tingkatMenengah: number;
   keteranganMenengah?: string;
   menengahPhotoIds?: string[];
+  items?: DefectItemSnapshot[];
 }
 
 export type InspectionGroupUnit = 'GRUP A' | 'GRUP B' | 'GRUP C';

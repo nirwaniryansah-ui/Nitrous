@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Plus,
   Search,
-  Camera,
   Eye,
   CheckCircle,
   XCircle,
@@ -22,15 +21,27 @@ import {
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import {
+  createDailyDefect,
   createInspection,
   deleteCollectionRecord,
   evaluateInspection,
+  listDailyDefects,
   uploadEvidencePhoto,
 } from '../lib/dbService';
 import { ConfirmDeleteModal } from './ConfirmDeleteModal';
 import { AutoText } from './AutoText';
 import { normalizeIndustrialTextSync } from '../lib/autoTranslate';
 import { InspectionTargetDashboard } from './InspectionTargetDashboard';
+import {
+  DailyDefectInputModal,
+  DailyDefectRegistryPanel,
+  DefectLevelEditor,
+  defectKindLabel,
+  getDefectLevelStyle,
+  resolveRowLocation,
+  revokeDefectRowPreviews,
+  type PendingDefectRow,
+} from './DailyDefectSection';
 import { createClientLocalId, enqueueOfflineItem } from '../lib/offlineSync';
 import {
   ORG_OPERATIONAL_GROUPS,
@@ -46,6 +57,8 @@ import {
   resolveShiftInspectionTargets,
   resolveShiftStockpileTarget,
   sanitizeText,
+  type DailyDefectEntry,
+  type DefectItemSnapshot,
   type EvaluationStatus,
   type InspectionGroupUnit,
   type InspectionPhoto,
@@ -67,11 +80,6 @@ interface QualityInspectionViewProps {
   onRefresh: () => Promise<void>;
   onOfflineQueued: () => void;
   onCreateNcrFromInspection: (ins: InspectionRecord) => void;
-}
-
-interface PendingDefectPhoto {
-  file: File;
-  preview: string;
 }
 
 const PAGE_SIZE = 10;
@@ -136,27 +144,52 @@ export function QualityInspectionView({
   const [shortfallReason, setShortfallReason] = useState('');
   const [dailyNotes, setDailyNotes] = useState('');
 
-  // B. Bagian Cacat (1. Cacat Tingkat Parah + Foto, 2. Cacat Tingkat Sedang, 3. Cacat Tingkat Menengah + Foto)
+  // Standalone Daily Defect registry & input modal (accessible to ALL active employees)
+  const [showDefectModal, setShowDefectModal] = useState(false);
+  const [dailyDefects, setDailyDefects] = useState<DailyDefectEntry[]>([]);
+  const [defectsLoading, setDefectsLoading] = useState(false);
+
+  const loadDailyDefects = async () => {
+    setDefectsLoading(true);
+    try {
+      const list = await listDailyDefects();
+      setDailyDefects(list);
+    } catch {
+      // Keep previous list on transient error
+    } finally {
+      setDefectsLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDailyDefects();
+  }, []);
+
+  // B. Bagian Cacat (H = Tingkat Parah, M = Tingkat Sedang, L = Tingkat Menengah/Ringan; maks 10 cacat per tingkat)
   const [tingkatParah, setTingkatParah] = useState('0');
   const [keteranganParah, setKeteranganParah] = useState('');
-  const [severeDefectFiles, setSevereDefectFiles] = useState<PendingDefectPhoto[]>([]);
+  const [defectRowsH, setDefectRowsH] = useState<PendingDefectRow[]>([]);
 
   const [tingkatSedang, setTingkatSedang] = useState('0');
   const [keteranganSedang, setKeteranganSedang] = useState('');
+  const [defectRowsM, setDefectRowsM] = useState<PendingDefectRow[]>([]);
 
   const [tingkatMenengah, setTingkatMenengah] = useState('0');
   const [keteranganMenengah, setKeteranganMenengah] = useState('');
-  const [mediumDefectFiles, setMediumDefectFiles] = useState<PendingDefectPhoto[]>([]);
+  const [defectRowsL, setDefectRowsL] = useState<PendingDefectRow[]>([]);
 
-  const severeFilesRef = useRef<PendingDefectPhoto[]>([]);
-  const mediumFilesRef = useRef<PendingDefectPhoto[]>([]);
-  severeFilesRef.current = severeDefectFiles;
-  mediumFilesRef.current = mediumDefectFiles;
+  const rowsHRef = useRef<PendingDefectRow[]>([]);
+  const rowsMRef = useRef<PendingDefectRow[]>([]);
+  const rowsLRef = useRef<PendingDefectRow[]>([]);
+  rowsHRef.current = defectRowsH;
+  rowsMRef.current = defectRowsM;
+  rowsLRef.current = defectRowsL;
 
   useEffect(() => {
     return () => {
-      severeFilesRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
-      mediumFilesRef.current.forEach((f) => URL.revokeObjectURL(f.preview));
+      revokeDefectRowPreviews(rowsHRef.current);
+      revokeDefectRowPreviews(rowsMRef.current);
+      revokeDefectRowPreviews(rowsLRef.current);
     };
   }, []);
 
@@ -373,29 +406,10 @@ export function QualityInspectionView({
     setUnit(cat === 'BAJA LEBAR' ? 'Lembar' : 'Batang');
   };
 
-  const handleSeverePhotoFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    const newItems = files.slice(0, 6 - severeDefectFiles.length).map((file) => ({
-      file,
-      preview: URL.createObjectURL(file),
-    }));
-    setSevereDefectFiles((prev) => [...prev, ...newItems]);
-    e.target.value = '';
-  };
-
-  const handleMediumPhotoFiles = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    const newItems = files.slice(0, 6 - mediumDefectFiles.length).map((file) => ({
-      file,
-      preview: URL.createObjectURL(file),
-    }));
-    setMediumDefectFiles((prev) => [...prev, ...newItems]);
-    e.target.value = '';
-  };
-
   const resetForm = () => {
-    severeDefectFiles.forEach((f) => URL.revokeObjectURL(f.preview));
-    mediumDefectFiles.forEach((f) => URL.revokeObjectURL(f.preview));
+    revokeDefectRowPreviews(defectRowsH);
+    revokeDefectRowPreviews(defectRowsM);
+    revokeDefectRowPreviews(defectRowsL);
     setInspectionDate(getLocalDateValue());
     setShift(getCurrentLocalShift());
     setPenanggungJawabName('');
@@ -410,12 +424,13 @@ export function QualityInspectionView({
     setDailyNotes('');
     setTingkatParah('0');
     setKeteranganParah('');
-    setSevereDefectFiles([]);
+    setDefectRowsH([]);
     setTingkatSedang('0');
     setKeteranganSedang('');
+    setDefectRowsM([]);
     setTingkatMenengah('0');
     setKeteranganMenengah('');
-    setMediumDefectFiles([]);
+    setDefectRowsL([]);
     setInitialEvaluation('PENDING');
     setEvaluationNotes('');
   };
@@ -460,9 +475,23 @@ export function QualityInspectionView({
       ? penerimaanVal + bajaExportVal
       : Math.max(0, Number(jumlahPemeriksaan) || 0);
 
-    const parahVal = Math.max(0, Number(tingkatParah) || 0);
-    const sedangVal = Math.max(0, Number(tingkatSedang) || 0);
-    const menengahVal = Math.max(0, Number(tingkatMenengah) || 0);
+    const allDefectRows = [...defectRowsH, ...defectRowsM, ...defectRowsL];
+    for (const row of allDefectRows) {
+      const loc = resolveRowLocation(row);
+      if (!row.date || !loc || !row.inspectorName.trim() || !row.description.trim()) {
+        setFormError(
+          tr(
+            `Formulir cacat tingkat ${row.level} belum lengkap. Pastikan Tanggal, Lokasi, Inspektor, dan Uraian Cacat telah diisi.`,
+            `${row.level} 级缺陷表单未填写完整，请确保日期、地点、检验员和缺陷说明均已填写。`
+          )
+        );
+        return;
+      }
+    }
+
+    const parahVal = Math.max(Math.max(0, Number(tingkatParah) || 0), defectRowsH.length);
+    const sedangVal = Math.max(Math.max(0, Number(tingkatSedang) || 0), defectRowsM.length);
+    const menengahVal = Math.max(Math.max(0, Number(tingkatMenengah) || 0), defectRowsL.length);
 
     const finalEval: EvaluationStatus =
       permissions.canEvaluateInspection
@@ -511,35 +540,73 @@ export function QualityInspectionView({
     try {
       const entityTempId = generateDocId('ins');
       const parahPhotoIds: string[] = [];
+      const sedangPhotoIds: string[] = [];
       const menengahPhotoIds: string[] = [];
+      const defectSnapshots: DefectItemSnapshot[] = [];
+
+      const uploadedRowsMeta: Array<{
+        row: PendingDefectRow;
+        photoId?: string;
+        photoFileName?: string;
+      }> = [];
 
       if (isOnline) {
-        for (const item of severeDefectFiles) {
-          const uploaded = await uploadEvidencePhoto({
-            file: item.file,
-            entityType: 'INSPECTION',
-            entityId: entityTempId,
-            caption: `[Cacat Tingkat Parah] ${generatedInspectionNumber}${keteranganParah.trim() ? ` - ${keteranganParah.trim()}` : ''}`,
-            userId: profile.uid,
-            userName: profile.displayName,
+        for (const row of allDefectRows) {
+          let photoId: string | undefined;
+          let photoFileName: string | undefined;
+          if (row.file) {
+            const label =
+              row.level === 'H'
+                ? 'Cacat Tingkat Parah'
+                : row.level === 'M'
+                ? 'Cacat Tingkat Sedang'
+                : 'Cacat Tingkat Menengah';
+            const uploaded = await uploadEvidencePhoto({
+              file: row.file,
+              preCompressedDataUrl: row.compressedDataUrl,
+              entityType: 'INSPECTION',
+              entityId: entityTempId,
+              caption: `[${label} - ${row.defectKind}] ${generatedInspectionNumber} - ${row.description.trim()}`,
+              userId: profile.uid,
+              userName: profile.displayName,
+            });
+            if (uploaded.id) {
+              photoId = uploaded.id;
+              photoFileName = uploaded.fileName;
+              if (row.level === 'H') parahPhotoIds.push(uploaded.id);
+              else if (row.level === 'M') sedangPhotoIds.push(uploaded.id);
+              else menengahPhotoIds.push(uploaded.id);
+            }
+          }
+          uploadedRowsMeta.push({ row, photoId, photoFileName });
+          defectSnapshots.push({
+            id: row.localId,
+            level: row.level,
+            date: row.date,
+            location: resolveRowLocation(row),
+            inspectorName: sanitizeText(row.inspectorName, 120),
+            ...(row.steelCode.trim() ? { steelCode: sanitizeText(row.steelCode, 80) } : {}),
+            defectKind: row.defectKind,
+            description: sanitizeText(row.description, 1500),
+            ...(photoId ? { photoId } : {}),
           });
-          if (uploaded.id) parahPhotoIds.push(uploaded.id);
         }
-
-        for (const item of mediumDefectFiles) {
-          const uploaded = await uploadEvidencePhoto({
-            file: item.file,
-            entityType: 'INSPECTION',
-            entityId: entityTempId,
-            caption: `[Cacat Tingkat Menengah] ${generatedInspectionNumber}${keteranganMenengah.trim() ? ` - ${keteranganMenengah.trim()}` : ''}`,
-            userId: profile.uid,
-            userName: profile.displayName,
+      } else {
+        for (const row of allDefectRows) {
+          defectSnapshots.push({
+            id: row.localId,
+            level: row.level,
+            date: row.date,
+            location: resolveRowLocation(row),
+            inspectorName: sanitizeText(row.inspectorName, 120),
+            ...(row.steelCode.trim() ? { steelCode: sanitizeText(row.steelCode, 80) } : {}),
+            defectKind: row.defectKind,
+            description: sanitizeText(row.description, 1500),
           });
-          if (uploaded.id) menengahPhotoIds.push(uploaded.id);
         }
       }
 
-      const uploadedPhotoIds = [...parahPhotoIds, ...menengahPhotoIds];
+      const uploadedPhotoIds = [...parahPhotoIds, ...sedangPhotoIds, ...menengahPhotoIds];
 
       const picPayload: InspectionPicData = {
         penanggungJawabName: pjName,
@@ -577,9 +644,11 @@ export function QualityInspectionView({
           parahPhotoIds,
           tingkatSedang: sedangVal,
           keteranganSedang: sanitizeText(keteranganSedang, 400),
+          sedangPhotoIds,
           tingkatMenengah: menengahVal,
           keteranganMenengah: sanitizeText(keteranganMenengah, 400),
           menengahPhotoIds,
+          ...(defectSnapshots.length > 0 ? { items: defectSnapshots } : {}),
         },
         targetEvaluation: targetEvalPayload,
         photoIds: uploadedPhotoIds,
@@ -617,21 +686,49 @@ export function QualityInspectionView({
         return;
       }
 
-      await createInspection(payload, {
+      const inspectionId = await createInspection(payload, {
         uid: profile.uid,
         name: profile.displayName,
         role: profile.role,
       });
 
+      // Mirror each structured defect row into daily_defects for tiered verification (H=Supervisor, M/L=PJ/Wakil PJ)
+      for (const item of uploadedRowsMeta) {
+        await createDailyDefect(
+          {
+            level: item.row.level,
+            date: item.row.date,
+            location: resolveRowLocation(item.row),
+            inspectorName: sanitizeText(item.row.inspectorName, 120),
+            steelCode: item.row.steelCode.trim()
+              ? sanitizeText(item.row.steelCode, 80)
+              : undefined,
+            defectKind: item.row.defectKind,
+            description: sanitizeText(item.row.description, 1500),
+            photoId: item.photoId,
+            photoFileName: item.photoFileName,
+            inspectionId,
+            inspectionNumber: payload.inspectionNumber,
+            groupUnit,
+            shift,
+          },
+          {
+            uid: profile.uid,
+            name: profile.displayName,
+            role: profile.role,
+          }
+        );
+      }
+
       setFormSuccess(
         tr(
-          `Total Inspeksi Harian ${payload.inspectionNumber} (${category}) berhasil disimpan.`,
-          `每日检验记录 ${payload.inspectionNumber}（${productCategoryLabel(category)}）已成功保存。`
+          `Total Inspeksi Harian ${payload.inspectionNumber} (${category}) berhasil disimpan${uploadedRowsMeta.length > 0 ? ` beserta ${uploadedRowsMeta.length} rincian cacat untuk verifikasi berjenjang.` : '.'}`,
+          `每日检验记录 ${payload.inspectionNumber}（${productCategoryLabel(category)}）已成功保存${uploadedRowsMeta.length > 0 ? `，并登记 ${uploadedRowsMeta.length} 条缺陷待分级核验。` : '。'}`
         )
       );
       resetForm();
       setShowForm(false);
-      await onRefresh();
+      await Promise.all([onRefresh(), loadDailyDefects()]);
     } catch (err: any) {
       setFormError(err?.message || tr('Gagal menyimpan catatan inspeksi.', '保存检验记录失败。'));
     } finally {
@@ -684,6 +781,7 @@ export function QualityInspectionView({
         new Set([
           ...(deleteTarget.photoIds || []),
           ...(deleteTarget.defectSummary?.parahPhotoIds || []),
+          ...(deleteTarget.defectSummary?.sedangPhotoIds || []),
           ...(deleteTarget.defectSummary?.menengahPhotoIds || []),
         ])
       );
@@ -745,6 +843,7 @@ export function QualityInspectionView({
     const ids = new Set([
       ...(selectedInspection.photoIds || []),
       ...(selectedInspection.defectSummary?.parahPhotoIds || []),
+      ...(selectedInspection.defectSummary?.sedangPhotoIds || []),
       ...(selectedInspection.defectSummary?.menengahPhotoIds || []),
     ]);
     return photos.filter(
@@ -758,7 +857,17 @@ export function QualityInspectionView({
     return selectedPhotos.filter(
       (p) =>
         (p.id && parahIds.has(p.id)) ||
-        (p.caption || '').startsWith('[Cacat Tingkat Parah]')
+        (p.caption || '').startsWith('[Cacat Tingkat Parah')
+    );
+  }, [selectedInspection, selectedPhotos]);
+
+  const moderateModalPhotos = useMemo(() => {
+    if (!selectedInspection) return [];
+    const sedangIds = new Set(selectedInspection.defectSummary?.sedangPhotoIds || []);
+    return selectedPhotos.filter(
+      (p) =>
+        (p.id && sedangIds.has(p.id)) ||
+        (p.caption || '').startsWith('[Cacat Tingkat Sedang')
     );
   }, [selectedInspection, selectedPhotos]);
 
@@ -768,17 +877,18 @@ export function QualityInspectionView({
     return selectedPhotos.filter(
       (p) =>
         (p.id && menengahIds.has(p.id)) ||
-        (p.caption || '').startsWith('[Cacat Tingkat Menengah]')
+        (p.caption || '').startsWith('[Cacat Tingkat Menengah')
     );
   }, [selectedInspection, selectedPhotos]);
 
   const otherModalPhotos = useMemo(() => {
     const used = new Set([
       ...severeModalPhotos.map((p) => p.id),
+      ...moderateModalPhotos.map((p) => p.id),
       ...mediumModalPhotos.map((p) => p.id),
     ]);
     return selectedPhotos.filter((p) => !used.has(p.id));
-  }, [selectedPhotos, severeModalPhotos, mediumModalPhotos]);
+  }, [selectedPhotos, severeModalPhotos, moderateModalPhotos, mediumModalPhotos]);
 
   return (
     <div className="space-y-6">
@@ -795,34 +905,43 @@ export function QualityInspectionView({
             )}
           </p>
         </div>
-        {permissions.canCreateInspection ? (
-          <button
-            type="button"
-            onClick={() => {
-              setFormError(null);
-              setFormSuccess(null);
-              if (!showForm) {
-                applyGroupDefaults(groupUnit);
-              }
-              setShowForm(!showForm);
-            }}
-            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] text-white text-sm font-medium transition-colors whitespace-nowrap min-h-[44px] cursor-pointer"
-          >
-            {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
-            <span>
-              {showForm
-                ? tr('Tutup Formulir', '关闭表单')
-                : tr('Buat Inspeksi Harian', '新建每日检验')}
-            </span>
-          </button>
-        ) : (
-          <div className="px-3 py-2 rounded-lg bg-slate-100 border border-slate-200 text-xs text-slate-600 font-medium">
-            {tr(
-              'Input hanya untuk Admin, Penanggung Jawab & Wakil PJ',
-              '仅管理员、负责人及副负责人可填报'
-            )}
-          </div>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {permissions.canSubmitDailyDefect && (
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                setFormSuccess(null);
+                setShowDefectModal(true);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-white text-sm font-medium transition-colors whitespace-nowrap min-h-[44px] cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>{tr('Input Cacat Harian', '填报每日缺陷')}</span>
+            </button>
+          )}
+          {permissions.canCreateInspection && (
+            <button
+              type="button"
+              onClick={() => {
+                setFormError(null);
+                setFormSuccess(null);
+                if (!showForm) {
+                  applyGroupDefaults(groupUnit);
+                }
+                setShowForm(!showForm);
+              }}
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#1b3c5c] text-white text-sm font-medium transition-colors whitespace-nowrap min-h-[44px] cursor-pointer"
+            >
+              {showForm ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <span>
+                {showForm
+                  ? tr('Tutup Formulir', '关闭表单')
+                  : tr('Buat Inspeksi Harian', '新建每日检验')}
+              </span>
+            </button>
+          )}
+        </div>
       </div>
 
       {formSuccess && (
@@ -1405,242 +1524,45 @@ export function QualityInspectionView({
             </Field>
           </FormSection>
 
-          {/* B. Bagian Cacat */}
-          <FormSection title={tr('B. Laporan Cacat Produk', 'B. 产品缺陷记录')}>
+          {/* B. Bagian Cacat (H / M / L — maks 10 cacat per tingkat, galeri/dokumen, verifikasi berjenjang) */}
+          <FormSection title={tr('B. Laporan Cacat Produk (H / M / L — Maks 10 Cacat per Bagian)', 'B. 产品缺陷记录 (H / M / L — 每级最多 10 条)')}>
             <div className="space-y-4">
-              {/* 1. Cacat Tingkat Parah + Upload Foto */}
-              <div className="p-4 rounded-xl border border-red-200 bg-red-50/40 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-sm font-bold text-red-900">
-                      {tr('1. Cacat Tingkat Parah', '1. 严重缺陷')}
-                    </h4>
-                    <p className="text-xs text-red-700">
-                      {tr(
-                        'Wajib sertakan foto bukti apabila ditemukan cacat tingkat parah.',
-                        '若发现严重缺陷，请务必上传照片佐证。'
-                      )}
-                    </p>
-                  </div>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Field label={tr('Jumlah Cacat Tingkat Parah', '严重缺陷数量')}>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={tingkatParah}
-                      onChange={(e) => setTingkatParah(e.target.value)}
-                      className="input-field font-mono tabular-nums"
-                    />
-                  </Field>
-                  <div className="sm:col-span-2">
-                    <Field label={tr('Keterangan Cacat Tingkat Parah', '严重缺陷说明')}>
-                      <input
-                        type="text"
-                        value={keteranganParah}
-                        onChange={(e) => setKeteranganParah(e.target.value)}
-                        placeholder={tr('Deskripsi temuan cacat tingkat parah...', '描述发现的严重缺陷情况...')}
-                        className="input-field"
-                      />
-                    </Field>
-                  </div>
-                </div>
-
-                {/* Photo Upload for Cacat Tingkat Parah */}
-                <div className="space-y-3 pt-1">
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-red-300 bg-white hover:bg-red-50 text-xs font-semibold text-red-900 cursor-pointer min-h-[44px]">
-                      <Camera className="w-4 h-4" />
-                      <span>
-                        {tr(
-                          'Unggah Foto Cacat Tingkat Parah (Maks 6)',
-                          '上传严重缺陷照片（最多 6 张）'
-                        )}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        capture="environment"
-                        onChange={handleSeverePhotoFiles}
-                        className="hidden"
-                      />
-                    </label>
-                    <span className="text-xs text-slate-500">
-                      {tr(
-                        'Mendukung kamera ponsel langsung atau galeri.',
-                        '支持手机直接拍照或从相册选择。'
-                      )}
-                    </span>
-                  </div>
-                  {severeDefectFiles.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                      {severeDefectFiles.map((item, idx) => (
-                        <div key={idx} className="relative border border-red-200 rounded-lg overflow-hidden bg-white">
-                          <img
-                            src={item.preview}
-                            alt={item.file.name}
-                            className="w-full h-24 object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setSevereDefectFiles((prev) => {
-                                const removed = prev[idx];
-                                if (removed) URL.revokeObjectURL(removed.preview);
-                                return prev.filter((_, i) => i !== idx);
-                              })
-                            }
-                            className="absolute top-1 right-1 p-1 rounded bg-slate-900/70 text-white hover:bg-red-600 cursor-pointer"
-                            aria-label={tr('Hapus foto cacat parah', '删除严重缺陷照片')}
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                          <div className="p-1.5 text-[10px] text-slate-600 truncate">
-                            {item.file.name}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* 2. Cacat Tingkat Sedang */}
-              <div className="p-4 rounded-xl border border-amber-200 bg-amber-50/40 space-y-3">
-                <div>
-                  <h4 className="text-sm font-bold text-amber-900">
-                    {tr('2. Cacat Tingkat Sedang', '2. 中度缺陷')}
-                  </h4>
-                  <p className="text-xs text-amber-800">
-                    {tr(
-                      'Catat jumlah dan keterangan cacat tingkat sedang yang ditemukan.',
-                      '记录发现的中度缺陷数量及说明。'
-                    )}
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Field label={tr('Jumlah Cacat Tingkat Sedang', '中度缺陷数量')}>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={tingkatSedang}
-                      onChange={(e) => setTingkatSedang(e.target.value)}
-                      className="input-field font-mono tabular-nums"
-                    />
-                  </Field>
-                  <div className="sm:col-span-2">
-                    <Field label={tr('Keterangan Cacat Tingkat Sedang', '中度缺陷说明')}>
-                      <input
-                        type="text"
-                        value={keteranganSedang}
-                        onChange={(e) => setKeteranganSedang(e.target.value)}
-                        placeholder={tr('Deskripsi temuan cacat tingkat sedang...', '描述发现的中度缺陷情况...')}
-                        className="input-field"
-                      />
-                    </Field>
-                  </div>
-                </div>
-              </div>
-
-              {/* 3. Cacat Tingkat Menengah + Upload Foto */}
-              <div className="p-4 rounded-xl border border-sky-200 bg-sky-50/40 space-y-4">
-                <div>
-                  <h4 className="text-sm font-bold text-[#102A43]">
-                    {tr('3. Cacat Tingkat Menengah', '3. 轻微/一般缺陷')}
-                  </h4>
-                  <p className="text-xs text-slate-600">
-                    {tr(
-                      'Catat jumlah, keterangan, dan unggah foto dokumentasi cacat tingkat menengah.',
-                      '记录一般缺陷数量、说明并上传记录照片。'
-                    )}
-                  </p>
-                </div>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <Field label={tr('Jumlah Cacat Tingkat Menengah', '一般缺陷数量')}>
-                    <input
-                      type="number"
-                      min="0"
-                      step="1"
-                      value={tingkatMenengah}
-                      onChange={(e) => setTingkatMenengah(e.target.value)}
-                      className="input-field font-mono tabular-nums"
-                    />
-                  </Field>
-                  <div className="sm:col-span-2">
-                    <Field label={tr('Keterangan Cacat Tingkat Menengah', '一般缺陷说明')}>
-                      <input
-                        type="text"
-                        value={keteranganMenengah}
-                        onChange={(e) => setKeteranganMenengah(e.target.value)}
-                        placeholder={tr('Deskripsi temuan cacat tingkat menengah...', '描述发现的一般缺陷情况...')}
-                        className="input-field"
-                      />
-                    </Field>
-                  </div>
-                </div>
-
-                {/* Photo Upload for Cacat Tingkat Menengah */}
-                <div className="space-y-3 pt-1">
-                  <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                    <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg border border-[#2563A6]/40 bg-white hover:bg-sky-50 text-xs font-semibold text-[#102A43] cursor-pointer min-h-[44px]">
-                      <Camera className="w-4 h-4 text-[#2563A6]" />
-                      <span>
-                        {tr(
-                          'Unggah Foto Cacat Tingkat Menengah (Maks 6)',
-                          '上传一般缺陷照片（最多 6 张）'
-                        )}
-                      </span>
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        capture="environment"
-                        onChange={handleMediumPhotoFiles}
-                        className="hidden"
-                      />
-                    </label>
-                    <span className="text-xs text-slate-500">
-                      {tr(
-                        'Mendukung kamera ponsel langsung atau galeri.',
-                        '支持手机直接拍照或从相册选择。'
-                      )}
-                    </span>
-                  </div>
-                  {mediumDefectFiles.length > 0 && (
-                    <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-6 gap-3">
-                      {mediumDefectFiles.map((item, idx) => (
-                        <div key={idx} className="relative border border-sky-200 rounded-lg overflow-hidden bg-white">
-                          <img
-                            src={item.preview}
-                            alt={item.file.name}
-                            className="w-full h-24 object-cover"
-                          />
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setMediumDefectFiles((prev) => {
-                                const removed = prev[idx];
-                                if (removed) URL.revokeObjectURL(removed.preview);
-                                return prev.filter((_, i) => i !== idx);
-                              })
-                            }
-                            className="absolute top-1 right-1 p-1 rounded bg-slate-900/70 text-white hover:bg-red-600 cursor-pointer"
-                            aria-label={tr('Hapus foto cacat menengah', '删除一般缺陷照片')}
-                          >
-                            <X className="w-3 h-3" />
-                          </button>
-                          <div className="p-1.5 text-[10px] text-slate-600 truncate">
-                            {item.file.name}
-                          </div>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
+              <DefectLevelEditor
+                level="H"
+                sectionIndex={1}
+                rows={defectRowsH}
+                onChange={setDefectRowsH}
+                defaultDate={(inspectionDate || getLocalDateValue()).slice(0, 10)}
+                defaultInspector={profile?.displayName || ''}
+                countValue={tingkatParah}
+                onCountChange={setTingkatParah}
+                notesValue={keteranganParah}
+                onNotesChange={setKeteranganParah}
+              />
+              <DefectLevelEditor
+                level="M"
+                sectionIndex={2}
+                rows={defectRowsM}
+                onChange={setDefectRowsM}
+                defaultDate={(inspectionDate || getLocalDateValue()).slice(0, 10)}
+                defaultInspector={profile?.displayName || ''}
+                countValue={tingkatSedang}
+                onCountChange={setTingkatSedang}
+                notesValue={keteranganSedang}
+                onNotesChange={setKeteranganSedang}
+              />
+              <DefectLevelEditor
+                level="L"
+                sectionIndex={3}
+                rows={defectRowsL}
+                onChange={setDefectRowsL}
+                defaultDate={(inspectionDate || getLocalDateValue()).slice(0, 10)}
+                defaultInspector={profile?.displayName || ''}
+                countValue={tingkatMenengah}
+                onCountChange={setTingkatMenengah}
+                notesValue={keteranganMenengah}
+                onNotesChange={setKeteranganMenengah}
+              />
             </div>
           </FormSection>
 
@@ -1693,11 +1615,16 @@ export function QualityInspectionView({
             </button>
             <button
               type="submit"
-              disabled={submitting}
+              disabled={
+                submitting ||
+                [...defectRowsH, ...defectRowsM, ...defectRowsL].some((r) => r.photoProcessing)
+              }
               className="px-6 py-2.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-white text-sm font-semibold transition-colors disabled:opacity-50 min-h-[44px] cursor-pointer"
             >
               {submitting
                 ? tr('Menyimpan...', '保存中...')
+                : [...defectRowsH, ...defectRowsM, ...defectRowsL].some((r) => r.photoProcessing)
+                ? tr('Memproses foto...', '正在处理照片...')
                 : isOnline
                 ? tr('Simpan Inspeksi Harian', '保存每日检验')
                 : tr('Simpan ke Antrean Offline', '存入离线队列')}
@@ -1705,6 +1632,24 @@ export function QualityInspectionView({
           </div>
         </form>
       )}
+
+      {/* Daily Defects & Tiered Verification Registry (H=Supervisor, M/L=PJ/Wakil PJ) */}
+      <DailyDefectRegistryPanel
+        defects={dailyDefects}
+        photos={photos}
+        loading={defectsLoading}
+        onRefresh={async () => {
+          await Promise.all([onRefresh(), loadDailyDefects()]);
+        }}
+        onPreviewPhoto={setPreviewPhoto}
+        onOpenInputModal={() => {
+          setFormError(null);
+          setFormSuccess(null);
+          setShowDefectModal(true);
+        }}
+        onNotice={(msg) => setFormSuccess(msg)}
+        onError={(msg) => setFormError(msg)}
+      />
 
       {/* Search & Filters */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-3">
@@ -2180,11 +2125,69 @@ export function QualityInspectionView({
               </div>
             </div>
 
-            {/* Photos for Cacat Tingkat Parah */}
+            {/* Structured Defect Items (H / M / L) */}
+            {selectedInspection.defectSummary?.items &&
+              selectedInspection.defectSummary.items.length > 0 && (
+                <div className="space-y-2">
+                  <div className="text-xs font-bold text-[#102A43]">
+                    {tr('Rincian Formulir Cacat per Item', '逐条缺陷明细')} (
+                    {selectedInspection.defectSummary.items.length})
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                    {selectedInspection.defectSummary.items.map((item, idx) => {
+                      const st = getDefectLevelStyle(item.level);
+                      const photo = item.photoId
+                        ? photos.find((p) => p.id === item.photoId)
+                        : undefined;
+                      return (
+                        <div
+                          key={item.id || idx}
+                          className={`p-3 rounded-lg border ${st.border} ${st.bg} space-y-1.5`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className={`px-1.5 py-0.5 rounded border text-[10px] font-bold ${st.badge}`}>
+                              {tr(st.shortId, st.shortZh)}
+                            </span>
+                            <span className="font-mono text-[10px] text-slate-500">
+                              {item.date}
+                            </span>
+                          </div>
+                          <div className="font-semibold text-[#102A43]">
+                            {defectKindLabel(item.defectKind, tr)}
+                          </div>
+                          <div className="text-slate-700">
+                            <AutoText text={item.description} />
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {tr('Lokasi', '地点')}: {locationLabel(item.location)} ·{' '}
+                            {tr('Inspektor', '检验员')}: {item.inspectorName} ·{' '}
+                            {tr('Kode Baja', '钢材编号')}:{' '}
+                            <span className="font-mono font-semibold text-[#102A43]">
+                              {item.steelCode || '-'}
+                            </span>
+                          </div>
+                          {photo && (
+                            <button
+                              type="button"
+                              onClick={() => setPreviewPhoto(photo)}
+                              className="mt-1 inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#2563A6] hover:underline cursor-pointer"
+                            >
+                              <Eye className="w-3 h-3" />
+                              <span>{tr('Lihat Foto Cacat', '查看缺陷照片')}</span>
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+            {/* Photos for Cacat Tingkat Parah (H) */}
             {severeModalPhotos.length > 0 && (
               <div>
                 <div className="text-xs font-semibold text-red-800 mb-2">
-                  {tr('Foto Cacat Tingkat Parah', '严重缺陷照片')} ({severeModalPhotos.length})
+                  {tr('Foto Cacat Tingkat Parah (H)', '严重缺陷照片 (H)')} ({severeModalPhotos.length})
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {severeModalPhotos.map((p) => (
@@ -2227,11 +2230,58 @@ export function QualityInspectionView({
               </div>
             )}
 
-            {/* Photos for Cacat Tingkat Menengah */}
+            {/* Photos for Cacat Tingkat Sedang (M) */}
+            {moderateModalPhotos.length > 0 && (
+              <div>
+                <div className="text-xs font-semibold text-amber-800 mb-2">
+                  {tr('Foto Cacat Tingkat Sedang (M)', '中度缺陷照片 (M)')} ({moderateModalPhotos.length})
+                </div>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                  {moderateModalPhotos.map((p) => (
+                    <div
+                      key={p.id}
+                      className="border border-amber-200 rounded-lg overflow-hidden bg-white flex flex-col"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => setPreviewPhoto(p)}
+                        className="block w-full h-24 overflow-hidden cursor-pointer group relative"
+                      >
+                        <img
+                          src={p.storageUrl}
+                          alt={p.fileName}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        />
+                      </button>
+                      <div className="flex items-center justify-between px-2 py-1.5 bg-amber-50/70 border-t border-amber-100 text-[11px]">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewPhoto(p)}
+                          className="inline-flex items-center gap-1 font-medium text-amber-900 hover:underline cursor-pointer"
+                        >
+                          <Eye className="w-3 h-3" />
+                          <span>{tr('Lihat', '查看')}</span>
+                        </button>
+                        <a
+                          href={p.storageUrl}
+                          download={p.fileName || 'foto-cacat-sedang.jpg'}
+                          className="inline-flex items-center gap-1 font-medium text-[#2563A6] hover:underline"
+                        >
+                          <Download className="w-3 h-3" />
+                          <span>{tr('Unduh', '下载')}</span>
+                        </a>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {/* Photos for Cacat Tingkat Menengah / Ringan (L) */}
             {mediumModalPhotos.length > 0 && (
               <div>
                 <div className="text-xs font-semibold text-[#102A43] mb-2">
-                  {tr('Foto Cacat Tingkat Menengah', '一般缺陷照片')} ({mediumModalPhotos.length})
+                  {tr('Foto Cacat Tingkat Menengah / Ringan (L)', '一般/轻微缺陷照片 (L)')} ({mediumModalPhotos.length})
                 </div>
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                   {mediumModalPhotos.map((p) => (
@@ -2464,6 +2514,15 @@ export function QualityInspectionView({
           </div>
         </div>
       )}
+      <DailyDefectInputModal
+        open={showDefectModal}
+        isOnline={isOnline}
+        onClose={() => setShowDefectModal(false)}
+        onSaved={async (msg) => {
+          setFormSuccess(msg);
+          await Promise.all([onRefresh(), loadDailyDefects()]);
+        }}
+      />
     </div>
   );
 }

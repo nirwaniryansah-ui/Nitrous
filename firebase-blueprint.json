@@ -733,6 +733,53 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "DailyDefect": {
+      "title": "DailyDefect",
+      "description": "Structured daily defect entry (up to 10 per level H/M/L) submittable by all active employees with tiered verification (H by Supervisor, M/L by Penanggung Jawab or Wakil Penanggung Jawab)",
+      "type": "object",
+      "properties": {
+        "organizationId": { "type": "string", "enum": ["PT_TTRI_QMGP"] },
+        "defectNumber": { "type": "string", "minLength": 3, "maxLength": 60 },
+        "level": { "type": "string", "enum": ["H", "M", "L"] },
+        "date": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "location": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "inspectorName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "steelCode": { "type": "string", "maxLength": 80 },
+        "defectKind": { "type": "string", "enum": ["Cacat Bentuk", "Cacat Permukaan"] },
+        "description": { "type": "string", "minLength": 1, "maxLength": 1500 },
+        "photoId": { "type": "string", "maxLength": 128 },
+        "photoFileName": { "type": "string", "maxLength": 200 },
+        "inspectionId": { "type": "string", "maxLength": 128 },
+        "inspectionNumber": { "type": "string", "maxLength": 60 },
+        "groupUnit": { "type": "string", "enum": ["GRUP A", "GRUP B", "GRUP C"] },
+        "shift": { "type": "string", "enum": ["PAGI", "SORE", "MALAM"] },
+        "verified": { "type": "boolean" },
+        "verifiedBy": { "type": "string", "maxLength": 128 },
+        "verifiedByName": { "type": "string", "maxLength": 120 },
+        "verifiedByRole": { "type": "string", "maxLength": 60 },
+        "verifiedAt": { "type": "string", "maxLength": 40 },
+        "verificationNotes": { "type": "string", "maxLength": 1000 },
+        "createdBy": { "type": "string", "maxLength": 128 },
+        "createdByName": { "type": "string", "maxLength": 120 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "organizationId",
+        "defectNumber",
+        "level",
+        "date",
+        "location",
+        "inspectorName",
+        "defectKind",
+        "description",
+        "verified",
+        "createdBy",
+        "createdByName",
+        "createdAt",
+        "updatedAt"
+      ]
     }
   },
   "firestore": {
@@ -827,6 +874,10 @@
     "/employee_auth_directory/{employeeDocId}": {
       "schema": { "$ref": "#/entities/EmployeeAuthDirectory" },
       "description": "Non-PII Employee ID login allowlist mapped from org_members for ID Karyawan sign-in"
+    },
+    "/daily_defects/{defectId}": {
+      "schema": { "$ref": "#/entities/DailyDefect" },
+      "description": "Daily defect records with tiered verification (H by Supervisor, M/L by PJ or Wakil PJ)"
     }
   }
 }

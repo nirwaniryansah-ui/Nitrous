@@ -386,7 +386,7 @@ service cloud.firestore {
           && (!('weightInspection' in data) || data.weightInspection is map)
           && (!('additionalTesting' in data) || data.additionalTesting is map)
           && (!('physicalCondition' in data) || data.physicalCondition is map)
-          && (!('photoIds' in data) || (data.photoIds is list && data.photoIds.size() <= 25 && (data.photoIds.size() == 0 || data.photoIds[0] is string)))
+          && (!('photoIds' in data) || (data.photoIds is list && data.photoIds.size() <= 35 && (data.photoIds.size() == 0 || data.photoIds[0] is string)))
           && data.evaluationStatus in ['OK', 'NG', 'HOLD', 'PENDING']
           && (!('evaluationNotes' in data) || (data.evaluationNotes is string && data.evaluationNotes.size() <= 1500))
           && (!('evaluatedBy' in data) || (data.evaluatedBy is string && data.evaluatedBy.size() <= 128))
@@ -520,7 +520,12 @@ service cloud.firestore {
       allow get: if isValidId(photoId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(photoId)
-        && (canInspect() || canAudit() || canApproveCapaOrCloseNcr())
+        && (
+          canInspect() ||
+          canAudit() ||
+          canApproveCapaOrCloseNcr() ||
+          (isActiveUser() && incoming().entityType == 'INSPECTION')
+        )
         && isValidInspectionPhoto(incoming())
         && incoming().uploadedBy == request.auth.uid
         && incoming().createdAt == request.time;
@@ -1484,6 +1489,89 @@ service cloud.firestore {
           )
         );
       allow delete: if isValidId(employeeDocId) && isAdminOrAdminStatistik();
+    }
+
+    // 23. Daily Defect Entries (all active employees can submit; H verified by Supervisor, M/L verified by PJ / Wakil PJ)
+    match /daily_defects/{defectId} {
+      function isValidDailyDefect(data) {
+        return data.keys().hasAll([
+            'organizationId', 'defectNumber', 'level', 'date', 'location',
+            'inspectorName', 'defectKind', 'description', 'verified',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && data.keys().hasOnly([
+            'organizationId', 'defectNumber', 'level', 'date', 'location',
+            'inspectorName', 'steelCode', 'defectKind', 'description', 'photoId', 'photoFileName',
+            'inspectionId', 'inspectionNumber', 'groupUnit', 'shift',
+            'verified', 'verifiedBy', 'verifiedByName', 'verifiedByRole',
+            'verifiedAt', 'verificationNotes',
+            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
+          ])
+          && isValidOrg(data)
+          && data.defectNumber is string && data.defectNumber.size() >= 3 && data.defectNumber.size() <= 60
+          && data.level in ['H', 'M', 'L']
+          && data.date is string && data.date.size() >= 4 && data.date.size() <= 40
+          && data.location is string && data.location.size() >= 1 && data.location.size() <= 120
+          && data.inspectorName is string && data.inspectorName.size() >= 1 && data.inspectorName.size() <= 120
+          && (!('steelCode' in data) || (data.steelCode is string && data.steelCode.size() <= 80))
+          && data.defectKind in ['Cacat Bentuk', 'Cacat Permukaan']
+          && data.description is string && data.description.size() >= 1 && data.description.size() <= 1500
+          && (!('photoId' in data) || isValidId(data.photoId))
+          && (!('photoFileName' in data) || (data.photoFileName is string && data.photoFileName.size() <= 200))
+          && (!('inspectionId' in data) || isValidId(data.inspectionId))
+          && (!('inspectionNumber' in data) || (data.inspectionNumber is string && data.inspectionNumber.size() <= 60))
+          && (!('groupUnit' in data) || data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C'])
+          && (!('shift' in data) || data.shift in ['PAGI', 'SORE', 'MALAM'])
+          && data.verified is bool
+          && (!('verifiedBy' in data) || isValidId(data.verifiedBy))
+          && (!('verifiedByName' in data) || (data.verifiedByName is string && data.verifiedByName.size() <= 120))
+          && (!('verifiedByRole' in data) || (data.verifiedByRole is string && data.verifiedByRole.size() <= 60))
+          && (!('verifiedAt' in data) || (data.verifiedAt is string && data.verifiedAt.size() <= 40))
+          && (!('verificationNotes' in data) || (data.verificationNotes is string && data.verificationNotes.size() <= 1000))
+          && isValidId(data.createdBy)
+          && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
+          && data.createdAt is timestamp
+          && data.updatedAt is timestamp;
+      }
+
+      function canVerifyDefectLevel(level) {
+        return isAdminOrAdminStatistik()
+          || (level == 'H' && isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor'])
+          || (level in ['M', 'L'] && isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
+      }
+
+      allow get: if isValidId(defectId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(defectId)
+        && isActiveUser()
+        && isValidDailyDefect(incoming())
+        && incoming().verified == false
+        && !('verifiedBy' in incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(defectId)
+        && isValidDailyDefect(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().level == existing().level
+        && incoming().updatedAt == request.time
+        && (
+          (
+            canVerifyDefectLevel(existing().level)
+            && incoming().verified == true
+            && incoming().verifiedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'verified', 'verifiedBy', 'verifiedByName', 'verifiedByRole',
+              'verifiedAt', 'verificationNotes', 'updatedAt'
+            ])
+          )
+          || isAdminOrAdminStatistik()
+        );
+      allow delete: if isValidId(defectId) && (
+        isAdminOrAdminStatistik() ||
+        (isOwner(existing().createdBy) && existing().verified == false)
+      );
     }
   }
 }

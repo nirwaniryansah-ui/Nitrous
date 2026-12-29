@@ -51,6 +51,9 @@ export interface RolePermissions {
   canViewDashboard: boolean;
   canCreateInspection: boolean;
   canEvaluateInspection: boolean;
+  canSubmitDailyDefect: boolean;
+  canVerifyDefectH: boolean;
+  canVerifyDefectML: boolean;
   canRecordOperational: boolean;
   canCreateNcr: boolean;
   canCloseNcr: boolean;
@@ -72,6 +75,9 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
       canViewDashboard: false,
       canCreateInspection: false,
       canEvaluateInspection: false,
+      canSubmitDailyDefect: false,
+      canVerifyDefectH: false,
+      canVerifyDefectML: false,
       canRecordOperational: false,
       canCreateNcr: false,
       canCloseNcr: false,
@@ -96,6 +102,9 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
         canViewDashboard: true,
         canCreateInspection: true,
         canEvaluateInspection: true,
+        canSubmitDailyDefect: true,
+        canVerifyDefectH: true,
+        canVerifyDefectML: true,
         canRecordOperational: true,
         canCreateNcr: true,
         canCloseNcr: true,
@@ -115,6 +124,9 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
         canViewDashboard: true,
         canCreateInspection: false,
         canEvaluateInspection: false,
+        canSubmitDailyDefect: true,
+        canVerifyDefectH: false,
+        canVerifyDefectML: false,
         canRecordOperational: false,
         canCreateNcr: false,
         canCloseNcr: false,
@@ -134,6 +146,9 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
         canViewDashboard: true,
         canCreateInspection: false,
         canEvaluateInspection: true,
+        canSubmitDailyDefect: true,
+        canVerifyDefectH: true,
+        canVerifyDefectML: false,
         canRecordOperational: false,
         canCreateNcr: false,
         canCloseNcr: true,
@@ -154,6 +169,9 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
         canViewDashboard: true,
         canCreateInspection: true,
         canEvaluateInspection: false,
+        canSubmitDailyDefect: true,
+        canVerifyDefectH: false,
+        canVerifyDefectML: true,
         canRecordOperational: true,
         canCreateNcr: true,
         canCloseNcr: false,
@@ -174,6 +192,9 @@ export function getPermissionsForRole(role: UserRole | string | null): RolePermi
         canViewDashboard: true,
         canCreateInspection: false,
         canEvaluateInspection: false,
+        canSubmitDailyDefect: true,
+        canVerifyDefectH: false,
+        canVerifyDefectML: false,
         canRecordOperational: false,
         canCreateNcr: false,
         canCloseNcr: false,

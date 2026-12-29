@@ -39,6 +39,8 @@ import {
   type AuditRecord,
   type CapaRecord,
   type CustomMadingBulletin,
+  type DailyDefectEntry,
+  type DefectSeverityLevel,
   type InspectionPhoto,
   type InspectionRecord,
   type NcrRecord,
@@ -97,6 +99,46 @@ async function listOrgCollectionOrdered<T extends { id?: string; createdAt?: unk
         return snap.docs
           .map((d) => ({ id: d.id, ...(d.data() as T) }))
           .sort((a, b) => extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt));
+      } catch (fallbackErr) {
+        handleFirestoreError(fallbackErr, OperationType.LIST, collectionName);
+      }
+    }
+    handleFirestoreError(error, OperationType.LIST, collectionName);
+  }
+}
+
+/**
+ * Fetches ALL documents for the organization with NO row-count or date-range cutoff.
+ * Falls back cleanly if the composite index is missing.
+ */
+async function listAllOrgCollectionOrdered<T extends { id?: string; createdAt?: unknown }>(
+  collectionName: string,
+  direction: 'asc' | 'desc' = 'asc'
+): Promise<T[]> {
+  try {
+    const q = query(
+      collection(db, collectionName),
+      where('organizationId', '==', ORG_ID),
+      orderBy('createdAt', direction)
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as T) }));
+  } catch (error: any) {
+    const msg = String(error?.message || '').toLowerCase();
+    const code = String(error?.code || '').toLowerCase();
+    if (code === 'failed-precondition' || msg.includes('requires an index')) {
+      try {
+        const fallbackQ = query(
+          collection(db, collectionName),
+          where('organizationId', '==', ORG_ID)
+        );
+        const snap = await getDocs(fallbackQ);
+        const rows = snap.docs.map((d) => ({ id: d.id, ...(d.data() as T) }));
+        return rows.sort((a, b) =>
+          direction === 'asc'
+            ? extractTimestampMs(a.createdAt) - extractTimestampMs(b.createdAt)
+            : extractTimestampMs(b.createdAt) - extractTimestampMs(a.createdAt)
+        );
       } catch (fallbackErr) {
         handleFirestoreError(fallbackErr, OperationType.LIST, collectionName);
       }
@@ -173,36 +215,153 @@ export async function recordApproval(params: {
 }
 
 // --- Image Compression & Photo Evidence Upload ---
-function compressImageToDataUrl(file: File, maxDim = 800, quality = 0.65): Promise<string> {
+type DecodedDrawable = {
+  source: CanvasImageSource;
+  width: number;
+  height: number;
+  cleanup: () => void;
+};
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error('Gagal memuat gambar'));
+    img.src = src;
+  });
+}
+
+function readFileAsDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          reject(new Error('Canvas tidak tersedia'));
-          return;
-        }
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', quality));
-      };
-      img.onerror = () => reject(new Error('Gagal membaca gambar'));
-      img.src = String(reader.result);
-    };
+    reader.onload = () => resolve(String(reader.result));
     reader.onerror = () => reject(new Error('Gagal membaca file gambar'));
     reader.readAsDataURL(file);
   });
 }
 
+async function decodeFileToDrawable(file: File): Promise<DecodedDrawable> {
+  if (file.type && !file.type.startsWith('image/')) {
+    throw new Error('File yang dipilih bukan gambar. Pilih file JPG, PNG, atau WebP.');
+  }
+
+  // 1) createImageBitmap: lowest memory and most reliable on Android Chrome content:// URIs
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(file);
+      return {
+        source: bitmap,
+        width: bitmap.width || 1,
+        height: bitmap.height || 1,
+        cleanup: () => {
+          try {
+            bitmap.close();
+          } catch {
+            // ignore
+          }
+        },
+      };
+    } catch {
+      // fall through to object URL
+    }
+  }
+
+  // 2) URL.createObjectURL + Image (avoids duplicating huge base64 strings in memory)
+  try {
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await loadImageElement(objectUrl);
+      return {
+        source: img,
+        width: img.naturalWidth || img.width || 1,
+        height: img.naturalHeight || img.height || 1,
+        cleanup: () => URL.revokeObjectURL(objectUrl),
+      };
+    } catch (err) {
+      URL.revokeObjectURL(objectUrl);
+      throw err;
+    }
+  } catch {
+    // fall through to FileReader
+  }
+
+  // 3) Final fallback: FileReader data URL
+  try {
+    const rawDataUrl = await readFileAsDataUrl(file);
+    const img = await loadImageElement(rawDataUrl);
+    return {
+      source: img,
+      width: img.naturalWidth || img.width || 1,
+      height: img.naturalHeight || img.height || 1,
+      cleanup: () => {},
+    };
+  } catch {
+    throw new Error(
+      'Gagal membaca file gambar. Coba pilih ulang foto (JPG/PNG) dari galeri atau unduh ke penyimpanan lokal terlebih dahulu.'
+    );
+  }
+}
+
+function renderDrawableToJpegDataUrl(drawable: DecodedDrawable, maxDim: number, quality: number): string {
+  const scale = Math.min(1, maxDim / Math.max(drawable.width, drawable.height));
+  const w = Math.max(1, Math.round(drawable.width * scale));
+  const h = Math.max(1, Math.round(drawable.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Canvas tidak tersedia');
+  }
+  ctx.fillStyle = '#FFFFFF';
+  ctx.fillRect(0, 0, w, h);
+  ctx.drawImage(drawable.source, 0, 0, w, h);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+async function compressImageToDataUrl(file: File, maxDim = 800, quality = 0.65): Promise<string> {
+  const drawable = await decodeFileToDrawable(file);
+  try {
+    return renderDrawableToJpegDataUrl(drawable, maxDim, quality);
+  } finally {
+    drawable.cleanup();
+  }
+}
+
+/**
+ * Decodes an image file ONCE into memory and produces a compressed JPEG data URL
+ * that fits safely inside Firestore inspection_photos.storageUrl (<= 180,000 chars).
+ * Call eagerly on file selection so Android Chrome content:// URIs never expire before submit.
+ */
+export async function prepareEvidenceImageDataUrl(file: File): Promise<string> {
+  const drawable = await decodeFileToDrawable(file);
+  try {
+    const steps: Array<[number, number]> = [
+      [720, 0.6],
+      [560, 0.52],
+      [440, 0.45],
+      [320, 0.38],
+      [240, 0.32],
+    ];
+    let result = '';
+    for (const [dim, q] of steps) {
+      result = renderDrawableToJpegDataUrl(drawable, dim, q);
+      if (result.length <= 175000) {
+        return result;
+      }
+    }
+    if (result.length > 178000) {
+      throw new Error('Ukuran foto bukti terlalu besar setelah kompresi. Gunakan foto dengan ukuran lebih kecil.');
+    }
+    return result;
+  } finally {
+    drawable.cleanup();
+  }
+}
+
 export async function uploadEvidencePhoto(params: {
   file: File;
+  preCompressedDataUrl?: string;
   entityType: InspectionPhoto['entityType'];
   entityId: string;
   caption?: string;
@@ -224,19 +383,11 @@ export async function uploadEvidencePhoto(params: {
     storageUrl = await getDownloadURL(snap.ref);
     storagePath = pathRef;
   } catch {
-    // Fallback to compressed JPEG thumbnail persisted in Firestore inspection_photos (must be <= 180,000 chars)
-    storageUrl = await compressImageToDataUrl(params.file, 720, 0.6);
-    if (storageUrl.length > 175000) {
-      storageUrl = await compressImageToDataUrl(params.file, 480, 0.5);
-    }
-    if (storageUrl.length > 175000) {
-      storageUrl = await compressImageToDataUrl(params.file, 360, 0.42);
-    }
-    if (storageUrl.length > 175000) {
-      storageUrl = await compressImageToDataUrl(params.file, 280, 0.35);
-    }
-    if (storageUrl.length > 178000) {
-      throw new Error('Ukuran foto bukti terlalu besar setelah kompresi. Gunakan foto dengan ukuran lebih kecil.');
+    // Fallback to eagerly compressed JPEG thumbnail (never re-read stale Android content:// handles)
+    if (params.preCompressedDataUrl && params.preCompressedDataUrl.length <= 178000) {
+      storageUrl = params.preCompressedDataUrl;
+    } else {
+      storageUrl = await prepareEvidenceImageDataUrl(params.file);
     }
   }
 
@@ -283,6 +434,20 @@ export async function listPhotosForEntity(entityId: string): Promise<InspectionP
 
 export async function listAllPhotos(): Promise<InspectionPhoto[]> {
   return listOrgCollectionOrdered<InspectionPhoto>('inspection_photos', 200);
+}
+
+export async function listAllInspectionDefectPhotos(): Promise<InspectionPhoto[]> {
+  try {
+    const q = query(
+      collection(db, 'inspection_photos'),
+      where('organizationId', '==', ORG_ID),
+      where('entityType', '==', 'INSPECTION')
+    );
+    const snap = await getDocs(q);
+    return snap.docs.map((d) => ({ id: d.id, ...(d.data() as InspectionPhoto) }));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, 'inspection_photos');
+  }
 }
 
 // --- Products Master ---
@@ -1880,4 +2045,123 @@ export async function saveStockpileTarget(
     handleFirestoreError(error, existingExists ? OperationType.UPDATE : OperationType.CREATE, path);
   }
 }
+
+// --- Daily Defect Entries (all active employees can submit; H verified by Supervisor, M/L verified by PJ / Wakil PJ) ---
+// Fetches ALL daily_defects with NO time range or row count cutoff.
+export async function listDailyDefects(): Promise<DailyDefectEntry[]> {
+  return listAllOrgCollectionOrdered<DailyDefectEntry>('daily_defects', 'asc');
+}
+
+export async function createDailyDefect(
+  data: Omit<DailyDefectEntry, 'id' | 'organizationId' | 'defectNumber' | 'verified' | 'createdBy' | 'createdByName' | 'createdAt' | 'updatedAt' | 'photoUrl'>,
+  actor: { uid: string; name: string; role: string }
+): Promise<string> {
+  const id = generateDocId('def');
+  const defectNumber = formatCodeNumber('DEF');
+  const path = `daily_defects/${id}`;
+  try {
+    const payload: Record<string, unknown> = {
+      organizationId: ORG_ID,
+      defectNumber,
+      level: data.level,
+      date: sanitizeText(data.date, 40),
+      location: sanitizeText(data.location, 120) || '-',
+      inspectorName: sanitizeText(data.inspectorName, 120) || sanitizeText(actor.name, 120) || 'Inspektor',
+      defectKind: data.defectKind,
+      description: sanitizeText(data.description, 1500) || data.defectKind,
+      verified: false,
+      createdBy: actor.uid,
+      createdByName: sanitizeText(actor.name, 120) || 'Karyawan',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+    if (data.steelCode && data.steelCode.trim()) payload.steelCode = sanitizeText(data.steelCode, 80);
+    if (data.photoId) payload.photoId = data.photoId;
+    if (data.photoFileName) payload.photoFileName = sanitizeText(data.photoFileName, 200);
+    if (data.inspectionId) payload.inspectionId = data.inspectionId;
+    if (data.inspectionNumber) payload.inspectionNumber = sanitizeText(data.inspectionNumber, 60);
+    if (data.groupUnit) payload.groupUnit = data.groupUnit;
+    if (data.shift) payload.shift = data.shift;
+
+    await setDoc(doc(db, 'daily_defects', id), payload);
+
+    await recordActivityLog({
+      userId: actor.uid,
+      userName: actor.name,
+      userRole: actor.role,
+      action: `Input Cacat Harian (Tingkat ${data.level})`,
+      module: 'Quality Inspection',
+      targetId: id,
+      details: `${defectNumber} | ${data.defectKind}${payload.steelCode ? ` | Kode Baja: ${payload.steelCode}` : ''} | Lokasi: ${payload.location} | Inspektor: ${payload.inspectorName}`,
+    });
+
+    return id;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, path);
+  }
+}
+
+export async function verifyDailyDefect(params: {
+  defectId: string;
+  defectNumber: string;
+  level: DefectSeverityLevel;
+  notes: string;
+  actor: { uid: string; name: string; role: string };
+}): Promise<void> {
+  const path = `daily_defects/${params.defectId}`;
+  try {
+    await updateDoc(doc(db, 'daily_defects', params.defectId), {
+      verified: true,
+      verifiedBy: params.actor.uid,
+      verifiedByName: sanitizeText(params.actor.name, 120) || 'Verifikator',
+      verifiedByRole: sanitizeText(params.actor.role, 60),
+      verifiedAt: new Date().toISOString(),
+      verificationNotes: sanitizeText(params.notes, 1000),
+      updatedAt: serverTimestamp(),
+    });
+
+    await recordActivityLog({
+      userId: params.actor.uid,
+      userName: params.actor.name,
+      userRole: params.actor.role,
+      action: `Verifikasi Cacat Harian (Tingkat ${params.level})`,
+      module: 'Quality Inspection',
+      targetId: params.defectId,
+      details: `${params.defectNumber} diverifikasi oleh ${params.actor.name} (${params.actor.role})${params.notes.trim() ? ` — ${params.notes.trim()}` : ''}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function deleteDailyDefect(params: {
+  defectId: string;
+  defectNumber: string;
+  photoId?: string;
+  actor: { uid: string; name: string; role: string };
+}): Promise<void> {
+  const path = `daily_defects/${params.defectId}`;
+  try {
+    await deleteDoc(doc(db, 'daily_defects', params.defectId));
+    if (params.photoId) {
+      try {
+        await deleteDoc(doc(db, 'inspection_photos', params.photoId));
+      } catch {
+        // Ignore orphan photo deletion failure (e.g. if photo is linked to an inspection record)
+      }
+    }
+    await recordActivityLog({
+      userId: params.actor.uid,
+      userName: params.actor.name,
+      userRole: params.actor.role,
+      action: 'Hapus Cacat Harian',
+      module: 'Quality Inspection',
+      targetId: params.defectId,
+      details: `Hapus entri cacat ${params.defectNumber}`,
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 
