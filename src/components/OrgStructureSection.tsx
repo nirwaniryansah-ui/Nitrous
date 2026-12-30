@@ -106,7 +106,9 @@ export function OrgStructureSection({ members, onRefresh }: OrgStructureSectionP
   const canManageOrg =
     permissions.canManageSettings ||
     permissions.canEvaluateInspection ||
-    permissions.canPublishDocuments;
+    permissions.canPublishDocuments ||
+    profile?.role === 'Penanggung Jawab' ||
+    profile?.role === 'Wakil Penanggung Jawab';
   const canDelete = permissions.canDeleteRecords;
 
   const [viewMode, setViewMode] = useState<'chart' | 'list'>('chart');

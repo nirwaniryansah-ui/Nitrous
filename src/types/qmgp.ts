@@ -1857,31 +1857,63 @@ export type AttendanceStatusCode =
   | 'HADIR'
   | 'OFF'
   | 'SPL'
-  | 'SAKIT'
+  | 'SD'
+  | 'BREAK'
+  | 'NEW'
   | 'IZIN'
-  | 'CFM'
+  | 'CFV'
+  | 'CL'
   | 'CT'
-  | 'CM';
+  | 'CM'
+  | 'HL'
+  | 'HLM'
+  | 'HM'
+  | 'DPP'
+  | 'T'
+  | 'K'
+  // Legacy codes retained for reading older Firestore documents
+  | 'SAKIT'
+  | 'CFM';
 
 export const ATTENDANCE_STATUS_CODES: AttendanceStatusCode[] = [
   'HADIR',
   'OFF',
   'SPL',
-  'SAKIT',
+  'SD',
+  'BREAK',
+  'NEW',
   'IZIN',
-  'CFM',
+  'CFV',
+  'CL',
   'CT',
   'CM',
+  'HL',
+  'HLM',
+  'HM',
+  'DPP',
+  'T',
+  'K',
+  'SAKIT',
+  'CFM',
 ];
 
 export const ATTENDANCE_SELECT_CODES: Exclude<AttendanceStatusCode, 'HADIR'>[] = [
   'OFF',
   'SPL',
-  'SAKIT',
+  'SD',
+  'BREAK',
+  'NEW',
   'IZIN',
-  'CFM',
+  'CFV',
+  'CL',
   'CT',
   'CM',
+  'HL',
+  'HLM',
+  'HM',
+  'DPP',
+  'T',
+  'K',
 ];
 
 export type AttendanceShiftType = 'PAGI' | 'SIANG' | 'MALAM';

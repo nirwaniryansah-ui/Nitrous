@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Calendar,
@@ -17,6 +17,7 @@ import {
   Send,
   ShieldCheck,
   Trash2,
+  Unlock,
   UserPlus,
   Users,
   X,
@@ -28,12 +29,15 @@ import { listOrgMembers } from '../lib/dbService';
 import {
   decideMonthlyAttendanceApproval,
   getMonthlyAttendanceSheet,
+  reopenMonthlyAttendanceForRevision,
   saveMonthlyAttendanceSheet,
   submitMonthlyAttendanceByPj,
   verifyMonthlyAttendanceByAdmin,
 } from '../lib/attendanceService';
 import {
+  ATTENDANCE_BOTTOM_WARNINGS,
   ATTENDANCE_GROUPS,
+  ATTENDANCE_LEGEND_PAIRS,
   ATTENDANCE_STATUS_META,
   NATIONAL_HOLIDAYS,
   OVERSHIFT_META,
@@ -52,9 +56,14 @@ import {
   type AttendanceRangeMode,
   type AttendanceRosterEntry,
 } from '../lib/attendanceUtils';
+import {
+  EMPLOYEE_DOC_PREFIX,
+  extractEmployeeDocIdFromEmail,
+  normalizeEmployeeIdKey,
+} from '../lib/employeeAuth';
 import { exportMonthlyAttendanceToExcel } from '../lib/exportAttendanceExcel';
 import {
-  ATTENDANCE_STATUS_CODES,
+  ATTENDANCE_SELECT_CODES,
   ORG_GROUP_UNITS,
   generateDocId,
   type AttendanceApprovalStatus,
@@ -68,14 +77,16 @@ interface MonthlyAttendancePanelProps {
   canEdit: boolean;
   canAdminVerify: boolean;
   canApprove: boolean;
+  isAdminFullAccess?: boolean;
 }
 
 export function MonthlyAttendancePanel({
   canEdit,
   canAdminVerify,
   canApprove,
+  isAdminFullAccess = false,
 }: MonthlyAttendancePanelProps) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const { tr, lang } = useLanguage();
 
   const [yearMonth, setYearMonth] = useState<string>(() => getCurrentYearMonth());
@@ -191,13 +202,57 @@ export function MonthlyAttendancePanel({
   const [accDecisionModal, setAccDecisionModal] = useState<'APPROVED' | 'REJECTED' | null>(null);
   const [accNoteInput, setAccNoteInput] = useState<string>('');
 
+  // Portal Perbaikan (Reopen locked sheet by Admin or Supervisor)
+  const [reopenModalOpen, setReopenModalOpen] = useState<boolean>(false);
+  const [reopenReason, setReopenReason] = useState<string>('');
+  const [reopening, setReopening] = useState<boolean>(false);
+  const didInitGroupRef = useRef<boolean>(false);
+
+  const userAssignedGroup = useMemo<AttendanceGroup | null>(() => {
+    if (isAdminFullAccess || allOrgMembers.length === 0) return null;
+    const rawDocId = user?.email ? extractEmployeeDocIdFromEmail(user.email) : null;
+    const normalizedEmpId = rawDocId
+      ? rawDocId.startsWith(EMPLOYEE_DOC_PREFIX)
+        ? rawDocId.slice(EMPLOYEE_DOC_PREFIX.length)
+        : rawDocId
+      : '';
+    const displayNameKey = String(profile?.displayName || '').trim().toLowerCase();
+
+    const matched =
+      (normalizedEmpId
+        ? allOrgMembers.find(
+            (m) => normalizeEmployeeIdKey(m.idCardNumber) === normalizedEmpId
+          )
+        : undefined) ||
+      (displayNameKey
+        ? allOrgMembers.find(
+            (m) => String(m.fullName || '').trim().toLowerCase() === displayNameKey
+          )
+        : undefined);
+
+    if (matched && ATTENDANCE_GROUPS.includes(matched.groupUnit as AttendanceGroup)) {
+      return matched.groupUnit as AttendanceGroup;
+    }
+    return null;
+  }, [isAdminFullAccess, allOrgMembers, user?.email, profile?.displayName]);
+
+  useEffect(() => {
+    if (!didInitGroupRef.current && !isAdminFullAccess && userAssignedGroup) {
+      didInitGroupRef.current = true;
+      setGroupUnit(userAssignedGroup);
+    }
+  }, [isAdminFullAccess, userAssignedGroup]);
+
   const isReguler = groupUnit === 'REGULER';
   const currentStatus: AttendanceApprovalStatus = savedSnapshot.approvalStatus || 'DRAFT';
   const isSheetLocked =
     currentStatus === 'PJ_SUBMITTED' ||
     currentStatus === 'ADMIN_VERIFIED' ||
     currentStatus === 'APPROVED';
-  const canEditEffective = canEdit && !isSheetLocked;
+  const isGroupRestricted = Boolean(
+    canEdit && !isAdminFullAccess && userAssignedGroup && userAssignedGroup !== groupUnit
+  );
+  const canEditEffective = (isAdminFullAccess || (canEdit && !isGroupRestricted)) && !isSheetLocked;
 
   const loadRosterAndSheet = useCallback(async () => {
     setLoading(true);
@@ -275,17 +330,19 @@ export function MonthlyAttendancePanel({
       ) {
         setEditMode(false);
       } else if (
-        canEdit &&
+        canEditEffective &&
         (resolvedStatus === 'ADMIN_REJECTED' || resolvedStatus === 'REJECTED')
       ) {
         setEditMode(true);
+      } else if (isGroupRestricted) {
+        setEditMode(false);
       }
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal memuat data absensi bulanan.', '无法加载月度考勤数据。'));
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, groupUnit, canEdit, tr]);
+  }, [yearMonth, groupUnit, canEditEffective, isGroupRestricted, tr]);
 
   useEffect(() => {
     loadRosterAndSheet();
@@ -360,11 +417,22 @@ export function MonthlyAttendancePanel({
         HADIR: 0,
         OFF: 0,
         SPL: 0,
-        SAKIT: 0,
+        SD: 0,
+        BREAK: 0,
+        NEW: 0,
         IZIN: 0,
-        CFM: 0,
+        CFV: 0,
+        CL: 0,
         CT: 0,
         CM: 0,
+        HL: 0,
+        HLM: 0,
+        HM: 0,
+        DPP: 0,
+        T: 0,
+        K: 0,
+        SAKIT: 0,
+        CFM: 0,
       };
       let totalAbsent = 0;
 
@@ -493,7 +561,7 @@ export function MonthlyAttendancePanel({
     e.preventDefault();
     if (!activeDateModal) return;
     const dk = activeDateModal.dateKey;
-    const isAutoRed = activeDateModal.isSunday || Boolean(NATIONAL_HOLIDAYS[dk]);
+    const isAutoRed = (isReguler && activeDateModal.isSunday) || Boolean(NATIONAL_HOLIDAYS[dk]);
 
     setCustomRedDates((prev) => {
       const copy = { ...prev };
@@ -608,7 +676,9 @@ export function MonthlyAttendancePanel({
       setEditMode(false);
       await loadRosterAndSheet();
     } catch (err: any) {
-      setErrorMsg(err?.message || tr('Gagal menyimpan absensi bulanan.', '保存月度考勤失败。'));
+      const msg = err?.message || tr('Gagal menyimpan absensi bulanan.', '保存月度考勤失败。');
+      await loadRosterAndSheet();
+      setErrorMsg(msg);
     } finally {
       setSaving(false);
     }
@@ -739,6 +809,44 @@ export function MonthlyAttendancePanel({
     }
   };
 
+  const handleConfirmReopen = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!profile || (!canAdminVerify && !canApprove)) return;
+    setReopening(true);
+    setErrorMsg(null);
+    setFeedback(null);
+    try {
+      await reopenMonthlyAttendanceForRevision({
+        yearMonth,
+        groupUnit,
+        reason: reopenReason,
+        actorType: canAdminVerify ? 'ADMIN' : 'SUPERVISOR',
+        actor: {
+          uid: profile.uid,
+          name: profile.displayName,
+          role: profile.role,
+        },
+      });
+      setReopenModalOpen(false);
+      setReopenReason('');
+      await loadRosterAndSheet();
+      setEditMode(isAdminFullAccess);
+      setFeedback(
+        tr(
+          `Portal Perbaikan dibuka untuk ${groupUnit}. Lembar kembali ke Tahap Perubahan (Draft) agar dapat diperbaiki.`,
+          `已开启 ${groupUnit} 考勤修正通道，考勤表已恢复为修改草稿状态。`
+        )
+      );
+    } catch (err: any) {
+      setErrorMsg(
+        err?.message ||
+          tr('Gagal membuka Portal Perbaikan absensi.', '无法开启考勤修正通道。')
+      );
+    } finally {
+      setReopening(false);
+    }
+  };
+
   const handleExportExcel = async () => {
     setExporting(true);
     setErrorMsg(null);
@@ -833,6 +941,18 @@ export function MonthlyAttendancePanel({
                 <Edit3 className="w-3.5 h-3.5" />
                 <span>{tr('Mode Edit', '编辑模式')}</span>
               </button>
+            )}
+
+            {isGroupRestricted && !isSheetLocked && (
+              <span className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-amber-50 border border-amber-300 text-amber-900 text-xs font-semibold min-h-[38px]">
+                <Lock className="w-3.5 h-3.5" />
+                <span>
+                  {tr(
+                    `Hanya baca — Edit khusus PJ/WPJ ${groupUnit} atau Admin`,
+                    `仅只读 — 仅限 ${groupUnit} 负责人或管理员编辑`
+                  )}
+                </span>
+              </span>
             )}
 
             {canEdit && isSheetLocked && (
@@ -1099,6 +1219,22 @@ export function MonthlyAttendancePanel({
                   </button>
                 </>
               )}
+
+              {/* Portal Perbaikan: Admin or Supervisor can reopen ANY locked sheet for correction */}
+              {isSheetLocked && (canAdminVerify || canApprove) && (
+                <button
+                  type="button"
+                  disabled={reopening || loading}
+                  onClick={() => {
+                    setReopenReason('');
+                    setReopenModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  <Unlock className="w-3.5 h-3.5" />
+                  <span>{tr('Buka Portal Perbaikan', '开启修正通道')}</span>
+                </button>
+              )}
             </div>
           </div>
         </div>
@@ -1169,6 +1305,9 @@ export function MonthlyAttendancePanel({
                     ? allGroupMembers.length
                     : null
                   : allOrgMembers.filter((m) => m.groupUnit === g).length;
+              const restrictedTab = Boolean(
+                canEdit && !isAdminFullAccess && userAssignedGroup && userAssignedGroup !== g
+              );
               return (
                 <button
                   key={g}
@@ -1178,7 +1317,13 @@ export function MonthlyAttendancePanel({
                     setGroupUnit(g);
                     setRegulerUnitFilter('ALL');
                     setEmpSearch('');
+                    if (restrictedTab) setEditMode(false);
                   }}
+                  title={
+                    restrictedTab
+                      ? tr('Mode lihat saja (bukan grup tugas Anda)', '仅可查看（非本人负责班组）')
+                      : undefined
+                  }
                   className={`px-3 py-1.5 rounded-md inline-flex items-center gap-1.5 cursor-pointer transition-colors disabled:opacity-50 ${
                     groupUnit === g
                       ? g === 'REGULER'
@@ -1187,6 +1332,7 @@ export function MonthlyAttendancePanel({
                       : 'text-slate-600 hover:text-[#102A43]'
                   }`}
                 >
+                  {restrictedTab && <Lock className="w-3 h-3 opacity-65" />}
                   <span>{g === 'REGULER' ? tr('REGULER', '常规班') : g}</span>
                   {count !== null && (
                     <span className="text-[10px] font-mono opacity-85">({count})</span>
@@ -1272,20 +1418,18 @@ export function MonthlyAttendancePanel({
           <span className="font-semibold text-slate-500 mr-1">
             {tr('Kode Absensi:', '考勤代码:')}
           </span>
-          {(['OFF', 'SPL', 'SAKIT', 'IZIN', 'CFM', 'CT', 'CM'] as AttendanceStatusCode[]).map(
-            (code) => {
-              const meta = ATTENDANCE_STATUS_META[code];
-              return (
-                <span
-                  key={code}
-                  title={lang === 'zh' ? meta.shortDescZh : meta.shortDescId}
-                  className={`inline-flex items-center px-2 py-0.5 rounded border font-semibold ${meta.badgeClass}`}
-                >
-                  {code}
-                </span>
-              );
-            }
-          )}
+          {ATTENDANCE_SELECT_CODES.map((code) => {
+            const meta = ATTENDANCE_STATUS_META[code];
+            return (
+              <span
+                key={code}
+                title={lang === 'zh' ? meta.shortDescZh : meta.shortDescId}
+                className={`inline-flex items-center px-2 py-0.5 rounded border font-semibold ${meta.badgeClass}`}
+              >
+                {code}
+              </span>
+            );
+          })}
         </div>
       </div>
 
@@ -1475,8 +1619,8 @@ export function MonthlyAttendancePanel({
           <div>
             <strong>{tr('Mode Edit Aktif:', '编辑模式已开启：')}</strong>{' '}
             {tr(
-              'Klik kotak tanggal untuk memilih Hadir, OFF, SPL, SAKIT, IZIN, CFM, CT, atau CM. Klik tanggal di header untuk mengatur Tanggal Merah / Shift. Klik nama karyawan untuk alias Mandarin, atau ikon tempat sampah untuk menghapus baris dari lembar ini. Setelah disimpan, lembar akan menunggu ACC ulang dari Supervisor.',
-              '点击日期格子选择出勤、OFF、SPL、SAKIT、IZIN、CFM、CT、CM。点击表头日期设置红日/班次。点击姓名设置中文别名，点击垃圾桶图标从本表移除该行。保存后将重置为待主管审批。'
+              'Klik kotak tanggal untuk memilih kode (Hadir, OFF, SPL, SD, BREAK, NEW, IZIN, CFV, CL, CT, CM, HL, HLM, HM, DPP, T, K). Hari Minggu pada grup shift tidak otomatis menjadi Tanggal Merah (khusus Reguler atau diatur manual). Klik nama untuk alias Mandarin. Setelah disimpan, data berada di Tahap Perubahan (Draft) hingga PJ menyetujui & mengunci.',
+              '点击日期格子选择代码（出勤、OFF、SPL、SD、BREAK、NEW、IZIN、CFV、CL、CT、CM、HL、HLM、HM、DPP、T、K）。倒班班组的周日不会自动标红（仅常规班或手动设置）。点击姓名设置中文别名。保存后仍处于修改草稿阶段，直至负责人确认锁定。'
             )}
           </div>
         </div>
@@ -1537,7 +1681,7 @@ export function MonthlyAttendancePanel({
                     </th>
                   ))}
                   <th
-                    colSpan={9}
+                    colSpan={12}
                     className="bg-slate-200 text-slate-800 font-display font-bold text-xs px-2 py-2 border border-slate-600 text-center"
                   >
                     {tr('REKAP', '汇总')}
@@ -1595,13 +1739,13 @@ export function MonthlyAttendancePanel({
                       )}
                     </th>
                   ))}
-                  {['H', 'OFF', 'SPL', 'S', 'I', 'CFM', 'CT', 'CM', tr('TDK HDR', '缺勤')].map(
+                  {['H', 'OFF', 'SPL', 'SD', 'IZIN', 'CFV', 'CL', 'CT', 'CM', 'HL/M', 'LAIN', tr('TDK HDR', '缺勤')].map(
                     (lbl, rIdx) => (
                       <th
                         key={`recap-${rIdx}`}
                         rowSpan={4}
                         className={`px-1 py-2 border border-slate-600 text-center font-bold text-[10px] min-w-[34px] ${
-                          rIdx === 8
+                          rIdx === 11
                             ? 'bg-pink-200 text-pink-950 min-w-[44px]'
                             : 'bg-slate-100 text-slate-800'
                         }`}
@@ -1779,15 +1923,35 @@ export function MonthlyAttendancePanel({
                                 }
                                 className="w-full h-full min-h-[36px] bg-transparent text-center text-[9.5px] font-bold focus:outline-none focus:ring-2 focus:ring-inset focus:ring-[#102A43] cursor-pointer px-0.5"
                               >
-                                {ATTENDANCE_STATUS_CODES.map((code) => (
+                                <option
+                                  value="HADIR"
+                                  className="bg-white text-slate-900 font-semibold"
+                                >
+                                  {d.hoursTop}-{d.hoursBottom}
+                                </option>
+                                {ATTENDANCE_SELECT_CODES.map((code) => (
                                   <option
                                     key={code}
                                     value={code}
+                                    title={
+                                      lang === 'zh'
+                                        ? ATTENDANCE_STATUS_META[code].shortDescZh
+                                        : ATTENDANCE_STATUS_META[code].shortDescId
+                                    }
                                     className="bg-white text-slate-900 font-semibold"
                                   >
-                                    {code === 'HADIR' ? `${d.hoursTop}-${d.hoursBottom}` : code}
+                                    {code}
                                   </option>
                                 ))}
+                                {status !== 'HADIR' &&
+                                  !ATTENDANCE_SELECT_CODES.includes(status) && (
+                                    <option
+                                      value={status}
+                                      className="bg-white text-slate-900 font-semibold"
+                                    >
+                                      {status}
+                                    </option>
+                                  )}
                               </select>
                             ) : isHadir ? (
                               <div className="flex flex-col items-center justify-center leading-[1.05] px-0.5 text-[9px] font-mono font-semibold">
@@ -1795,7 +1959,14 @@ export function MonthlyAttendancePanel({
                                 <span>{d.hoursBottom}</span>
                               </div>
                             ) : (
-                              <span className="text-[10px] tracking-tight font-extrabold">
+                              <span
+                                title={
+                                  lang === 'zh'
+                                    ? statusMeta.shortDescZh
+                                    : statusMeta.shortDescId
+                                }
+                                className="text-[10px] tracking-tight font-extrabold"
+                              >
                                 {status}
                               </span>
                             )}
@@ -1806,7 +1977,7 @@ export function MonthlyAttendancePanel({
                       {recap && (
                         <>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-sky-50/70 text-slate-800">
-                            {recap.counts.HADIR}
+                            {recap.counts.HADIR + recap.counts.NEW}
                           </td>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-red-50/50 text-red-700 font-semibold">
                             {recap.counts.OFF || ''}
@@ -1815,19 +1986,31 @@ export function MonthlyAttendancePanel({
                             {recap.counts.SPL || ''}
                           </td>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-orange-50/50 text-orange-800 font-semibold">
-                            {recap.counts.SAKIT || ''}
+                            {recap.counts.SD + recap.counts.SAKIT || ''}
                           </td>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-amber-50/50 text-amber-800 font-semibold">
                             {recap.counts.IZIN || ''}
                           </td>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-slate-50 text-slate-800 font-semibold">
-                            {recap.counts.CFM || ''}
+                            {recap.counts.CFV + recap.counts.CFM || ''}
+                          </td>
+                          <td className="border border-slate-600 text-center font-mono text-[10px] bg-pink-50/50 text-pink-800 font-semibold">
+                            {recap.counts.CL || ''}
                           </td>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-teal-50/60 text-teal-800 font-semibold">
                             {recap.counts.CT || ''}
                           </td>
                           <td className="border border-slate-600 text-center font-mono text-[10px] bg-purple-50/60 text-purple-800 font-semibold">
                             {recap.counts.CM || ''}
+                          </td>
+                          <td className="border border-slate-600 text-center font-mono text-[10px] bg-emerald-50/60 text-emerald-800 font-semibold">
+                            {recap.counts.HL + recap.counts.HLM + recap.counts.HM || ''}
+                          </td>
+                          <td className="border border-slate-600 text-center font-mono text-[10px] bg-stone-50 text-stone-800 font-semibold">
+                            {recap.counts.BREAK +
+                              recap.counts.DPP +
+                              recap.counts.T +
+                              recap.counts.K || ''}
                           </td>
                           <td className="border border-slate-600 text-center font-mono text-[10.5px] bg-pink-50 text-pink-900 font-extrabold">
                             {recap.totalAbsent}
@@ -1853,7 +2036,7 @@ export function MonthlyAttendancePanel({
                       {d.day}
                     </td>
                   ))}
-                  <td colSpan={9} className="border border-slate-600 bg-slate-100" />
+                  <td colSpan={12} className="border border-slate-600 bg-slate-100" />
                 </tr>
 
                 {/* Footer Row 2: JUMLAH TIDAK HADIR */}
@@ -1871,7 +2054,7 @@ export function MonthlyAttendancePanel({
                       {cnt}
                     </td>
                   ))}
-                  <td colSpan={8} className="border border-slate-600 bg-pink-100" />
+                  <td colSpan={11} className="border border-slate-600 bg-pink-100" />
                   <td className="border border-slate-600 bg-pink-200 text-pink-950 font-mono font-extrabold text-center text-[10.5px]">
                     {summary.totalAbsentAll}
                   </td>
@@ -1897,7 +2080,7 @@ export function MonthlyAttendancePanel({
                     </td>
                   ))}
                   <td
-                    colSpan={9}
+                    colSpan={12}
                     className="border border-slate-600 bg-slate-100 text-[9px] text-slate-600 text-center font-medium px-2"
                   >
                     {tr('Total Hadir (incl. SPL)', '出勤总计（含 SPL）')}
@@ -1969,6 +2152,36 @@ export function MonthlyAttendancePanel({
               {notes || tr('Belum ada catatan tambahan untuk periode ini.', '本期暂无补充备注。')}
             </p>
           )}
+        </div>
+      </div>
+
+      {/* Bottom Bilingual Attendance Legend Table & 5 Red Warning Notes */}
+      <div className="bg-white border border-slate-300 rounded-xl p-4 space-y-3">
+        <div className="overflow-x-auto">
+          <table className="w-full border-collapse text-[11px] sm:text-xs font-semibold text-slate-900">
+            <tbody>
+              {ATTENDANCE_LEGEND_PAIRS.map(([leftText, rightText], idx) => (
+                <tr key={idx}>
+                  <td className="border border-slate-700 px-2.5 py-1.5 w-1/2 bg-white">
+                    {leftText}
+                  </td>
+                  <td className="border border-slate-700 px-2.5 py-1.5 w-1/2 bg-white">
+                    {rightText}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <div className="space-y-1 pt-1">
+          {ATTENDANCE_BOTTOM_WARNINGS.map((line, idx) => (
+            <p
+              key={idx}
+              className="text-[11px] sm:text-xs font-medium text-red-600 leading-snug"
+            >
+              {line}
+            </p>
+          ))}
         </div>
       </div>
 
@@ -2341,6 +2554,71 @@ export function MonthlyAttendancePanel({
                   : accDecisionModal === 'APPROVED'
                   ? tr('Ya, ACC Sekarang', '确认批准 (ACC)')
                   : tr('Kirim Permintaan Revisi', '确认退回')}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* Portal Perbaikan Modal (Admin & Supervisor) */}
+      {reopenModalOpen && (
+        <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleConfirmReopen}
+            className="bg-white border border-slate-200 rounded-2xl max-w-md w-full p-6 space-y-4 shadow-2xl"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="flex items-center gap-2 text-amber-700">
+                <Unlock className="w-5 h-5 shrink-0" />
+                <h4 className="font-display font-bold text-base text-[#102A43]">
+                  {tr('Buka Portal Perbaikan Absensi', '开启考勤修正通道')}
+                </h4>
+              </div>
+              <button
+                type="button"
+                onClick={() => setReopenModalOpen(false)}
+                className="text-slate-400 hover:text-slate-700 cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-xs text-amber-950 leading-relaxed">
+              {tr(
+                `Lembar ${groupUnit} (${periodRangeLabel}) akan dibuka kembali ke Tahap Perubahan (Draft) agar dapat diperbaiki oleh PJ/WPJ grup terkait atau Admin. Setelah diperbaiki, lembar perlu diajukan & diverifikasi ulang.`,
+                `${groupUnit}（${periodRangeLabel}）考勤表将重新解锁为草稿状态，供负责人或管理员修改。修正后需重新提交核验与审批。`
+              )}
+            </div>
+
+            <textarea
+              rows={3}
+              value={reopenReason}
+              maxLength={1000}
+              onChange={(e) => setReopenReason(e.target.value)}
+              placeholder={tr(
+                'Alasan membuka Portal Perbaikan (contoh: salah input status tanggal 22)...',
+                '开启修正通道原因（例如：22日考勤状态录入错误）...'
+              )}
+              className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
+
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={reopening}
+                onClick={() => setReopenModalOpen(false)}
+                className="px-3.5 py-2 rounded-lg border border-slate-300 text-xs font-medium cursor-pointer"
+              >
+                {tr('Batal', '取消')}
+              </button>
+              <button
+                type="submit"
+                disabled={reopening}
+                className="px-4 py-2 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-50"
+              >
+                {reopening
+                  ? tr('Membuka...', '正在解锁...')
+                  : tr('Ya, Buka Portal Perbaikan', '确认开启修正通道')}
               </button>
             </div>
           </form>

@@ -1,6 +1,8 @@
 import ExcelJS from 'exceljs';
 import type { AttendanceApprovalStatus, AttendanceStatusCode } from '../types/qmgp';
 import {
+  ATTENDANCE_BOTTOM_WARNINGS,
+  ATTENDANCE_LEGEND_PAIRS,
   ATTENDANCE_STATUS_META,
   OVERSHIFT_META,
   REGULER_VISUAL_META,
@@ -70,7 +72,7 @@ export async function exportMonthlyAttendanceToExcel(params: {
     views: [{ state: 'frozen', xSplit: 1, ySplit: 5 }],
   });
 
-  const recapHeaders = ['H', 'OFF', 'SPL', 'S', 'I', 'CFM', 'CT', 'CM', 'TDK HADIR'];
+  const recapHeaders = ['H', 'OFF', 'SPL', 'SD', 'IZIN', 'CFV', 'CL', 'CT', 'CM', 'HL/M', 'LAIN', 'TDK HADIR'];
   const totalCols = 1 + days.length + recapHeaders.length;
   const monthSpans = groupDaysByMonth(days);
 
@@ -225,11 +227,22 @@ export async function exportMonthlyAttendanceToExcel(params: {
       HADIR: 0,
       OFF: 0,
       SPL: 0,
-      SAKIT: 0,
+      SD: 0,
+      BREAK: 0,
+      NEW: 0,
       IZIN: 0,
-      CFM: 0,
+      CFV: 0,
+      CL: 0,
       CT: 0,
       CM: 0,
+      HL: 0,
+      HLM: 0,
+      HM: 0,
+      DPP: 0,
+      T: 0,
+      K: 0,
+      SAKIT: 0,
+      CFM: 0,
     };
     let absentTotal = 0;
 
@@ -270,14 +283,17 @@ export async function exportMonthlyAttendanceToExcel(params: {
     });
 
     const recapVals = [
-      counts.HADIR,
+      counts.HADIR + counts.NEW,
       counts.OFF,
       counts.SPL,
-      counts.SAKIT,
+      counts.SD + counts.SAKIT,
       counts.IZIN,
-      counts.CFM,
+      counts.CFV + counts.CFM,
+      counts.CL,
       counts.CT,
       counts.CM,
+      counts.HL + counts.HLM + counts.HM,
+      counts.BREAK + counts.DPP + counts.T + counts.K,
       absentTotal,
     ];
     recapVals.forEach((val, rIdx) => {
@@ -373,8 +389,8 @@ export async function exportMonthlyAttendanceToExcel(params: {
   ws.mergeCells(rowIdx, 1, rowIdx, totalCols);
   const legCell = ws.getCell(rowIdx, 1);
   legCell.value = isReguler
-    ? 'REGULER (08:00–17:00) = Biru Muda | Minggu & Tanggal Merah = MERAH (OFF) · Kode: OFF, SPL (Lembur/Hadir), SAKIT, IZIN, CFM, CT, CM'
-    : 'PAGI (08:00–16:00) = Biru | SIANG (16:00–24:00) = Hijau | MALAM (24:00–08:00) = Merah Muda | RABU = OVERSHIFT (Kuning) · Kode: OFF, SPL (Lembur/Hadir), SAKIT, IZIN, CFM, CT, CM';
+    ? 'REGULER (08:00–17:00) = Biru Muda | Minggu & Tanggal Merah = MERAH (OFF)'
+    : 'PAGI (08:00–16:00) = Biru | SIANG (16:00–24:00) = Hijau | MALAM (24:00–08:00) = Merah Muda | RABU = OVERSHIFT (Kuning) | Hari Minggu bukan tanggal merah otomatis';
   legCell.font = { italic: true, size: 9, color: { argb: 'FF475569' } };
   legCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
   rowIdx++;
@@ -417,6 +433,44 @@ export async function exportMonthlyAttendanceToExcel(params: {
     noteCell.value = `Catatan: ${notes}`;
     noteCell.font = { size: 9.5, color: { argb: 'FF1E293B' } };
     noteCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    rowIdx++;
+  }
+
+  rowIdx++;
+  // 2-column bilingual abbreviation legend table (exact Image 2 format)
+  const midCol = Math.max(4, Math.min(8, Math.floor(totalCols / 3)));
+  const rightEndCol = Math.min(totalCols, midCol * 2);
+  for (const [leftText, rightText] of ATTENDANCE_LEGEND_PAIRS) {
+    ws.mergeCells(rowIdx, 1, rowIdx, midCol);
+    const lc = ws.getCell(rowIdx, 1);
+    lc.value = leftText;
+    lc.font = { bold: true, size: 9, color: { argb: 'FF0F172A' } };
+    lc.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    for (let c = 1; c <= midCol; c++) {
+      ws.getCell(rowIdx, c).border = THIN_BORDER;
+    }
+
+    ws.mergeCells(rowIdx, midCol + 1, rowIdx, rightEndCol);
+    const rc = ws.getCell(rowIdx, midCol + 1);
+    rc.value = rightText;
+    rc.font = { bold: true, size: 9, color: { argb: 'FF0F172A' } };
+    rc.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    for (let c = midCol + 1; c <= rightEndCol; c++) {
+      ws.getCell(rowIdx, c).border = THIN_BORDER;
+    }
+    ws.getRow(rowIdx).height = 18;
+    rowIdx++;
+  }
+
+  // 5 red bilingual bottom warning notes (exact Image 2 format)
+  for (const warning of ATTENDANCE_BOTTOM_WARNINGS) {
+    ws.mergeCells(rowIdx, 1, rowIdx, totalCols);
+    const wc = ws.getCell(rowIdx, 1);
+    wc.value = warning;
+    wc.font = { bold: false, size: 8.5, color: { argb: 'FFDC2626' } };
+    wc.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+    ws.getRow(rowIdx).height = 17;
+    rowIdx++;
   }
 
   ws.getColumn(1).width = 27;

@@ -3,6 +3,7 @@ import {
   Camera,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   Eye,
   FileSpreadsheet,
@@ -32,6 +33,7 @@ import {
   getReportPhotos,
   MAX_TRAINING_PHOTOS_PER_GROUP,
 } from '../lib/exportTrainingPhotosPdf';
+import { isUncNetworkPath } from '../lib/gmgpDocService';
 import {
   createTrainingMaterial,
   deleteTrainingMaterial,
@@ -512,6 +514,25 @@ export function TrainingCenterPanel() {
 
   const handleDownloadMaterial = async (m: TrainingMaterial) => {
     if (!m.fileUrl) return;
+    if (isUncNetworkPath(m.fileUrl)) {
+      try {
+        await navigator.clipboard?.writeText(m.fileUrl);
+        setFeedback(
+          tr(
+            'Path jaringan lokal disalin. Tempel di Address Bar Windows File Explorer saat terhubung ke LAN perusahaan.',
+            '局域网路径已复制。请在连接公司内网时粘贴到 Windows 文件资源管理器地址栏打开。'
+          )
+        );
+      } catch {
+        setErrorMsg(
+          tr(
+            `Gagal menyalin otomatis. Salin manual: ${m.fileUrl}`,
+            `自动复制失败，请手动复制：${m.fileUrl}`
+          )
+        );
+      }
+      return;
+    }
     try {
       const targetUrl = await resolveCloudFileUrl(m.fileUrl, m.mimeType);
       const a = document.createElement('a');
@@ -750,13 +771,19 @@ export function TrainingCenterPanel() {
                         className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-semibold cursor-pointer"
                       >
                         {m.storageProvider === 'external-link' ? (
-                          <LinkIcon className="w-3.5 h-3.5" />
+                          isUncNetworkPath(m.fileUrl) ? (
+                            <Copy className="w-3.5 h-3.5" />
+                          ) : (
+                            <LinkIcon className="w-3.5 h-3.5" />
+                          )
                         ) : (
                           <Download className="w-3.5 h-3.5" />
                         )}
                         <span>
                           {m.storageProvider === 'external-link'
-                            ? tr('Buka Link', '打开链接')
+                            ? isUncNetworkPath(m.fileUrl)
+                              ? tr('Salin Path', '复制路径')
+                              : tr('Buka Link', '打开链接')
                             : tr('Unduh', '下载')}
                         </span>
                       </button>
@@ -1207,20 +1234,20 @@ export function TrainingCenterPanel() {
                 ) : (
                   <div className="space-y-1.5">
                     <input
-                      type="url"
+                      type="text"
                       required
                       value={upLink}
                       onChange={(e) => {
                         setUpLink(e.target.value);
                         if (/youtube|youtu\.be|mp4|webm/i.test(e.target.value)) setUpType('VIDEO');
                       }}
-                      placeholder="https://youtube.com/... atau https://drive.google.com/..."
+                      placeholder="https://drive.google.com/... atau \\\\10.3.5.53\\folder\\..."
                       className="w-full px-3 py-2 border border-slate-300 rounded-lg"
                     />
                     <p className="text-[11px] text-slate-500">
                       {tr(
-                        'Cocok untuk file besar / video (200–500 MB). Pastikan tautan dapat diakses ("Siapa saja yang memiliki link dapat melihat").',
-                        '适用于大文件 / 视频（200–500 MB）。请确保链接已开启访问权限（拥有链接的任何人均可查看）。'
+                        'Mendukung tautan cloud (Google Drive / YouTube untuk video 200–500 MB) maupun path jaringan lokal LAN (\\\\10.3.5.53\\...). Path lokal dapat disalin 1-klik lalu ditempel di Windows File Explorer.',
+                        '支持云端链接（Google Drive / YouTube，适合 200–500 MB 视频）及局域网共享路径 (\\\\10.3.5.53\\...)。本地路径支持一键复制后粘贴到 Windows 文件资源管理器打开。'
                       )}
                     </p>
                   </div>

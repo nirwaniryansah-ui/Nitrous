@@ -15,7 +15,7 @@ import { deleteObject, ref } from 'firebase/storage';
 import { db, handleFirestoreError, OperationType, storage } from './firebase';
 import { prepareEvidenceImageDataUrl, recordActivityLog } from './dbService';
 import { deleteCloudFileChunks, isChunkedCloudUrl } from './cloudFileStore';
-import { uploadGmgpDocumentFile } from './gmgpDocService';
+import { isUncNetworkPath, uploadGmgpDocumentFile } from './gmgpDocService';
 import {
   ORG_ID,
   generateDocId,
@@ -126,12 +126,17 @@ export async function createTrainingMaterial(params: {
     storageProvider = uploaded.storageProvider;
   } else if (params.externalUrl && params.externalUrl.trim()) {
     const cleaned = params.externalUrl.trim();
-    if (!/^https?:\/\//i.test(cleaned)) {
-      throw new Error('Tautan materi harus diawali dengan https:// atau http://');
+    const isUnc = isUncNetworkPath(cleaned);
+    if (!isUnc && !/^https?:\/\//i.test(cleaned)) {
+      throw new Error(
+        'Tautan materi harus diawali https://, http://, atau path jaringan lokal \\\\IP\\Folder\\...'
+      );
     }
-    fileUrl = cleaned;
-    fileName = cleaned;
-    mimeType = params.materialType === 'VIDEO' ? 'video/link' : 'text/uri-list';
+    fileUrl = cleaned.slice(0, 600);
+    fileName = isUnc
+      ? cleaned.split(/[\\/]/).filter(Boolean).pop() || 'Path Jaringan Lokal (LAN)'
+      : cleaned;
+    mimeType = isUnc ? 'text/plain' : params.materialType === 'VIDEO' ? 'video/link' : 'text/uri-list';
     storageProvider = 'external-link';
   } else {
     throw new Error('Pilih file materi (Word/Excel/PPT/Video/PDF) atau masukkan tautan video.');

@@ -1770,9 +1770,9 @@ export async function saveOrgMember(
 
     // Keep non-PII Employee ID login directory in sync (best effort)
     try {
-      await upsertEmployeeAuthEntry(idCardNumber, member.position, 'Active', actor);
+      await upsertEmployeeAuthEntry(idCardNumber, member.position, 'Active', actor, member.groupUnit);
     } catch {
-      // Non-blocking: admin can re-sync manually from User Management
+      // Non-blocking: admin/PJ can re-sync manually from Settings
     }
 
     await recordActivityLog({
@@ -1795,7 +1795,8 @@ export async function upsertEmployeeAuthEntry(
   rawIdCardNumber: string,
   position: OrgMember['position'] | string,
   status: 'Active' | 'Suspended',
-  actor: { uid: string; name: string; role: string }
+  actor: { uid: string; name: string; role: string },
+  groupUnit?: OrgMember['groupUnit'] | string
 ): Promise<boolean> {
   const employeeKey = normalizeEmployeeIdKey(rawIdCardNumber);
   const employeeDocId = getEmployeeAuthDocId(rawIdCardNumber);
@@ -1804,6 +1805,16 @@ export async function upsertEmployeeAuthEntry(
   const refDoc = doc(db, 'employee_auth_directory', employeeDocId);
   const existing = await getDoc(refDoc);
   const defaultRole = mapOrgPositionToLoginRole(position);
+  const validGroups = new Set([
+    'PIMPINAN',
+    'CADANGAN KEAHLIAN',
+    'KARYAWAN MULTITALENTA',
+    'GRUP A',
+    'GRUP B',
+    'GRUP C',
+    'REGULER',
+  ]);
+  const cleanGroup = groupUnit && validGroups.has(groupUnit) ? groupUnit : undefined;
 
   if (existing.exists()) {
     const prev = existing.data();
@@ -1811,6 +1822,7 @@ export async function upsertEmployeeAuthEntry(
       organizationId: ORG_ID,
       employeeKey,
       defaultRole,
+      ...(cleanGroup ? { groupUnit: cleanGroup } : {}),
       status,
       claimed: Boolean(prev.claimed),
       ...(prev.claimedByUid ? { claimedByUid: prev.claimedByUid } : {}),
@@ -1821,6 +1833,7 @@ export async function upsertEmployeeAuthEntry(
       organizationId: ORG_ID,
       employeeKey,
       defaultRole,
+      ...(cleanGroup ? { groupUnit: cleanGroup } : {}),
       status,
       claimed: false,
       createdBy: actor.uid,
@@ -1842,7 +1855,13 @@ export async function syncEmployeeAuthDirectoryFromMembers(actor: {
 
   for (const m of members) {
     try {
-      const ok = await upsertEmployeeAuthEntry(m.idCardNumber, m.position, 'Active', actor);
+      const ok = await upsertEmployeeAuthEntry(
+        m.idCardNumber,
+        m.position,
+        'Active',
+        actor,
+        m.groupUnit
+      );
       if (ok) synced += 1;
       else skipped += 1;
     } catch {

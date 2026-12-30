@@ -1,7 +1,9 @@
 import React, { useEffect, useState } from 'react';
 import {
   Archive,
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -29,6 +31,7 @@ import {
 import {
   buildExternalLinkAttachment,
   createGmgpDocument,
+  isUncNetworkPath,
   updateGmgpDocumentMetadataOrRevision,
   uploadGmgpDocumentFile,
   type GmgpDocActor,
@@ -489,10 +492,10 @@ export function GmgpDocFormModal({
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                   <input
-                    type="url"
+                    type="text"
                     value={externalUrl}
                     onChange={(e) => setExternalUrl(e.target.value)}
-                    placeholder="https://drive.google.com/... / https://youtu.be/..."
+                    placeholder="https://drive.google.com/... atau \\\\10.3.5.53\\folder\\..."
                     className="sm:col-span-2 w-full px-3 py-2 text-xs sm:text-sm border border-slate-300 rounded-lg bg-white min-h-[42px]"
                   />
                   <input
@@ -505,8 +508,8 @@ export function GmgpDocFormModal({
                   />
                   <p className="sm:col-span-3 text-[11px] text-slate-500">
                     {tr(
-                      'Cocok untuk file besar (PDF, Word, Excel, PPT, Video 200–500 MB). Pastikan izin berbagi link diatur ke "Siapa saja yang memiliki link dapat melihat".',
-                      '适用于大文件（PDF、Word、Excel、PPT、200–500 MB 视频）。请确保分享权限已设置为“拥有链接的任何人均可查看”。'
+                      'Mendukung tautan cloud (Google Drive / YouTube / OneDrive untuk file 200–500 MB) maupun path folder jaringan lokal LAN (\\\\10.3.5.53\\...). Path lokal dapat disalin 1-klik lalu ditempel di Windows File Explorer.',
+                      '支持云端链接（Google Drive / YouTube / OneDrive，适合 200–500 MB 文件）及局域网共享路径 (\\\\10.3.5.53\\...)。本地路径支持一键复制后粘贴到 Windows 文件资源管理器打开。'
                     )}
                   </p>
                 </div>
@@ -619,11 +622,13 @@ export function GmgpDocDetailModal({
   onOpenRevision,
 }: PreviewModalProps) {
   const { tr, docCategoryLabel, docSubCategoryLabel, docStatusLabel } = useLanguage();
+  const [copiedUnc, setCopiedUnc] = useState(false);
   if (!docItem) return null;
 
   const statusMeta = GMGP_DOC_STATUS_INFO[docItem.status];
   const canManage = docRole === 'Administrator' || docRole === 'Pengelola Dokumen';
   const canApprove = docRole === 'Administrator' || docRole === 'Approver';
+  const isUnc = isUncNetworkPath(docItem.fileUrl);
 
   return (
     <div className="fixed inset-0 z-50 bg-slate-950/65 flex items-center justify-center p-4">
@@ -701,15 +706,31 @@ export function GmgpDocDetailModal({
                 <Link2 className="w-4 h-4 text-[#2563A6] shrink-0" />
                 <span className="truncate font-mono">{docItem.fileUrl}</span>
               </div>
-              <a
-                href={docItem.fileUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-white font-semibold shrink-0"
-              >
-                <ExternalLink className="w-3.5 h-3.5" />
-                <span>{tr('Buka Tautan', '打开链接')}</span>
-              </a>
+              {isUnc ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    navigator.clipboard?.writeText(docItem.fileUrl || '').then(() => {
+                      setCopiedUnc(true);
+                      setTimeout(() => setCopiedUnc(false), 2500);
+                    });
+                  }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-semibold shrink-0 cursor-pointer"
+                >
+                  {copiedUnc ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                  <span>{copiedUnc ? tr('Path Disalin!', '已复制！') : tr('Salin Path Jaringan', '复制局域网路径')}</span>
+                </button>
+              ) : (
+                <a
+                  href={docItem.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5088] text-white font-semibold shrink-0"
+                >
+                  <ExternalLink className="w-3.5 h-3.5" />
+                  <span>{tr('Buka Tautan', '打开链接')}</span>
+                </a>
+              )}
             </div>
           )}
 

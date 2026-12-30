@@ -93,22 +93,49 @@ export interface UploadedCloudFile {
   storageProvider: 'firebase-storage' | 'inline-cloud' | 'firestore-chunks' | 'external-link';
 }
 
+export function isUncNetworkPath(url?: string): boolean {
+  const s = (url || '').trim();
+  return s.startsWith('\\\\') || /^file:\/\//i.test(s);
+}
+
 export function buildExternalLinkAttachment(
   rawUrl: string,
   customLabel?: string
 ): UploadedCloudFile {
   const trimmed = (rawUrl || '').trim();
   if (!trimmed) {
-    throw new Error('Masukkan tautan dokumen (contoh: https://drive.google.com/...).');
+    throw new Error(
+      'Masukkan tautan dokumen (contoh: https://drive.google.com/... atau path jaringan lokal \\\\10.3.5.53\\...).'
+    );
   }
+
+  // Allow local SMB/UNC network folder paths (e.g. \\10.3.5.53\钢坯检验科\PELATIHAN)
+  // Browsers block opening SMB paths directly, so UI provides 1-click Copy Path for LAN Explorer.
+  if (isUncNetworkPath(trimmed)) {
+    const cleanCustom = sanitizeText(customLabel || '', 180);
+    const tail = trimmed.split(/[\\/]/).filter(Boolean).pop() || '';
+    const inferredLabel =
+      cleanCustom ||
+      (tail ? `Path Lokal LAN: ${decodeURIComponent(tail).slice(0, 120)}` : 'Path Folder Jaringan Lokal (LAN)');
+    return {
+      fileName: inferredLabel,
+      fileUrl: trimmed.slice(0, 600),
+      fileSize: 0,
+      mimeType: 'text/plain',
+      storageProvider: 'external-link',
+    };
+  }
+
   let parsed: URL;
   try {
     parsed = new URL(trimmed);
   } catch {
-    throw new Error('Format tautan tidak valid. Gunakan tautan lengkap yang diawali https:// atau http://.');
+    throw new Error(
+      'Format tautan tidak valid. Gunakan https://..., http://..., atau path jaringan lokal \\\\IP\\Folder\\...'
+    );
   }
   if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') {
-    throw new Error('Hanya tautan https:// atau http:// yang diizinkan.');
+    throw new Error('Hanya tautan https://, http://, atau path jaringan lokal (\\\\...) yang diizinkan.');
   }
 
   const host = parsed.hostname.replace(/^www\./i, '');

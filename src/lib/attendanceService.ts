@@ -24,11 +24,22 @@ const VALID_STATUS_SET = new Set<AttendanceStatusCode>([
   'HADIR',
   'OFF',
   'SPL',
-  'SAKIT',
+  'SD',
+  'BREAK',
+  'NEW',
   'IZIN',
-  'CFM',
+  'CFV',
+  'CL',
   'CT',
   'CM',
+  'HL',
+  'HLM',
+  'HM',
+  'DPP',
+  'T',
+  'K',
+  'SAKIT',
+  'CFM',
 ]);
 
 const VALID_SHIFT_OVERRIDES = new Set<AttendanceShiftOverride>([
@@ -192,6 +203,13 @@ export async function saveMonthlyAttendanceSheet(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
+    const code = (error as { code?: string })?.code || '';
+    const msg = error instanceof Error ? error.message : String(error);
+    if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+      throw new Error(
+        `Tidak dapat menyimpan absensi ${params.groupUnit}. Pastikan: (1) lembar tidak sedang terkunci menunggu verifikasi Admin/ACC Supervisor, (2) akun ID karyawan Anda sudah tersinkronisasi di Pengaturan, dan (3) Anda memiliki akses edit untuk ${params.groupUnit}.`
+      );
+    }
     handleFirestoreError(error, OperationType.WRITE, path);
     throw error;
   }
@@ -358,6 +376,73 @@ export async function decideMonthlyAttendanceApproval(params: {
       module: 'gmgp_docs',
       targetId: id,
       details: `${params.decision === 'APPROVED' ? 'Menyetujui (ACC Final)' : 'Mengembalikan untuk revisi'} Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
+    });
+
+    const refreshed = await getDoc(ref);
+    return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
+  }
+}
+
+/**
+ * Portal Perbaikan (Repair Portal): allows Supervisor or Admin to unlock a
+ * locked attendance sheet (PJ_SUBMITTED, ADMIN_VERIFIED, or APPROVED) back to
+ * DRAFT so mistakes can be corrected and resubmitted.
+ */
+export async function reopenMonthlyAttendanceForRevision(params: {
+  yearMonth: string;
+  groupUnit: AttendanceGroup;
+  reason?: string;
+  actor: { uid: string; name: string; role: string };
+  actorType: 'ADMIN' | 'SUPERVISOR';
+}): Promise<MonthlyAttendanceDoc> {
+  const id = getAttendanceDocId(params.yearMonth, params.groupUnit);
+  const ref = doc(db, COLLECTION, id);
+  const path = `${COLLECTION}/${id}`;
+  const nowIso = new Date().toISOString();
+  const safeReason = sanitizeText(params.reason || 'Portal perbaikan dibuka untuk koreksi absensi', 1000);
+
+  const payload =
+    params.actorType === 'ADMIN'
+      ? {
+          approvalStatus: 'DRAFT' as AttendanceApprovalStatus,
+          adminVerifiedBy: params.actor.uid,
+          adminVerifiedByName: sanitizeText(params.actor.name, 120) || 'Administrator',
+          adminVerifiedAt: nowIso,
+          adminNotes: `[PORTAL PERBAIKAN] ${safeReason}`,
+          updatedBy: params.actor.uid,
+          updatedByName: sanitizeText(params.actor.name, 120) || 'Administrator',
+          updatedAt: serverTimestamp(),
+        }
+      : {
+          approvalStatus: 'DRAFT' as AttendanceApprovalStatus,
+          approvedBy: params.actor.uid,
+          approvedByName: sanitizeText(params.actor.name, 120) || 'Supervisor',
+          approvedByRole: sanitizeText(params.actor.role, 60) || 'Supervisor',
+          approvedAt: nowIso,
+          approvalNotes: `[PORTAL PERBAIKAN] ${safeReason}`,
+          updatedBy: params.actor.uid,
+          updatedByName: sanitizeText(params.actor.name, 120) || 'Supervisor',
+          updatedAt: serverTimestamp(),
+        };
+
+  try {
+    const existing = await getDoc(ref);
+    if (!existing.exists()) {
+      throw new Error('Dokumen absensi belum ditemukan.');
+    }
+    await updateDoc(ref, payload);
+
+    await recordActivityLog({
+      userId: params.actor.uid,
+      userName: params.actor.name,
+      userRole: params.actor.role,
+      action: 'REOPEN_ATTENDANCE',
+      module: 'gmgp_docs',
+      targetId: id,
+      details: `${params.actorType === 'ADMIN' ? 'Admin' : 'Supervisor'} membuka Portal Perbaikan Absensi ${params.groupUnit} siklus ${params.yearMonth} — ${safeReason}`,
     });
 
     const refreshed = await getDoc(ref);

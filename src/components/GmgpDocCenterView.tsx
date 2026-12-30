@@ -14,6 +14,7 @@ import {
   CalendarDays,
   CheckCircle2,
   Clock,
+  Copy,
   Download,
   Edit3,
   ExternalLink,
@@ -39,6 +40,7 @@ import { listUsers } from '../lib/dbService';
 import {
   deleteGmgpDocument,
   getUserGmgpDocAccess,
+  isUncNetworkPath,
   listGmgpDocAccessEntries,
   listGmgpDocLogs,
   listGmgpDocuments,
@@ -315,7 +317,16 @@ export function GmgpDocumentCenterView() {
           ? await resolveCloudFileUrl(targetUrl, docItem.mimeType)
           : targetUrl;
 
-        if (resolvedUrl.startsWith('data:') || resolvedUrl.startsWith('blob:')) {
+        if (isUncNetworkPath(resolvedUrl)) {
+          await navigator.clipboard?.writeText(resolvedUrl);
+          setFeedback(
+            tr(
+              'Path jaringan lokal disalin. Tempel di Address Bar Windows File Explorer saat terhubung ke LAN.',
+              '局域网路径已复制。请在连接公司内网时粘贴到 Windows 文件资源管理器地址栏打开。'
+            )
+          );
+          return;
+        } else if (resolvedUrl.startsWith('data:') || resolvedUrl.startsWith('blob:')) {
           const a = document.createElement('a');
           a.href = resolvedUrl;
           a.download = targetName;
@@ -919,15 +930,26 @@ export function GmgpDocumentCenterView() {
                               {d.subCategory ? ` · ${docSubCategoryLabel(d.subCategory)}` : ''}
                             </div>
                             {d.storageProvider === 'external-link' && d.fileUrl ? (
-                              <a
-                                href={d.fileUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563A6] hover:underline mt-0.5"
-                              >
-                                <ExternalLink className="w-3 h-3 shrink-0" />
-                                <span>{d.fileName || tr('Tautan Eksternal', '外部云端链接')}</span>
-                              </a>
+                              isUncNetworkPath(d.fileUrl) ? (
+                                <button
+                                  type="button"
+                                  onClick={() => handleDownload(d)}
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-emerald-700 hover:underline mt-0.5 cursor-pointer text-left"
+                                >
+                                  <Copy className="w-3 h-3 shrink-0" />
+                                  <span>{d.fileName || tr('Path Lokal LAN', '局域网路径')}</span>
+                                </button>
+                              ) : (
+                                <a
+                                  href={d.fileUrl}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[#2563A6] hover:underline mt-0.5"
+                                >
+                                  <ExternalLink className="w-3 h-3 shrink-0" />
+                                  <span>{d.fileName || tr('Tautan Eksternal', '外部云端链接')}</span>
+                                </a>
+                              )
                             ) : d.fileName ? (
                               <div className="text-[11px] font-mono text-[#2563A6] mt-0.5">
                                 {d.fileName} ({formatFileSize(d.fileSize)})
@@ -960,13 +982,19 @@ export function GmgpDocumentCenterView() {
                                   className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-800 hover:bg-emerald-100 cursor-pointer"
                                 >
                                   {d.storageProvider === 'external-link' ? (
-                                    <ExternalLink className="w-3.5 h-3.5" />
+                                    isUncNetworkPath(d.fileUrl) ? (
+                                      <Copy className="w-3.5 h-3.5" />
+                                    ) : (
+                                      <ExternalLink className="w-3.5 h-3.5" />
+                                    )
                                   ) : (
                                     <Download className="w-3.5 h-3.5" />
                                   )}
                                   <span>
                                     {d.storageProvider === 'external-link'
-                                      ? tr('Buka Link', '打开链接')
+                                      ? isUncNetworkPath(d.fileUrl)
+                                        ? tr('Salin Path', '复制路径')
+                                        : tr('Buka Link', '打开链接')
                                       : tr('Unduh', '下载')}
                                   </span>
                                 </button>
@@ -1014,6 +1042,7 @@ export function GmgpDocumentCenterView() {
           canEdit={canEditAttendance}
           canAdminVerify={canAdminVerifyAttendance}
           canApprove={canApproveAttendance}
+          isAdminFullAccess={canAdminVerifyAttendance}
         />
       )}
 

@@ -2,9 +2,12 @@ import React, { useEffect, useState } from 'react';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
 import {
+  Check,
+  Copy,
   Download,
   ExternalLink,
   FileText,
+  HardDrive,
   Loader2,
   Maximize2,
   Minimize2,
@@ -14,6 +17,7 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { isChunkedCloudUrl, resolveCloudFileUrl } from '../lib/cloudFileStore';
+import { isUncNetworkPath } from '../lib/gmgpDocService';
 
 interface DocumentFullPreviewProps {
   title: string;
@@ -279,11 +283,26 @@ export function DocumentFullPreview({
   const [plainText, setPlainText] = useState<string | null>(null);
   const [resolvedUrl, setResolvedUrl] = useState<string>('');
   const [resolvingUrl, setResolvingUrl] = useState<boolean>(false);
+  const [copiedUnc, setCopiedUnc] = useState<boolean>(false);
 
   const ext = getFileExtension(fileName, fileUrl);
   const mime = (mimeType || '').toLowerCase();
   const rawUrl = fileUrl || '';
   const url = resolvedUrl;
+  const isUnc = isUncNetworkPath(rawUrl);
+
+  const handleCopyUnc = () => {
+    if (!rawUrl) return;
+    navigator.clipboard?.writeText(rawUrl).then(
+      () => {
+        setCopiedUnc(true);
+        setTimeout(() => setCopiedUnc(false), 2500);
+      },
+      () => {
+        setCopiedUnc(false);
+      }
+    );
+  };
 
   const ytEmbed = rawUrl ? getYouTubeEmbedUrl(rawUrl) : null;
   const gdriveEmbed = rawUrl ? getGoogleDriveEmbedUrl(rawUrl) : null;
@@ -319,8 +338,8 @@ export function DocumentFullPreview({
       setResolvingUrl(false);
       return;
     }
-    if (!isChunkedCloudUrl(rawUrl)) {
-      setResolvedUrl(rawUrl);
+    if (!isChunkedCloudUrl(rawUrl) || isUnc) {
+      setResolvedUrl(isUnc ? '' : rawUrl);
       setResolvingUrl(false);
       return;
     }
@@ -356,7 +375,7 @@ export function DocumentFullPreview({
     setActiveSlideIdx(0);
     setPlainText(null);
 
-    if (!url || ytEmbed || gdriveEmbed || isImage || isPdf || isVideo) return;
+    if (!url || isUnc || ytEmbed || gdriveEmbed || isImage || isPdf || isVideo) return;
     if (!isDocx && !isXlsx && !isPptx && !isText) return;
 
     (async () => {
@@ -453,7 +472,17 @@ export function DocumentFullPreview({
           {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
           <span>{expanded ? tr('Perkecil', '缩小') : tr('Perbesar', '放大')}</span>
         </button>
-        {/^https?:\/\//i.test(rawUrl) && (
+        {isUnc && (
+          <button
+            type="button"
+            onClick={handleCopyUnc}
+            className="inline-flex items-center gap-1 px-2.5 py-1 rounded border border-emerald-400 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 font-semibold cursor-pointer"
+          >
+            {copiedUnc ? <Check className="w-3.5 h-3.5 text-emerald-700" /> : <Copy className="w-3.5 h-3.5 text-emerald-700" />}
+            <span>{copiedUnc ? tr('Disalin!', '已复制！') : tr('Salin Path Jaringan', '复制局域网路径')}</span>
+          </button>
+        )}
+        {!isUnc && /^https?:\/\//i.test(rawUrl) && (
           <a
             href={rawUrl}
             target="_blank"
@@ -464,7 +493,7 @@ export function DocumentFullPreview({
             <span>{tr('Buka Tautan', '打开链接')}</span>
           </a>
         )}
-        {canDownload && onDownload && (
+        {canDownload && onDownload && !isUnc && (
           <button
             type="button"
             onClick={onDownload}
@@ -479,6 +508,42 @@ export function DocumentFullPreview({
   );
 
   const renderContent = () => {
+    if (isUnc) {
+      return (
+        <div className="p-6 sm:p-8 bg-slate-50 text-center space-y-4">
+          <div className="w-12 h-12 rounded-2xl bg-sky-100 text-[#2563A6] flex items-center justify-center mx-auto">
+            <HardDrive className="w-6 h-6" />
+          </div>
+          <div className="space-y-1">
+            <div className="text-sm font-bold text-[#102A43]">
+              {tr('Folder / File Jaringan Lokal (LAN / SMB)', '局域网共享路径 (LAN / SMB)')}
+            </div>
+            <p className="text-xs text-slate-600 max-w-lg mx-auto">
+              {tr(
+                'Browser tidak dapat membuka path folder lokal (\\\\server\\...) secara langsung demi keamanan. Salin path di bawah, lalu tempel di Address Bar Windows File Explorer saat terhubung ke jaringan lokal perusahaan.',
+                '出于安全原因，浏览器无法直接打开局域网共享路径 (\\\\server\\...)。请点击下方按钮复制路径，在连接公司内网时粘贴到 Windows 文件资源管理器地址栏打开。'
+              )}
+            </p>
+          </div>
+          <div className="max-w-xl mx-auto px-3.5 py-2.5 rounded-lg bg-white border border-slate-300 font-mono text-xs text-slate-800 break-all select-all">
+            {rawUrl}
+          </div>
+          <button
+            type="button"
+            onClick={handleCopyUnc}
+            className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg bg-[#2563A6] hover:bg-[#1e5189] text-white text-xs font-bold cursor-pointer"
+          >
+            {copiedUnc ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
+            <span>
+              {copiedUnc
+                ? tr('Path Jaringan Disalin — Tempel di File Explorer', '路径已复制 — 请粘贴到文件资源管理器')
+                : tr('Salin Path Jaringan', '复制局域网路径')}
+            </span>
+          </button>
+        </div>
+      );
+    }
+
     if (ytEmbed) {
       return (
         <iframe

@@ -93,6 +93,10 @@ service cloud.firestore {
       return isActiveUser() && userRole() == 'Sekretaris';
     }
 
+    function isPjOrWpj() {
+      return isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab'];
+    }
+
     function isAdminOrAdminStatistik() {
       return isAdmin() || isAdminStatistik();
     }
@@ -992,13 +996,13 @@ service cloud.firestore {
       allow get: if isValidId(memberId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(memberId)
-        && (canEvaluateQuality() || isSekretaris())
+        && (canEvaluateQuality() || isSekretaris() || isPjOrWpj())
         && isValidOrgMember(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
       allow update: if isValidId(memberId)
-        && (canEvaluateQuality() || isSekretaris())
+        && (canEvaluateQuality() || isSekretaris() || isPjOrWpj())
         && isValidOrgMember(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
@@ -1444,7 +1448,7 @@ service cloud.firestore {
             'claimed', 'createdBy', 'createdAt', 'updatedAt'
           ])
           && data.keys().hasOnly([
-            'organizationId', 'employeeKey', 'defaultRole', 'status',
+            'organizationId', 'employeeKey', 'defaultRole', 'groupUnit', 'status',
             'claimed', 'claimedByUid', 'createdBy', 'createdAt', 'updatedAt'
           ])
           && isValidOrg(data)
@@ -1453,6 +1457,10 @@ service cloud.firestore {
           && data.employeeKey.size() <= 40
           && data.employeeKey.matches('^[a-z0-9_\\-]+$')
           && data.defaultRole in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Sekretaris', 'Supervisor', 'Admin Statistik']
+          && (!('groupUnit' in data) || data.groupUnit in [
+            'PIMPINAN', 'CADANGAN KEAHLIAN', 'KARYAWAN MULTITALENTA',
+            'GRUP A', 'GRUP B', 'GRUP C', 'REGULER'
+          ])
           && data.status in ['Active', 'Suspended']
           && data.claimed is bool
           && (!('claimedByUid' in data) || isValidId(data.claimedByUid))
@@ -1461,12 +1469,12 @@ service cloud.firestore {
           && data.updatedAt is timestamp;
       }
 
-      // Single-document point get by exact ID only (no PII fields stored); list restricted to managers/admin
+      // Single-document point get by exact ID only (no PII fields stored); list allowed for managers, admin, and PJ/WPJ
       allow get: if isValidId(employeeDocId);
-      allow list: if isAdminOrAdminStatistik() || (canEvaluateQuality() && existing().organizationId == 'PT_TTRI_QMGP');
+      allow list: if isAdminOrAdminStatistik() || ((canEvaluateQuality() || isPjOrWpj()) && existing().organizationId == 'PT_TTRI_QMGP');
       allow create: if isValidId(employeeDocId)
         && employeeDocId.matches('^emp_[a-z0-9_\\-]{2,40}$')
-        && canEvaluateQuality()
+        && (canEvaluateQuality() || isPjOrWpj())
         && isValidEmployeeAuthEntry(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
@@ -1479,6 +1487,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           canEvaluateQuality() ||
+          isPjOrWpj() ||
           (
             isInternalEmployeeAuth()
             && internalEmployeeDocId() == employeeDocId
@@ -1645,7 +1654,19 @@ service cloud.firestore {
 
       function canEditMonthlyAttendance() {
         return isAdminOrAdminStatistik()
-          || (isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab']);
+          || isPjOrWpj();
+      }
+
+      function isAssignedToAttendanceGroup(targetGroup) {
+        return isAdminOrAdminStatistik()
+          || (
+            isPjOrWpj()
+            && (
+              !isInternalEmployeeAuth()
+              || !('groupUnit' in get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data)
+              || get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.groupUnit == targetGroup
+            )
+          );
       }
 
       function canApproveMonthlyAttendance() {
@@ -1658,6 +1679,11 @@ service cloud.firestore {
           || existing().approvalStatus in ['DRAFT', 'ADMIN_REJECTED', 'REJECTED'];
       }
 
+      function isExistingLocked() {
+        return ('approvalStatus' in existing())
+          && existing().approvalStatus in ['PJ_SUBMITTED', 'ADMIN_VERIFIED', 'APPROVED'];
+      }
+
       allow get: if isValidId(sheetId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(sheetId)
@@ -1666,7 +1692,7 @@ service cloud.firestore {
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
         && (
-          (canEditMonthlyAttendance() && (!('approvalStatus' in incoming()) || incoming().approvalStatus in ['DRAFT', 'PJ_SUBMITTED']))
+          (canEditMonthlyAttendance() && isAssignedToAttendanceGroup(incoming().groupUnit) && (!('approvalStatus' in incoming()) || incoming().approvalStatus in ['DRAFT', 'PJ_SUBMITTED']))
           || (canApproveMonthlyAttendance() && incoming().approvalStatus in ['APPROVED', 'REJECTED'] && incoming().approvedBy == request.auth.uid)
         );
       allow update: if isValidId(sheetId)
@@ -1677,15 +1703,17 @@ service cloud.firestore {
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
         && (
-          // Stage 1: Edit draft data (only when unlocked: DRAFT / ADMIN_REJECTED / REJECTED)
+          // Stage 1: Edit draft data (only when unlocked: DRAFT / ADMIN_REJECTED / REJECTED; PJ/WPJ isolated to own group, Admin full access)
           (
             canEditMonthlyAttendance()
+            && isAssignedToAttendanceGroup(existing().groupUnit)
             && isExistingEditable()
             && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT')
           )
           // Stage 1 -> 2: PJ approves & locks sheet for Admin verification
           || (
             canEditMonthlyAttendance()
+            && isAssignedToAttendanceGroup(existing().groupUnit)
             && isExistingEditable()
             && incoming().approvalStatus == 'PJ_SUBMITTED'
             && incoming().pjApprovedBy == request.auth.uid
@@ -1712,6 +1740,30 @@ service cloud.firestore {
             canApproveMonthlyAttendance()
             && existing().approvalStatus == 'ADMIN_VERIFIED'
             && incoming().approvalStatus in ['APPROVED', 'REJECTED']
+            && incoming().approvedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus', 'approvedBy', 'approvedByName',
+              'approvedByRole', 'approvedAt', 'approvalNotes',
+              'updatedBy', 'updatedByName', 'updatedAt'
+            ])
+          )
+          // Portal Perbaikan (Repair Portal): Admin unlocks any locked sheet back to DRAFT
+          || (
+            isAdminOrAdminStatistik()
+            && isExistingLocked()
+            && incoming().approvalStatus == 'DRAFT'
+            && incoming().adminVerifiedBy == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'approvalStatus', 'adminVerifiedBy', 'adminVerifiedByName',
+              'adminVerifiedAt', 'adminNotes',
+              'updatedBy', 'updatedByName', 'updatedAt'
+            ])
+          )
+          // Portal Perbaikan (Repair Portal): Supervisor unlocks any locked sheet back to DRAFT
+          || (
+            canApproveMonthlyAttendance()
+            && isExistingLocked()
+            && incoming().approvalStatus == 'DRAFT'
             && incoming().approvedBy == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'approvalStatus', 'approvedBy', 'approvedByName',
