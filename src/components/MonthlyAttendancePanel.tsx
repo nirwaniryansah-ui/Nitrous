@@ -53,6 +53,7 @@ import {
   groupDaysByMonth,
   resolveSheetRoster,
   shiftYearMonth,
+  stripLegacyShiftSundays,
   type AttendanceDayInfo,
   type AttendanceGroup,
   type AttendanceRangeMode,
@@ -209,6 +210,7 @@ export function MonthlyAttendancePanel({
   const [reopenReason, setReopenReason] = useState<string>('');
   const [reopening, setReopening] = useState<boolean>(false);
   const [authDirGroupUnit, setAuthDirGroupUnit] = useState<string | null>(null);
+  const [authDirRole, setAuthDirRole] = useState<string | null>(null);
   const didInitGroupRef = useRef<boolean>(false);
 
   const memberAssignedUnit = useMemo<string | null>(() => {
@@ -293,10 +295,22 @@ export function MonthlyAttendancePanel({
       if (!isAdminFullAccess && rawDocId) {
         if (dirSnap && dirSnap.exists()) {
           const g = String(dirSnap.data()?.groupUnit || '');
+          const r = String(dirSnap.data()?.defaultRole || '');
           setAuthDirGroupUnit(g || '');
+          setAuthDirRole(r || '');
         } else {
           setAuthDirGroupUnit('');
+          setAuthDirRole('');
         }
+      } else if (rawDocId) {
+        getDoc(doc(db, 'employee_auth_directory', rawDocId))
+          .then((s) => {
+            if (s.exists()) {
+              setAuthDirGroupUnit(String(s.data()?.groupUnit || ''));
+              setAuthDirRole(String(s.data()?.defaultRole || ''));
+            }
+          })
+          .catch(() => {});
       }
 
       const nextOffset = sheet?.cycleOffset ?? 0;
@@ -304,7 +318,7 @@ export function MonthlyAttendancePanel({
       const nextIncluded = sheet?.includedMemberIds ?? [];
       const nextExcluded = sheet?.excludedMemberIds ?? [];
       const nextManual = sheet?.manualMembers ?? [];
-      const nextCustomRed = sheet?.customRedDates ?? {};
+      const nextCustomRed = stripLegacyShiftSundays(sheet?.customRedDates ?? {}, groupUnit);
       const nextRemovedRed = sheet?.removedRedDates ?? [];
       const nextOverrides = sheet?.shiftOverrides ?? {};
       const nextAliases = sheet?.employeeAliases ?? {};
@@ -601,10 +615,15 @@ export function MonthlyAttendancePanel({
     setCustomRedDates((prev) => {
       const copy = { ...prev };
       if (modalIsRed) {
-        copy[dk] =
-          modalRedLabel.trim() ||
-          NATIONAL_HOLIDAYS[dk] ||
-          (activeDateModal.isSunday ? 'Hari Minggu' : 'Tanggal Merah');
+        const trimmedLabel = modalRedLabel.trim();
+        if (!isReguler && activeDateModal.isSunday && !NATIONAL_HOLIDAYS[dk] && !trimmedLabel) {
+          delete copy[dk];
+        } else {
+          copy[dk] =
+            trimmedLabel ||
+            NATIONAL_HOLIDAYS[dk] ||
+            (isReguler && activeDateModal.isSunday ? 'Hari Minggu' : 'Tanggal Merah');
+        }
       } else {
         delete copy[dk];
       }
@@ -945,6 +964,25 @@ export function MonthlyAttendancePanel({
                 '周期为当月 20 日至次月 20 日。编辑权限：管理员、班组负责人及副负责人。总审批 (ACC)：主管。'
               )}
             </p>
+            {profile && (
+              <div className="pt-1 flex flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-slate-100 border border-slate-200 text-[#102A43]">
+                  <ShieldCheck className="w-3 h-3 text-[#2563A6]" />
+                  <span>
+                    {tr('Akses Anda:', '当前权限:')} {profile.role}
+                    {userAssignedGroup ? ` · ${userAssignedGroup}` : isAdminFullAccess ? tr(' · Semua Grup + Reguler', ' · 全部班组+常规班') : canApprove ? tr(' · ACC & Portal Perbaikan', ' · 审批与修正通道') : ''}
+                  </span>
+                </span>
+                {authDirRole && authDirRole !== profile.role && profile.role !== 'Administrator' && (
+                  <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900">
+                    {tr(
+                      `Direktori: ${authDirRole} (login ulang / sinkronkan ID)`,
+                      `目录角色: ${authDirRole}（请重新登录或同步工号）`
+                    )}
+                  </span>
+                )}
+              </div>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">

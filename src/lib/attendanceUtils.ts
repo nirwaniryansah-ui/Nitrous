@@ -553,6 +553,32 @@ export function resolveCycleShift(
   };
 }
 
+export function isLegacyAutoSundayEntry(
+  dateKey: string,
+  label?: string | null
+): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey)) return false;
+  const [y, m, d] = dateKey.split('-').map(Number);
+  const dt = new Date(y, m - 1, d);
+  if (dt.getDay() !== 0) return false;
+  if (NATIONAL_HOLIDAYS[dateKey]) return false;
+  const trimmed = String(label || '').trim();
+  return !trimmed || /^(hari\s+minggu|minggu|sunday|星期日|周日)$/i.test(trimmed);
+}
+
+export function stripLegacyShiftSundays(
+  customRedDates: Record<string, string>,
+  groupUnit: AttendanceGroup
+): Record<string, string> {
+  if (groupUnit === 'REGULER') return customRedDates;
+  const out: Record<string, string> = {};
+  for (const [dk, lbl] of Object.entries(customRedDates || {})) {
+    if (isLegacyAutoSundayEntry(dk, lbl)) continue;
+    out[dk] = lbl;
+  }
+  return out;
+}
+
 export function buildAttendanceDays(params: {
   yearMonth: string;
   groupUnit: AttendanceGroup;
@@ -609,9 +635,13 @@ export function buildAttendanceDays(params: {
     const hasCustomRed = Object.prototype.hasOwnProperty.call(customRedDates, dateKey);
     const isRemoved = removedSet.has(dateKey);
 
+    // On shift groups (GRUP A/B/C), Sundays are NEVER Tanggal Merah unless they are a national holiday
+    // or explicitly marked with a custom holiday label (ignoring legacy auto-saved "Hari Minggu").
+    const ignoreLegacySunday = !isReguler && isLegacyAutoSundayEntry(dateKey, customLabel);
+
     let isRedDate = false;
     let redDateLabel = '';
-    if (hasCustomRed) {
+    if (hasCustomRed && !ignoreLegacySunday) {
       isRedDate = true;
       redDateLabel = customLabel || autoHolidayLabel || (isSunday ? 'Hari Minggu' : 'Tanggal Merah');
     } else if (!isRemoved && (autoHolidayLabel || (isReguler && isSunday))) {

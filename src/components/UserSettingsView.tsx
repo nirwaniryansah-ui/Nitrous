@@ -17,12 +17,14 @@ import {
   deleteCollectionRecord,
   listActivityLogs,
   listApprovalRecords,
+  listAttendanceAccessAudit,
   listOrgMembers,
   listUsers,
   saveProduct,
   saveSystemSettings,
   syncEmployeeAuthDirectoryFromMembers,
   updateUserRoleAndStatus,
+  type AttendanceAccessAuditRow,
 } from '../lib/dbService';
 import {
   EMPLOYEE_DOC_PREFIX,
@@ -244,8 +246,8 @@ export function UserManagementView() {
                   });
                   setFeedback(
                     tr(
-                      `Sinkronisasi selesai: ${res.synced} ID Karyawan aktif untuk login${res.skipped > 0 ? ` (${res.skipped} dilewati)` : ''}.`,
-                      `同步完成：已启用 ${res.synced} 个员工工号登录${res.skipped > 0 ? `（跳过 ${res.skipped} 个）` : ''}。`
+                      `Sinkronisasi selesai: ${res.synced} ID Karyawan aktif${res.rolesUpdated > 0 ? `, ${res.rolesUpdated} peran akun diperbarui` : ''}${res.skipped > 0 ? ` (${res.skipped} dilewati)` : ''}.`,
+                      `同步完成：已启用 ${res.synced} 个员工工号登录${res.rolesUpdated > 0 ? `，已更新 ${res.rolesUpdated} 个账号角色` : ''}${res.skipped > 0 ? `（跳过 ${res.skipped} 个）` : ''}。`
                     )
                   );
                 } catch (err: any) {
@@ -625,16 +627,21 @@ export function SettingsView({
     withId: number;
     missingNames: string[];
   } | null>(null);
+  const [accessAuditRows, setAccessAuditRows] = useState<AttendanceAccessAuditRow[]>([]);
 
   const loadEmpStats = async () => {
     try {
-      const members = await listOrgMembers();
+      const [members, auditRows] = await Promise.all([
+        listOrgMembers(),
+        listAttendanceAccessAudit().catch(() => [] as AttendanceAccessAuditRow[]),
+      ]);
       const withId = members.filter((m) => String(m.idCardNumber || '').trim().length > 0).length;
       const missingNames = members
         .filter((m) => String(m.idCardNumber || '').trim().length === 0)
         .map((m) => m.fullName)
         .slice(0, 8);
       setEmpStats({ total: members.length, withId, missingNames });
+      setAccessAuditRows(auditRows);
     } catch {
       // Non-fatal preview stat
     }
@@ -1155,84 +1162,156 @@ export function SettingsView({
       )}
 
       {canSyncEmployeeDirectory && (
-        <div className="bg-sky-50/80 border border-sky-200 rounded-xl p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-1 text-xs text-[#102A43]">
-            <div className="font-display font-bold text-sm flex items-center gap-2">
-              <KeyRound className="w-4 h-4 text-[#2563A6]" />
-              <span>
-                {tr(
-                  'Data Karyawan & Sinkronisasi ID Karyawan',
-                  '员工数据与工号同步'
-                )}
-              </span>
-            </div>
-            <p className="text-slate-600 leading-relaxed max-w-2xl">
-              {tr(
-                'Pastikan seluruh karyawan memiliki Nomor ID Card dan unit grup yang benar di Struktur Organisasi. Klik sinkronisasi agar semua ID karyawan terdaftar untuk login dan hak akses absensi per grup terhubung otomatis.',
-                '请确保所有员工在组织架构中已填写正确的工号与所属班组。点击同步即可注册全部员工工号登录并自动绑定各班组考勤编辑权限。'
-              )}
-            </p>
-            {empStats && (
-              <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
-                <span className="px-2 py-0.5 rounded bg-white border border-sky-200 text-[#102A43]">
-                  {tr('Total Karyawan', '员工总数')}: {empStats.total}
+        <div className="bg-sky-50/80 border border-sky-200 rounded-xl p-5 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="space-y-1 text-xs text-[#102A43]">
+              <div className="font-display font-bold text-sm flex items-center gap-2">
+                <KeyRound className="w-4 h-4 text-[#2563A6]" />
+                <span>
+                  {tr(
+                    'Data Karyawan & Sinkronisasi ID Karyawan',
+                    '员工数据与工号同步'
+                  )}
                 </span>
-                <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
-                  {tr('ID Terdata', '已登记工号')}: {empStats.withId}
-                </span>
-                {empStats.total - empStats.withId > 0 && (
-                  <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900">
-                    {tr('Belum ada ID', '未填工号')}: {empStats.total - empStats.withId}
-                    {empStats.missingNames.length > 0
-                      ? ` (${empStats.missingNames.join(', ')})`
-                      : ''}
-                  </span>
-                )}
               </div>
-            )}
-          </div>
-          <button
-            type="button"
-            disabled={syncingEmployees}
-            onClick={async () => {
-              if (!profile) return;
-              setSyncingEmployees(true);
-              setMessage(null);
-              setErrorMsg(null);
-              try {
-                const res = await syncEmployeeAuthDirectoryFromMembers({
-                  uid: profile.uid,
-                  name: profile.displayName,
-                  role: profile.role,
-                });
-                await loadEmpStats();
-                setMessage(
-                  tr(
-                    `Sinkronisasi selesai: ${res.synced} ID Karyawan & unit grup berhasil disinkronkan${res.skipped > 0 ? ` (${res.skipped} dilewati karena belum memiliki ID Card)` : ''}.`,
-                    `同步完成：已同步 ${res.synced} 名员工工号与班组${res.skipped > 0 ? `（跳过 ${res.skipped} 名未填工号员工）` : ''}。`
-                  )
-                );
-              } catch (err: any) {
-                setErrorMsg(
-                  err?.message ||
+              <p className="text-slate-600 leading-relaxed max-w-2xl">
+                {tr(
+                  'Pastikan seluruh karyawan (Supervisor, Admin, PJ, WPJ, dan Anggota) memiliki Nomor ID Card dan unit grup yang benar di Struktur Organisasi. Klik sinkronisasi agar semua ID terdaftar, peran login sesuai jabatan, dan hak akses absensi per grup terhubung otomatis.',
+                  '请确保所有员工（主管、管理员、负责人、副负责人及成员）在组织架构中已填写正确的工号与所属班组。点击同步即可注册全部员工工号、匹配对应登录角色并自动绑定各班组考勤权限。'
+                )}
+              </p>
+              {empStats && (
+                <div className="pt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                  <span className="px-2 py-0.5 rounded bg-white border border-sky-200 text-[#102A43]">
+                    {tr('Total Karyawan', '员工总数')}: {empStats.total}
+                  </span>
+                  <span className="px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-800">
+                    {tr('ID Terdata', '已登记工号')}: {empStats.withId}
+                  </span>
+                  {empStats.total - empStats.withId > 0 && (
+                    <span className="px-2 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900">
+                      {tr('Belum ada ID', '未填工号')}: {empStats.total - empStats.withId}
+                      {empStats.missingNames.length > 0
+                        ? ` (${empStats.missingNames.join(', ')})`
+                        : ''}
+                    </span>
+                  )}
+                </div>
+              )}
+            </div>
+            <button
+              type="button"
+              disabled={syncingEmployees}
+              onClick={async () => {
+                if (!profile) return;
+                setSyncingEmployees(true);
+                setMessage(null);
+                setErrorMsg(null);
+                try {
+                  const res = await syncEmployeeAuthDirectoryFromMembers({
+                    uid: profile.uid,
+                    name: profile.displayName,
+                    role: profile.role,
+                  });
+                  await loadEmpStats();
+                  setMessage(
                     tr(
-                      'Gagal menyinkronkan data & ID Karyawan.',
-                      '同步员工数据与工号失败。'
+                      `Sinkronisasi selesai: ${res.synced} ID Karyawan & unit grup berhasil disinkronkan${res.rolesUpdated > 0 ? `, ${res.rolesUpdated} peran akun login diperbarui` : ''}${res.skipped > 0 ? ` (${res.skipped} dilewati)` : ''}.`,
+                      `同步完成：已同步 ${res.synced} 名员工工号与班组${res.rolesUpdated > 0 ? `，已更新 ${res.rolesUpdated} 个账号角色` : ''}${res.skipped > 0 ? `（跳过 ${res.skipped} 名）` : ''}。`
                     )
-                );
-              } finally {
-                setSyncingEmployees(false);
-              }
-            }}
-            className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#193b5c] text-white text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
-          >
-            <RefreshCw className={`w-3.5 h-3.5 ${syncingEmployees ? 'animate-spin' : ''}`} />
-            <span>
-              {syncingEmployees
-                ? tr('Menyinkronkan...', '同步中...')
-                : tr('Sinkronkan ID Karyawan', '同步员工工号')}
-            </span>
-          </button>
+                  );
+                } catch (err: any) {
+                  setErrorMsg(
+                    err?.message ||
+                      tr(
+                        'Gagal menyinkronkan data & ID Karyawan.',
+                        '同步员工数据与工号失败。'
+                      )
+                  );
+                } finally {
+                  setSyncingEmployees(false);
+                }
+              }}
+              className="inline-flex items-center justify-center gap-1.5 px-4 py-2.5 rounded-lg bg-[#102A43] hover:bg-[#193b5c] text-white text-xs font-semibold cursor-pointer disabled:opacity-60 shrink-0"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingEmployees ? 'animate-spin' : ''}`} />
+              <span>
+                {syncingEmployees
+                  ? tr('Menyinkronkan...', '同步中...')
+                  : tr('Sinkronkan ID & Peran Akses', '同步工号与权限')}
+              </span>
+            </button>
+          </div>
+
+          {accessAuditRows.length > 0 && (
+            <div className="bg-white border border-sky-200 rounded-lg overflow-hidden">
+              <div className="px-3.5 py-2 bg-sky-100/70 border-b border-sky-200 flex items-center justify-between text-[11px] font-bold text-[#102A43]">
+                <span>
+                  {tr(
+                    'Status ID Akses Absensi (Supervisor, Admin, PJ & WPJ per Grup)',
+                    '考勤权限工号状态（主管、管理员、各班组负责人与副负责人）'
+                  )}
+                </span>
+                <span className="font-mono text-slate-600">
+                  {accessAuditRows.filter((r) => r.isSynced).length}/{accessAuditRows.length}{' '}
+                  {tr('Sinkron', '已同步')}
+                </span>
+              </div>
+              <div className="overflow-x-auto">
+                <table className="w-full text-[11px] border-collapse">
+                  <thead>
+                    <tr className="bg-slate-50 text-slate-600 border-b border-slate-200 text-left">
+                      <th className="px-3 py-1.5 font-semibold">{tr('Nama', '姓名')}</th>
+                      <th className="px-3 py-1.5 font-semibold">{tr('ID Card', '工号')}</th>
+                      <th className="px-3 py-1.5 font-semibold">{tr('Unit Grup', '所属班组')}</th>
+                      <th className="px-3 py-1.5 font-semibold">{tr('Peran Akses', '访问角色')}</th>
+                      <th className="px-3 py-1.5 font-semibold">{tr('Status', '状态')}</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {accessAuditRows.map((row) => (
+                      <tr key={row.memberId} className="hover:bg-slate-50/70">
+                        <td className="px-3 py-1.5 font-semibold text-[#102A43]">
+                          {row.fullName}
+                        </td>
+                        <td className="px-3 py-1.5 font-mono text-slate-700">
+                          {row.idCardNumber || (
+                            <span className="text-red-600 font-sans font-semibold">
+                              {tr('Belum diisi', '未填写')}
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-1.5 text-slate-700">{row.groupUnit || '-'}</td>
+                        <td className="px-3 py-1.5 text-slate-700">
+                          <span className="font-semibold">{row.expectedRole}</span>
+                          {row.userRole && row.userRole !== row.expectedRole && row.userRole !== 'Administrator' && (
+                            <span className="ml-1.5 text-[10px] text-amber-700 font-medium">
+                              ({tr('akun:', '当前:')} {row.userRole})
+                            </span>
+                          )}
+                        </td>
+                        <td className="px-3 py-1.5">
+                          {!row.idCardNumber ? (
+                            <span className="px-1.5 py-0.5 rounded bg-red-50 border border-red-200 text-red-700 font-semibold">
+                              {tr('ID Kosong', '缺工号')}
+                            </span>
+                          ) : row.isSynced ? (
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-emerald-700 font-semibold">
+                              {tr('Aktif & Sinkron', '已同步')}
+                            </span>
+                          ) : (
+                            <span className="px-1.5 py-0.5 rounded bg-amber-50 border border-amber-300 text-amber-900 font-semibold">
+                              {tr('Perlu Sinkronisasi', '待同步')}
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
 

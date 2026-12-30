@@ -1844,17 +1844,139 @@ export async function upsertEmployeeAuthEntry(
   return true;
 }
 
+export interface AttendanceAccessAuditRow {
+  memberId: string;
+  fullName: string;
+  idCardNumber: string;
+  groupUnit: string;
+  position: string;
+  expectedRole: Exclude<UserRole, 'Administrator'>;
+  dirRole: string;
+  dirGroupUnit: string;
+  dirStatus: string;
+  claimed: boolean;
+  claimedByUid: string;
+  userRole: string;
+  isSynced: boolean;
+}
+
+export async function listAttendanceAccessAudit(): Promise<AttendanceAccessAuditRow[]> {
+  const members = await listOrgMembers();
+  const keyPositions = new Set([
+    'Supervisor',
+    'Admin',
+    'Admin Statistik',
+    'Foreman',
+    'Wakil Foreman',
+    'Penanggung Jawab',
+    'Wakil Penanggung Jawab',
+  ]);
+  const relevant = members
+    .filter((m) => keyPositions.has(String(m.position || '')))
+    .sort((a, b) => {
+      const rank = (pos: string) => {
+        if (pos === 'Supervisor') return 1;
+        if (pos === 'Admin' || pos === 'Admin Statistik') return 2;
+        if (pos === 'Foreman' || pos === 'Penanggung Jawab') return 3;
+        return 4;
+      };
+      const rDiff = rank(a.position) - rank(b.position);
+      if (rDiff !== 0) return rDiff;
+      return String(a.groupUnit || '').localeCompare(String(b.groupUnit || ''));
+    });
+
+  const rows: AttendanceAccessAuditRow[] = [];
+  for (const m of relevant) {
+    const idCard = String(m.idCardNumber || '').trim();
+    const expectedRole = mapOrgPositionToLoginRole(m.position);
+    const empDocId = idCard ? getEmployeeAuthDocId(idCard) : '';
+    let dirRole = '';
+    let dirGroupUnit = '';
+    let dirStatus = '';
+    let claimed = false;
+    let claimedByUid = '';
+    let userRole = '';
+
+    if (empDocId) {
+      try {
+        const dirSnap = await getDoc(doc(db, 'employee_auth_directory', empDocId));
+        if (dirSnap.exists()) {
+          const d = dirSnap.data();
+          dirRole = String(d.defaultRole || '');
+          dirGroupUnit = String(d.groupUnit || '');
+          dirStatus = String(d.status || '');
+          claimed = Boolean(d.claimed);
+          claimedByUid = String(d.claimedByUid || '');
+        }
+      } catch {
+        // leave blank
+      }
+    }
+
+    if (claimedByUid) {
+      try {
+        const uSnap = await getDoc(doc(db, 'users', claimedByUid));
+        if (uSnap.exists()) {
+          userRole = String(uSnap.data()?.role || '');
+        }
+      } catch {
+        // leave blank
+      }
+    }
+
+    const dirOk =
+      Boolean(empDocId) &&
+      dirStatus === 'Active' &&
+      dirRole === expectedRole &&
+      (!m.groupUnit || dirGroupUnit === m.groupUnit);
+    const userOk = !claimedByUid || !userRole || userRole === 'Administrator' || userRole === expectedRole;
+
+    rows.push({
+      memberId: m.id || idCard || m.fullName,
+      fullName: m.fullName,
+      idCardNumber: idCard,
+      groupUnit: m.groupUnit,
+      position: m.position,
+      expectedRole,
+      dirRole,
+      dirGroupUnit,
+      dirStatus,
+      claimed,
+      claimedByUid,
+      userRole,
+      isSynced: dirOk && userOk,
+    });
+  }
+  return rows;
+}
+
 export async function syncEmployeeAuthDirectoryFromMembers(actor: {
   uid: string;
   name: string;
   role: string;
-}): Promise<{ synced: number; skipped: number }> {
+}): Promise<{ synced: number; rolesUpdated: number; skipped: number }> {
   const members = await listOrgMembers();
+  const canUpdateUserRoles =
+    actor.role === 'Administrator' || actor.role === 'Admin Statistik';
+  const canManageElevatedRoles =
+    canUpdateUserRoles || actor.role === 'Supervisor';
+  const pjAllowedRoles = new Set([
+    'Penguji Billet',
+    'Penanggung Jawab',
+    'Wakil Penanggung Jawab',
+  ]);
+
   let synced = 0;
+  let rolesUpdated = 0;
   let skipped = 0;
 
   for (const m of members) {
     try {
+      const targetRole = mapOrgPositionToLoginRole(m.position);
+      if (!canManageElevatedRoles && !pjAllowedRoles.has(targetRole)) {
+        skipped += 1;
+        continue;
+      }
       const ok = await upsertEmployeeAuthEntry(
         m.idCardNumber,
         m.position,
@@ -1862,26 +1984,59 @@ export async function syncEmployeeAuthDirectoryFromMembers(actor: {
         actor,
         m.groupUnit
       );
-      if (ok) synced += 1;
-      else skipped += 1;
+      if (ok) {
+        synced += 1;
+        if (canUpdateUserRoles) {
+          const empDocId = getEmployeeAuthDocId(m.idCardNumber);
+          if (empDocId) {
+            try {
+              const dirSnap = await getDoc(doc(db, 'employee_auth_directory', empDocId));
+              const claimedByUid = String(dirSnap.data()?.claimedByUid || '');
+              if (claimedByUid) {
+                const uRef = doc(db, 'users', claimedByUid);
+                const uSnap = await getDoc(uRef);
+                if (uSnap.exists()) {
+                  const currentRole = String(uSnap.data()?.role || '');
+                  if (currentRole !== 'Administrator' && currentRole !== targetRole) {
+                    await updateDoc(uRef, {
+                      role: targetRole,
+                      status: 'Active',
+                      updatedAt: serverTimestamp(),
+                    });
+                    rolesUpdated += 1;
+                  }
+                }
+              }
+            } catch {
+              // Non-blocking user profile role sync
+            }
+          }
+        }
+      } else {
+        skipped += 1;
+      }
     } catch {
       skipped += 1;
     }
   }
 
-  await recordActivityLog({
-    userId: actor.uid,
-    userName: actor.name,
-    userRole: actor.role,
-    action: 'Sinkronisasi Akses Login ID Karyawan',
-    module: 'User Management',
-    details: `Berhasil menyinkronkan ${synced} ID Karyawan ke direktori login (dilewati: ${skipped}).`.slice(
-      0,
-      950
-    ),
-  });
+  try {
+    await recordActivityLog({
+      userId: actor.uid,
+      userName: actor.name,
+      userRole: actor.role,
+      action: 'Sinkronisasi Akses Login ID Karyawan',
+      module: 'User Management',
+      details: `Berhasil menyinkronkan ${synced} ID Karyawan & memperbarui ${rolesUpdated} peran akun login (dilewati: ${skipped}).`.slice(
+        0,
+        950
+      ),
+    });
+  } catch {
+    // Non-blocking log
+  }
 
-  return { synced, skipped };
+  return { synced, rolesUpdated, skipped };
 }
 
 function isSafeWriteType(id?: string): OperationType {

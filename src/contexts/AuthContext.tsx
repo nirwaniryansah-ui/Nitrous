@@ -413,18 +413,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         } else if (
           isEmployeeLogin &&
           existingData.role !== 'Administrator' &&
-          employeeDefaultRole !== 'Penguji Billet' &&
-          normalizeUserRole(existingData.role) === 'Penguji Billet'
+          employeeDefaultRole !== existingData.role &&
+          SAFE_EMPLOYEE_ROLES.has(employeeDefaultRole)
         ) {
-          // One-way safe upgrade for employees who logged in before their position role mapping was synced
-          await updateDoc(publicRef, {
-            role: employeeDefaultRole,
-            updatedAt: serverTimestamp(),
-          });
-          resolvedProfile = {
-            ...existingData,
-            role: employeeDefaultRole,
-          };
+          // Keep users/{uid}.role strictly synced with employee_auth_directory.defaultRole
+          // (fixes stale roles like 'Admin', 'Penguji Billet', or promoted positions)
+          try {
+            await updateDoc(publicRef, {
+              role: employeeDefaultRole,
+              updatedAt: serverTimestamp(),
+            });
+            resolvedProfile = {
+              ...existingData,
+              role: employeeDefaultRole,
+            };
+          } catch {
+            resolvedProfile = {
+              ...existingData,
+              role: normalizeUserRole(existingData.role),
+            };
+          }
         } else {
           resolvedProfile = {
             ...existingData,

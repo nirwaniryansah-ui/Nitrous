@@ -74,7 +74,9 @@ export function mapOrgPositionToLoginRole(
   if (position === 'Supervisor') return 'Supervisor';
   if (position === 'Sekretaris') return 'Sekretaris';
   if (position === 'Admin' || position === 'Admin Statistik') return 'Admin Statistik';
-  if (position === 'Penanggung Jawab') return 'Penanggung Jawab';
-  if (position === 'Wakil Penanggung Jawab') return 'Wakil Penanggung Jawab';
+  if (position === 'Penanggung Jawab' || position === 'Foreman') return 'Penanggung Jawab';
+  if (position === 'Wakil Penanggung Jawab' || position === 'Wakil Foreman') {
+    return 'Wakil Penanggung Jawab';
+  }
   return 'Penguji Billet';
 }

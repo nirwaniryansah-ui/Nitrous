@@ -86,7 +86,7 @@ service cloud.firestore {
     }
 
     function isAdminStatistik() {
-      return isActiveUser() && userRole() == 'Admin Statistik';
+      return isActiveUser() && userRole() in ['Admin Statistik', 'Admin'];
     }
 
     function isSekretaris() {
@@ -94,7 +94,7 @@ service cloud.firestore {
     }
 
     function isPjOrWpj() {
-      return isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab'];
+      return isActiveUser() && userRole() in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'];
     }
 
     function isAdminOrAdminStatistik() {
@@ -210,9 +210,9 @@ service cloud.firestore {
           (
             isRegisteredInternalEmployee()
             && request.auth.uid == userId
-            && existing().role in ['Penguji Billet', 'Viewer', 'Operator']
+            && existing().role != 'Administrator'
             && incoming().status == existing().status
-            && incoming().role in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Sekretaris', 'Supervisor', 'Admin Statistik']
+            && incoming().role in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Sekretaris', 'Supervisor', 'Admin Statistik']
             && incoming().role == get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.defaultRole
             && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'updatedAt'])
           ) ||
@@ -1474,7 +1474,10 @@ service cloud.firestore {
       allow list: if isAdminOrAdminStatistik() || ((canEvaluateQuality() || isPjOrWpj()) && existing().organizationId == 'PT_TTRI_QMGP');
       allow create: if isValidId(employeeDocId)
         && employeeDocId.matches('^emp_[a-z0-9_\\-]{2,40}$')
-        && (canEvaluateQuality() || isPjOrWpj())
+        && (
+          canEvaluateQuality()
+          || (isPjOrWpj() && incoming().defaultRole in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab'])
+        )
         && isValidEmployeeAuthEntry(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
@@ -1487,7 +1490,11 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           canEvaluateQuality() ||
-          isPjOrWpj() ||
+          (
+            isPjOrWpj()
+            && existing().defaultRole in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab']
+            && incoming().defaultRole in ['Penguji Billet', 'Penanggung Jawab', 'Wakil Penanggung Jawab']
+          ) ||
           (
             isInternalEmployeeAuth()
             && internalEmployeeDocId() == employeeDocId
@@ -1652,10 +1659,55 @@ service cloud.firestore {
           && data.updatedAt is timestamp;
       }
 
+      function isValidMonthlyAttendanceUpdate(data) {
+        return isValidOrg(data)
+          && data.yearMonth is string && data.yearMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
+          && (!('cycleOffset' in data) || (data.cycleOffset is number && data.cycleOffset >= 0 && data.cycleOffset <= 2))
+          && (!('records' in data) || data.records == null || (data.records is map && data.records.size() <= 3000))
+          && (!('includedMemberIds' in data) || data.includedMemberIds == null || (data.includedMemberIds is list && data.includedMemberIds.size() <= 150))
+          && (!('excludedMemberIds' in data) || data.excludedMemberIds == null || (data.excludedMemberIds is list && data.excludedMemberIds.size() <= 150))
+          && (!('manualMembers' in data) || data.manualMembers == null || (data.manualMembers is list && data.manualMembers.size() <= 80))
+          && (!('customRedDates' in data) || data.customRedDates == null || (data.customRedDates is map && data.customRedDates.size() <= 60))
+          && (!('removedRedDates' in data) || data.removedRedDates == null || (data.removedRedDates is list && data.removedRedDates.size() <= 60))
+          && (!('shiftOverrides' in data) || data.shiftOverrides == null || (data.shiftOverrides is map && data.shiftOverrides.size() <= 60))
+          && (!('employeeAliases' in data) || data.employeeAliases == null || (data.employeeAliases is map && data.employeeAliases.size() <= 200))
+          && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 2000))
+          && (!('approvalStatus' in data) || data.approvalStatus in [
+            'DRAFT', 'PJ_SUBMITTED', 'ADMIN_VERIFIED', 'ADMIN_REJECTED', 'APPROVED', 'REJECTED'
+          ])
+          && (!('pjNotes' in data) || data.pjNotes == null || (data.pjNotes is string && data.pjNotes.size() <= 2000))
+          && (!('adminNotes' in data) || data.adminNotes == null || (data.adminNotes is string && data.adminNotes.size() <= 2000))
+          && (!('approvalNotes' in data) || data.approvalNotes == null || (data.approvalNotes is string && data.approvalNotes.size() <= 2000))
+          && isValidId(data.updatedBy)
+          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+          && data.updatedAt is timestamp;
+      }
+
+      function isSyncedDirRole(allowedRoles) {
+        return isRegisteredInternalEmployee()
+          && ('defaultRole' in get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data)
+          && (get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.defaultRole in allowedRoles);
+      }
+
+      function isAttendanceAdmin() {
+        return isAdminOrAdminStatistik() || isSyncedDirRole(['Admin Statistik']);
+      }
+
+      function isAttendanceSupervisor() {
+        return isAdmin()
+          || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor'])
+          || isSyncedDirRole(['Supervisor']);
+      }
+
+      function isAttendancePjOrWpj() {
+        return isPjOrWpj() || isSyncedDirRole(['Penanggung Jawab', 'Wakil Penanggung Jawab']);
+      }
+
       function isAssignedToAttendanceGroup(targetGroup) {
-        return isAdminOrAdminStatistik()
+        return isAttendanceAdmin()
           || (
-            isPjOrWpj()
+            isAttendancePjOrWpj()
             && (
               !isInternalEmployeeAuth()
               || !('groupUnit' in get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data)
@@ -1665,13 +1717,9 @@ service cloud.firestore {
           );
       }
 
-      function canApproveMonthlyAttendance() {
-        return isAdmin()
-          || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
-      }
-
       function isExistingEditable() {
         return !('approvalStatus' in existing())
+          || existing().approvalStatus == null
           || existing().approvalStatus in ['DRAFT', 'ADMIN_REJECTED', 'REJECTED'];
       }
 
@@ -1688,38 +1736,39 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
         && (
-          isAdminOrAdminStatistik()
+          isAttendanceAdmin()
           || (
-            isPjOrWpj()
+            isAttendancePjOrWpj()
             && isAssignedToAttendanceGroup(incoming().groupUnit)
             && (!('approvalStatus' in incoming()) || incoming().approvalStatus in ['DRAFT', 'PJ_SUBMITTED'])
           )
           || (
-            canApproveMonthlyAttendance()
+            isAttendanceSupervisor()
             && incoming().approvalStatus in ['APPROVED', 'REJECTED']
             && incoming().approvedBy == request.auth.uid
           )
         );
       allow update: if isValidId(sheetId)
-        && isValidMonthlyAttendance(incoming())
+        && isValidMonthlyAttendanceUpdate(incoming())
         && incoming().yearMonth == existing().yearMonth
         && incoming().groupUnit == existing().groupUnit
-        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
         && (
-          // Admin & Admin Statistik: full access on ALL groups + REGULER (edit, verify, reject, Portal Perbaikan on ANY locked sheet)
-          isAdminOrAdminStatistik()
-          // PJ / WPJ: edit & save DRAFT on unlocked sheets for their own group
+          // Admin & Admin Statistik (incl. synced employee_auth_directory Admin Statistik):
+          // full access on ALL groups + REGULER (edit, verify, reject, Portal Perbaikan on ANY sheet)
+          isAttendanceAdmin()
+          // PJ / WPJ (incl. synced employee_auth_directory PJ/WPJ):
+          // edit & save DRAFT on unlocked sheets for their own group
           || (
-            isPjOrWpj()
+            isAttendancePjOrWpj()
             && isAssignedToAttendanceGroup(existing().groupUnit)
             && isExistingEditable()
             && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT')
           )
           // PJ / WPJ: approve & lock sheet (Stage 1 -> 2) for their own group
           || (
-            isPjOrWpj()
+            isAttendancePjOrWpj()
             && isAssignedToAttendanceGroup(existing().groupUnit)
             && isExistingEditable()
             && incoming().approvalStatus == 'PJ_SUBMITTED'
@@ -1727,20 +1776,20 @@ service cloud.firestore {
           )
           // Supervisor: final ACC or return for revision (Stage 3 -> 4)
           || (
-            canApproveMonthlyAttendance()
+            isAttendanceSupervisor()
             && existing().approvalStatus == 'ADMIN_VERIFIED'
             && incoming().approvalStatus in ['APPROVED', 'REJECTED']
             && incoming().approvedBy == request.auth.uid
           )
           // Supervisor Portal Perbaikan: unlock ANY locked sheet back to DRAFT
           || (
-            canApproveMonthlyAttendance()
+            isAttendanceSupervisor()
             && isExistingLocked()
             && incoming().approvalStatus == 'DRAFT'
             && incoming().approvedBy == request.auth.uid
           )
         );
-      allow delete: if isValidId(sheetId) && isAdminOrAdminStatistik();
+      allow delete: if isValidId(sheetId) && isAttendanceAdmin();
     }
 
     // 25. Training Center Materials (Pusat Pelatihan — Word, Excel, PPT, Video, PDF)
