@@ -1376,23 +1376,10 @@ service cloud.firestore {
       allow delete: if isValidId(photoId) && isAdminOrAdminStatistik();
     }
 
-    // 21. SCORE Dashboard (Jenis Perbaikan & Penghargaan)
+    // 21. SCORE Dashboard (Jenis Perbaikan, Penghargaan & Pengajuan Proyek Grup: Sekretaris -> Supervisor)
     match /score_records/{scoreId} {
       function isValidScoreRecord(data) {
-        return data.keys().hasAll([
-            'organizationId', 'section', 'subCategory', 'title',
-            'submissionType', 'participants', 'participantSummary',
-            'eventDate', 'beforePhotoUrl', 'afterPhotoUrl',
-            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
-          ])
-          && data.keys().hasOnly([
-            'organizationId', 'section', 'subCategory', 'title',
-            'submissionType', 'teamName', 'groupUnit', 'participants',
-            'participantSummary', 'description', 'eventDate',
-            'beforePhotoUrl', 'afterPhotoUrl', 'awardPhotoUrl',
-            'createdBy', 'createdByName', 'createdAt', 'updatedAt'
-          ])
-          && isValidOrg(data)
+        return isValidOrg(data)
           && data.section in ['JENIS', 'PENGHARGAAN']
           && (
             (data.section == 'JENIS' && data.subCategory in [
@@ -1410,6 +1397,8 @@ service cloud.firestore {
           && data.participants is list && data.participants.size() >= 1 && data.participants.size() <= 15
           && data.participantSummary is string && data.participantSummary.size() >= 1 && data.participantSummary.size() <= 600
           && (!('description' in data) || (data.description is string && data.description.size() <= 1000))
+          && (!('beforeDescription' in data) || (data.beforeDescription is string && data.beforeDescription.size() <= 1000))
+          && (!('afterDescription' in data) || (data.afterDescription is string && data.afterDescription.size() <= 1000))
           && data.eventDate is string && data.eventDate.size() == 10
           && data.beforePhotoUrl is string && data.beforePhotoUrl.size() >= 1 && data.beforePhotoUrl.size() <= 250000
           && data.afterPhotoUrl is string && data.afterPhotoUrl.size() >= 1 && data.afterPhotoUrl.size() <= 250000
@@ -1417,27 +1406,84 @@ service cloud.firestore {
             (data.section == 'PENGHARGAAN' && ('awardPhotoUrl' in data) && data.awardPhotoUrl is string && data.awardPhotoUrl.size() >= 1 && data.awardPhotoUrl.size() <= 250000)
             || (data.section == 'JENIS' && (!('awardPhotoUrl' in data) || (data.awardPhotoUrl is string && data.awardPhotoUrl.size() <= 250000)))
           )
+          && (!('approvalStatus' in data) || data.approvalStatus in [
+            'SUBMITTED', 'SECRETARY_VERIFIED', 'SECRETARY_REJECTED', 'APPROVED', 'REJECTED'
+          ])
           && isValidId(data.createdBy)
           && data.createdByName is string && data.createdByName.size() >= 1 && data.createdByName.size() <= 120
-          && data.createdAt is timestamp
-          && data.updatedAt is timestamp;
+          && data.updatedAt == request.time;
+      }
+
+      function checkScoreGoogle(mode, newData) {
+        let uDoc = (request.auth.token.email == 'nirwaniryansah@gmail.com')
+          ? {'role': 'Administrator', 'status': 'Active'}
+          : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+              : {'role': 'None', 'status': 'None'});
+        return ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && (
+            (mode == 'DELETE' && uDoc.role in ['Administrator', 'Admin Statistik', 'Admin'])
+            || (mode == 'CREATE' && uDoc.role in [
+              'Administrator', 'Admin Statistik', 'Admin', 'Sekretaris',
+              'Supervisor', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'
+            ])
+            || (mode == 'UPDATE' && uDoc.role in [
+              'Administrator', 'Admin Statistik', 'Admin', 'Sekretaris',
+              'Supervisor', 'QM-GP Manager', 'Quality Supervisor',
+              'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'
+            ])
+          );
+      }
+
+      function checkScoreEmployee(mode, newData) {
+        let dirDoc = exists(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId()))
+          ? get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data
+          : {'status': 'None', 'defaultRole': 'None'};
+        let uDoc = exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+          : {'status': 'None', 'role': 'None'};
+        let isAdm = uDoc.role in ['Admin Statistik', 'Admin'] || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Admin Statistik', 'Admin']);
+        let isSec = uDoc.role == 'Sekretaris' || (('defaultRole' in dirDoc) && dirDoc.defaultRole == 'Sekretaris');
+        let isSup = uDoc.role in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor'] || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']);
+        let isGrp = uDoc.role in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'] || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman']);
+        return ('status' in dirDoc) && dirDoc.status == 'Active'
+          && ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && (
+            (mode == 'DELETE' && isAdm)
+            || (mode == 'CREATE' && (isAdm || isSec || isGrp))
+            || (mode == 'UPDATE' && (
+              isAdm
+              || (isSec && (!('approvalStatus' in newData) || newData.approvalStatus in ['SUBMITTED', 'SECRETARY_VERIFIED', 'SECRETARY_REJECTED']))
+              || (isSup && ('approvalStatus' in newData) && newData.approvalStatus in ['APPROVED', 'REJECTED'])
+              || (isGrp && (!('approvalStatus' in newData) || newData.approvalStatus == 'SUBMITTED'))
+            ))
+          );
       }
 
       allow get: if isValidId(scoreId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(scoreId)
-        && (canManageNcrCapa() || isSekretaris())
         && isValidScoreRecord(incoming())
         && incoming().createdBy == request.auth.uid
         && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time;
+        && (
+          (isSignedIn() && request.auth.token.email_verified == true && checkScoreGoogle('CREATE', incoming()))
+          || (isInternalEmployeeAuth() && checkScoreEmployee('CREATE', incoming()))
+        );
       allow update: if isValidId(scoreId)
-        && (canManageNcrCapa() || isSekretaris())
         && isValidScoreRecord(incoming())
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time;
-      allow delete: if isValidId(scoreId) && isAdminOrAdminStatistik();
+        && (
+          (isSignedIn() && request.auth.token.email_verified == true && checkScoreGoogle('UPDATE', incoming()))
+          || (isInternalEmployeeAuth() && checkScoreEmployee('UPDATE', incoming()))
+        );
+      allow delete: if isValidId(scoreId) && (
+        (isSignedIn() && request.auth.token.email_verified == true && checkScoreGoogle('DELETE', null))
+        || (isInternalEmployeeAuth() && checkScoreEmployee('DELETE', null))
+      );
     }
 
     // 22. Non-PII Employee ID Login Allowlist (mapped from org_members)

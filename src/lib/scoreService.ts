@@ -18,6 +18,7 @@ import {
   generateDocId,
   sanitizeText,
   type ScoreParticipant,
+  type ScoreProposalStatus,
   type ScoreRecord,
   type ScoreSection,
   type ScoreSubCategory,
@@ -156,6 +157,9 @@ export interface ScoreRecordInput {
   groupUnit?: string;
   participants: ScoreParticipant[];
   description?: string;
+  beforeDescription?: string;
+  afterDescription?: string;
+  approvalStatus?: ScoreProposalStatus;
   eventDate: string;
   beforePhotoUrl: string;
   afterPhotoUrl: string;
@@ -181,6 +185,8 @@ export async function createScoreRecord(
   const teamName = input.teamName ? sanitizeText(input.teamName, 100) : '';
   const groupUnit = input.groupUnit ? sanitizeText(input.groupUnit, 60) : '';
   const description = input.description ? sanitizeText(input.description, 1000) : '';
+  const beforeDescription = input.beforeDescription ? sanitizeText(input.beforeDescription, 1000) : '';
+  const afterDescription = input.afterDescription ? sanitizeText(input.afterDescription, 1000) : '';
   const awardPhotoUrl = input.awardPhotoUrl ? input.awardPhotoUrl : '';
 
   const payload = {
@@ -194,6 +200,9 @@ export async function createScoreRecord(
     participants,
     participantSummary: buildParticipantSummary(participants),
     ...(description ? { description } : {}),
+    ...(beforeDescription ? { beforeDescription } : {}),
+    ...(afterDescription ? { afterDescription } : {}),
+    ...(input.approvalStatus ? { approvalStatus: input.approvalStatus } : {}),
     eventDate: sanitizeText(input.eventDate, 10),
     beforePhotoUrl: input.beforePhotoUrl,
     afterPhotoUrl: input.afterPhotoUrl,
@@ -247,6 +256,13 @@ export async function updateScoreRecord(
     participants,
     participantSummary: buildParticipantSummary(participants),
     description: input.description ? sanitizeText(input.description, 1000) : '',
+    ...(input.beforeDescription !== undefined
+      ? { beforeDescription: sanitizeText(input.beforeDescription, 1000) }
+      : {}),
+    ...(input.afterDescription !== undefined
+      ? { afterDescription: sanitizeText(input.afterDescription, 1000) }
+      : {}),
+    ...(input.approvalStatus ? { approvalStatus: input.approvalStatus } : {}),
     eventDate: sanitizeText(input.eventDate, 10),
     beforePhotoUrl: input.beforePhotoUrl,
     afterPhotoUrl: input.afterPhotoUrl,
@@ -288,5 +304,86 @@ export async function deleteScoreRecord(
     });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, `score_records/${scoreId}`);
+  }
+}
+
+export async function verifyScoreProposalBySecretary(params: {
+  scoreId: string;
+  title: string;
+  decision: 'SECRETARY_VERIFIED' | 'SECRETARY_REJECTED';
+  notes?: string;
+  actor: ActorInfo;
+}): Promise<void> {
+  const safeNotes = sanitizeText(params.notes || '', 800);
+  const nowIso = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'score_records', params.scoreId), {
+      approvalStatus: params.decision,
+      secretaryVerifiedBy: params.actor.uid,
+      secretaryVerifiedByName: sanitizeText(params.actor.name, 120),
+      secretaryVerifiedAt: nowIso,
+      secretaryNotes: safeNotes,
+      updatedAt: serverTimestamp(),
+    });
+    try {
+      await recordActivityLog({
+        userId: params.actor.uid,
+        userName: params.actor.name,
+        userRole: params.actor.role,
+        action: params.decision === 'SECRETARY_VERIFIED' ? 'VERIFY_SCORE' : 'RETURN_SCORE',
+        module: 'SCORE',
+        targetId: params.scoreId,
+        details: `${
+          params.decision === 'SECRETARY_VERIFIED'
+            ? 'Sekretaris Divisi memverifikasi proyek SCORE'
+            : 'Sekretaris Divisi mengembalikan proyek SCORE untuk revisi'
+        } "${params.title}"${safeNotes ? ` — ${safeNotes}` : ''}`,
+      });
+    } catch (logErr) {
+      console.warn('[ScoreLog] Non-blocking log error:', logErr);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `score_records/${params.scoreId}`);
+  }
+}
+
+export async function decideScoreProposalBySupervisor(params: {
+  scoreId: string;
+  title: string;
+  decision: 'APPROVED' | 'REJECTED';
+  notes?: string;
+  actor: ActorInfo;
+}): Promise<void> {
+  const safeNotes = sanitizeText(params.notes || '', 800);
+  const nowIso = new Date().toISOString();
+  try {
+    await updateDoc(doc(db, 'score_records', params.scoreId), {
+      approvalStatus: params.decision,
+      approvedBy: params.actor.uid,
+      approvedByName: sanitizeText(params.actor.name, 120),
+      approvedByRole: sanitizeText(params.actor.role, 60),
+      approvedAt: nowIso,
+      approvalNotes: safeNotes,
+      updatedAt: serverTimestamp(),
+    });
+    try {
+      await recordActivityLog({
+        userId: params.actor.uid,
+        userName: params.actor.name,
+        userRole: params.actor.role,
+        action: params.decision === 'APPROVED' ? 'ACC_SCORE' : 'REJECT_SCORE',
+        module: 'SCORE',
+        targetId: params.scoreId,
+        details: `${
+          params.decision === 'APPROVED'
+            ? 'Supervisor memberikan ACC Final proyek SCORE'
+            : 'Supervisor mengembalikan proyek SCORE untuk revisi'
+        } "${params.title}"${safeNotes ? ` — ${safeNotes}` : ''}`,
+      });
+    } catch (logErr) {
+      console.warn('[ScoreLog] Non-blocking log error:', logErr);
+    }
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, `score_records/${params.scoreId}`);
   }
 }

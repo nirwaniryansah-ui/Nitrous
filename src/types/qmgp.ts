@@ -1811,6 +1811,13 @@ export interface ScoreParticipant {
   groupUnit?: string;
 }
 
+export type ScoreProposalStatus =
+  | 'SUBMITTED'
+  | 'SECRETARY_VERIFIED'
+  | 'SECRETARY_REJECTED'
+  | 'APPROVED'
+  | 'REJECTED';
+
 export interface ScoreRecord {
   id?: string;
   organizationId: typeof ORG_ID;
@@ -1823,10 +1830,22 @@ export interface ScoreRecord {
   participants: ScoreParticipant[];
   participantSummary: string;
   description?: string;
+  beforeDescription?: string;
+  afterDescription?: string;
   eventDate: string;
   beforePhotoUrl: string;
   afterPhotoUrl: string;
   awardPhotoUrl?: string;
+  approvalStatus?: ScoreProposalStatus;
+  secretaryVerifiedBy?: string;
+  secretaryVerifiedByName?: string;
+  secretaryVerifiedAt?: string;
+  secretaryNotes?: string;
+  approvedBy?: string;
+  approvedByName?: string;
+  approvedByRole?: string;
+  approvedAt?: string;
+  approvalNotes?: string;
   createdBy: string;
   createdByName: string;
   createdAt?: unknown;

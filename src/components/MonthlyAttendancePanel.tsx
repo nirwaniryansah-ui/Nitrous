@@ -1024,7 +1024,7 @@ export function MonthlyAttendancePanel({
             <div className="flex flex-wrap items-center gap-2">
               <Calendar className="w-4 h-4 text-[#2563A6]" />
               <h3 className="font-display font-bold text-base sm:text-lg text-[#102A43]">
-                {tr('ABSENSI BULANAN & JADWAL SHIFT', '月度考勤与排班表')}
+                {tr('ABSENSI DAN FORMULIR · JADWAL SHIFT', '考勤与表单 · 排班表')}
               </h3>
               <span className="px-2 py-0.5 rounded bg-sky-100 text-sky-900 border border-sky-200 text-[11px] font-bold font-mono">
                 {periodRangeLabel}
@@ -1037,8 +1037,8 @@ export function MonthlyAttendancePanel({
             </div>
             <p className="text-xs text-slate-500">
               {tr(
-                'Siklus tanggal 20 bulan berjalan s/d 20 bulan berikutnya. Hak edit: Admin, PJ & Wakil PJ. ACC keseluruhan: Supervisor.',
-                '周期为当月 20 日至次月 20 日。编辑权限：管理员、班组负责人及副负责人。总审批 (ACC)：主管。'
+                'Siklus tanggal 21 bulan berjalan s/d 20 bulan berikutnya. Hak edit: Admin, PJ & Wakil PJ. ACC keseluruhan: Supervisor.',
+                '周期为当月 21 日至次月 20 日。编辑权限：管理员、班组负责人及副负责人。总审批 (ACC)：主管。'
               )}
             </p>
             {profile && (
@@ -1434,7 +1434,7 @@ export function MonthlyAttendancePanel({
                   : 'text-slate-600 hover:text-[#102A43]'
               }`}
             >
-              {tr('Tgl 20 – Tgl 20', '20日 – 次月20日')}
+              {tr('Tgl 21 – Tgl 20', '21日 – 次月20日')}
             </button>
             <button
               type="button"

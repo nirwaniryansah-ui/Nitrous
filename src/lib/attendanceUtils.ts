@@ -437,8 +437,8 @@ export function formatYearMonthZh(yearMonth: string): string {
 
 export function getCurrentYearMonth(): string {
   const now = new Date();
-  // Default to previous month if today is before the 20th so active cycle 20→20 includes today
-  if (now.getDate() < 20) {
+  // Default to previous month if today is before the 21st so active cycle 21→20 includes today
+  if (now.getDate() < 21) {
     const prev = new Date(now.getFullYear(), now.getMonth() - 1, 1);
     return `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`;
   }
@@ -467,9 +467,9 @@ export function formatCyclePeriodLabel(
   const [y1, m1] = yearMonth.split('-').map(Number);
   const [y2, m2] = nextYm.split('-').map(Number);
   if (lang === 'zh') {
-    return `${y1}/${String(m1).padStart(2, '0')}/20 – ${y2}/${String(m2).padStart(2, '0')}/20`;
+    return `${y1}/${String(m1).padStart(2, '0')}/21 – ${y2}/${String(m2).padStart(2, '0')}/20`;
   }
-  return `20 ${MONTH_SHORT_ID[m1 - 1]} ${y1} – 20 ${MONTH_SHORT_ID[m2 - 1]} ${y2}`;
+  return `21 ${MONTH_SHORT_ID[m1 - 1]} ${y1} – 20 ${MONTH_SHORT_ID[m2 - 1]} ${y2}`;
 }
 
 export interface AttendanceMonthSpan {
@@ -583,7 +583,7 @@ export function buildAttendanceDays(params: {
   yearMonth: string;
   groupUnit: AttendanceGroup;
   cycleOffset?: number;
-  rangeMode?: AttendanceRangeMode; // Default 'CYCLE_20_20' (tgl 20 bulan berjalan s/d tgl 20 bulan selanjutnya)
+  rangeMode?: AttendanceRangeMode; // Default 'CYCLE_20_20' (tgl 21 bulan berjalan s/d tgl 20 bulan selanjutnya)
   customRedDates?: Record<string, string>;
   removedRedDates?: string[];
   shiftOverrides?: Record<string, AttendanceShiftOverride>;
@@ -605,7 +605,7 @@ export function buildAttendanceDays(params: {
 
   const dateList: Date[] = [];
   if (rangeMode === 'CYCLE_20_20') {
-    const start = new Date(year, month - 1, 20);
+    const start = new Date(year, month - 1, 21);
     const end = new Date(year, month, 20); // 20th of next month (handles Dec -> Jan automatically)
     for (let dt = new Date(start); dt <= end; dt.setDate(dt.getDate() + 1)) {
       dateList.push(new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()));

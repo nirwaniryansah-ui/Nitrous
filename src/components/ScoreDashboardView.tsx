@@ -49,8 +49,10 @@ import {
   type ScoreSubCategory,
   type ScoreSubmissionType,
 } from '../types/qmgp';
+import { ScoreGroupProposalPanel } from './ScoreGroupProposalPanel';
+import { ATTENDANCE_GROUPS, type AttendanceGroup } from '../lib/attendanceUtils';
 
-export type ScoreTabMode = 'dashboard' | 'jenis' | 'penghargaan';
+export type ScoreTabMode = 'dashboard' | 'pengajuan' | 'jenis' | 'penghargaan';
 
 interface ScoreDashboardViewProps {
   initialTab?: ScoreTabMode;
@@ -157,6 +159,7 @@ export function ScoreDashboardView({
   const [activeTab, setActiveTab] = useState<ScoreTabMode>(initialTab);
   const [selectedJenisFilter, setSelectedJenisFilter] = useState<'ALL' | ScoreJenisCategory>('ALL');
   const [selectedAwardFilter, setSelectedAwardFilter] = useState<'ALL' | ScoreAwardCategory>('ALL');
+  const [proposalGroupFilter, setProposalGroupFilter] = useState<AttendanceGroup | 'ALL'>('ALL');
   const [searchText, setSearchText] = useState('');
 
   // Modal state
@@ -436,6 +439,13 @@ export function ScoreDashboardView({
         <div className="flex flex-wrap items-center gap-1.5">
           {[
             { id: 'dashboard' as ScoreTabMode, label: tr('Ringkasan Dashboard', '看板总览'), count: records.length },
+            {
+              id: 'pengajuan' as ScoreTabMode,
+              label: tr('Pengajuan Proyek Grup', '各班组项目申报'),
+              count: stats.jenisList.filter(
+                (r) => r.approvalStatus === 'SUBMITTED' || r.approvalStatus === 'SECRETARY_VERIFIED'
+              ).length,
+            },
             { id: 'jenis' as ScoreTabMode, label: tr('1. Jenis SCORE (7)', '1. 改善类别 (7)'), count: stats.jenisList.length },
             { id: 'penghargaan' as ScoreTabMode, label: tr('2. Penghargaan (3)', '2. 表彰奖项 (3)'), count: stats.awardList.length },
           ].map((tab) => (
@@ -463,7 +473,7 @@ export function ScoreDashboardView({
           ))}
         </div>
 
-        {activeTab !== 'dashboard' && (
+        {activeTab !== 'dashboard' && activeTab !== 'pengajuan' && (
           <div className="relative w-full sm:w-64">
             <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -477,9 +487,76 @@ export function ScoreDashboardView({
         )}
       </div>
 
+      {/* TAB 1.5: PENGAJUAN PROYEK SCORE PER GRUP */}
+      {activeTab === 'pengajuan' && (
+        <ScoreGroupProposalPanel
+          records={records}
+          orgMembers={orgMembers}
+          initialGroupFilter={proposalGroupFilter}
+          onRefresh={onRefresh}
+        />
+      )}
+
       {/* TAB 1: DASHBOARD OVERVIEW */}
       {activeTab === 'dashboard' && (
         <div className="space-y-6">
+          {/* Compact Per-Group Submission Summary */}
+          <section className="bg-white border border-slate-200 rounded-xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="font-display font-bold text-sm sm:text-base text-[#102A43]">
+                  {tr('Pengajuan Proyek SCORE per Grup (Sebelum & Sesudah)', '各班组 SCORE 改善申报（改善前/后）')}
+                </h3>
+                <p className="text-xs text-slate-500">
+                  {tr(
+                    'Verifikasi bertingkat: Pengajuan Grup → Sekretaris Divisi → ACC Supervisor.',
+                    '审批流程：班组提交 → 部门秘书核验 → 主管最终批准 (ACC)。'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setProposalGroupFilter('ALL');
+                  switchTab('pengajuan');
+                }}
+                className="text-xs font-semibold text-[#2563A6] hover:underline cursor-pointer"
+              >
+                {tr('Buka Dashboard Pengajuan →', '进入项目申报看板 →')}
+              </button>
+            </div>
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+              {ATTENDANCE_GROUPS.map((g) => {
+                const list = stats.jenisList.filter(
+                  (r) => (r.groupUnit || '').trim().toUpperCase() === g
+                );
+                const pendingSec = list.filter((r) => r.approvalStatus === 'SUBMITTED').length;
+                const pendingSpv = list.filter((r) => r.approvalStatus === 'SECRETARY_VERIFIED').length;
+                const approved = list.filter((r) => !r.approvalStatus || r.approvalStatus === 'APPROVED').length;
+                return (
+                  <button
+                    key={g}
+                    type="button"
+                    onClick={() => {
+                      setProposalGroupFilter(g);
+                      switchTab('pengajuan');
+                    }}
+                    className="text-left rounded-lg border border-slate-200 bg-slate-50 hover:border-[#2563A6] hover:bg-sky-50/40 p-3 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center justify-between mb-1">
+                      <span className="font-bold text-xs text-[#102A43]">{g}</span>
+                      <span className="text-[11px] font-mono font-bold text-slate-700">{list.length}</span>
+                    </div>
+                    <div className="text-[10.5px] text-slate-600 space-y-0.5">
+                      <div>{tr('Sekretaris:', '待秘书:')} <strong className="text-amber-700">{pendingSec}</strong> · {tr('SPV:', '待主管:')} <strong className="text-sky-700">{pendingSpv}</strong></div>
+                      <div>{tr('ACC Final:', '已批准:')} <strong className="text-emerald-700">{approved}</strong></div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
           {/* 7 Jenis Categories Grid */}
           <section className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">

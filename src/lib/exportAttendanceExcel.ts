@@ -488,7 +488,7 @@ export async function exportMonthlyAttendanceToExcel(params: {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `Absensi_${groupUnit.replace(/\s+/g, '_')}_${yearMonth}_${rangeMode === 'CYCLE_20_20' ? '20to20' : 'full'}.xlsx`;
+  a.download = `Absensi_${groupUnit.replace(/\s+/g, '_')}_${yearMonth}_${rangeMode === 'CYCLE_20_20' ? '21to20' : 'full'}.xlsx`;
   document.body.appendChild(a);
   a.click();
   a.remove();
