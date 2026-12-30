@@ -1591,7 +1591,7 @@ service cloud.firestore {
       function isValidMonthlyAttendance(data) {
         return data.keys().hasAll([
             'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
-            'records', 'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
+            'records', 'updatedBy', 'updatedByName', 'updatedAt'
           ])
           && data.keys().hasOnly([
             'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
@@ -1628,33 +1628,28 @@ service cloud.firestore {
           ))
           && (!('shiftOverrides' in data) || (data.shiftOverrides is map && data.shiftOverrides.size() <= 45))
           && (!('employeeAliases' in data) || (data.employeeAliases is map && data.employeeAliases.size() <= 150))
-          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1000))
+          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1500))
           && (!('approvalStatus' in data) || data.approvalStatus in [
             'DRAFT', 'PJ_SUBMITTED', 'ADMIN_VERIFIED', 'ADMIN_REJECTED', 'APPROVED', 'REJECTED'
           ])
-          && (!('pjApprovedBy' in data) || isValidId(data.pjApprovedBy))
+          && (!('pjApprovedBy' in data) || data.pjApprovedBy == '' || isValidId(data.pjApprovedBy))
           && (!('pjApprovedByName' in data) || (data.pjApprovedByName is string && data.pjApprovedByName.size() <= 120))
           && (!('pjApprovedByRole' in data) || (data.pjApprovedByRole is string && data.pjApprovedByRole.size() <= 60))
           && (!('pjApprovedAt' in data) || (data.pjApprovedAt is string && data.pjApprovedAt.size() <= 40))
-          && (!('pjNotes' in data) || (data.pjNotes is string && data.pjNotes.size() <= 1000))
-          && (!('adminVerifiedBy' in data) || isValidId(data.adminVerifiedBy))
+          && (!('pjNotes' in data) || (data.pjNotes is string && data.pjNotes.size() <= 1500))
+          && (!('adminVerifiedBy' in data) || data.adminVerifiedBy == '' || isValidId(data.adminVerifiedBy))
           && (!('adminVerifiedByName' in data) || (data.adminVerifiedByName is string && data.adminVerifiedByName.size() <= 120))
           && (!('adminVerifiedAt' in data) || (data.adminVerifiedAt is string && data.adminVerifiedAt.size() <= 40))
-          && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1000))
-          && (!('approvedBy' in data) || isValidId(data.approvedBy))
+          && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1500))
+          && (!('approvedBy' in data) || data.approvedBy == '' || isValidId(data.approvedBy))
           && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
           && (!('approvedByRole' in data) || (data.approvedByRole is string && data.approvedByRole.size() <= 60))
           && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40))
-          && (!('approvalNotes' in data) || (data.approvalNotes is string && data.approvalNotes.size() <= 1000))
+          && (!('approvalNotes' in data) || (data.approvalNotes is string && data.approvalNotes.size() <= 1500))
           && isValidId(data.updatedBy)
           && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
-          && data.createdAt is timestamp
+          && (!('createdAt' in data) || data.createdAt is timestamp)
           && data.updatedAt is timestamp;
-      }
-
-      function canEditMonthlyAttendance() {
-        return isAdminOrAdminStatistik()
-          || isPjOrWpj();
       }
 
       function isAssignedToAttendanceGroup(targetGroup) {
@@ -1690,87 +1685,59 @@ service cloud.firestore {
       allow create: if isValidId(sheetId)
         && isValidMonthlyAttendance(incoming())
         && incoming().updatedBy == request.auth.uid
-        && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
+        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
         && (
-          (canEditMonthlyAttendance() && isAssignedToAttendanceGroup(incoming().groupUnit) && (!('approvalStatus' in incoming()) || incoming().approvalStatus in ['DRAFT', 'PJ_SUBMITTED']))
-          || (canApproveMonthlyAttendance() && incoming().approvalStatus in ['APPROVED', 'REJECTED'] && incoming().approvedBy == request.auth.uid)
+          isAdminOrAdminStatistik()
+          || (
+            isPjOrWpj()
+            && isAssignedToAttendanceGroup(incoming().groupUnit)
+            && (!('approvalStatus' in incoming()) || incoming().approvalStatus in ['DRAFT', 'PJ_SUBMITTED'])
+          )
+          || (
+            canApproveMonthlyAttendance()
+            && incoming().approvalStatus in ['APPROVED', 'REJECTED']
+            && incoming().approvedBy == request.auth.uid
+          )
         );
       allow update: if isValidId(sheetId)
         && isValidMonthlyAttendance(incoming())
         && incoming().yearMonth == existing().yearMonth
         && incoming().groupUnit == existing().groupUnit
-        && incoming().createdAt == existing().createdAt
+        && (!('createdAt' in existing()) || incoming().createdAt == existing().createdAt)
         && incoming().updatedBy == request.auth.uid
         && incoming().updatedAt == request.time
         && (
-          // Stage 1: Edit draft data (only when unlocked: DRAFT / ADMIN_REJECTED / REJECTED; PJ/WPJ isolated to own group, Admin full access)
-          (
-            canEditMonthlyAttendance()
+          // Admin & Admin Statistik: full access on ALL groups + REGULER (edit, verify, reject, Portal Perbaikan on ANY locked sheet)
+          isAdminOrAdminStatistik()
+          // PJ / WPJ: edit & save DRAFT on unlocked sheets for their own group
+          || (
+            isPjOrWpj()
             && isAssignedToAttendanceGroup(existing().groupUnit)
             && isExistingEditable()
             && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT')
           )
-          // Stage 1 -> 2: PJ approves & locks sheet for Admin verification
+          // PJ / WPJ: approve & lock sheet (Stage 1 -> 2) for their own group
           || (
-            canEditMonthlyAttendance()
+            isPjOrWpj()
             && isAssignedToAttendanceGroup(existing().groupUnit)
             && isExistingEditable()
             && incoming().approvalStatus == 'PJ_SUBMITTED'
             && incoming().pjApprovedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'approvalStatus', 'pjApprovedBy', 'pjApprovedByName',
-              'pjApprovedByRole', 'pjApprovedAt', 'pjNotes',
-              'updatedBy', 'updatedByName', 'updatedAt'
-            ])
           )
-          // Stage 2 -> 3 (or back to 1): Admin verifies (forward to Supervisor) or rejects (auto-unlock for PJ)
-          || (
-            isAdminOrAdminStatistik()
-            && existing().approvalStatus == 'PJ_SUBMITTED'
-            && incoming().approvalStatus in ['ADMIN_VERIFIED', 'ADMIN_REJECTED']
-            && incoming().adminVerifiedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'approvalStatus', 'adminVerifiedBy', 'adminVerifiedByName',
-              'adminVerifiedAt', 'adminNotes',
-              'updatedBy', 'updatedByName', 'updatedAt'
-            ])
-          )
-          // Stage 3 -> 4 (or back to 1): Supervisor final ACC or return for revision
+          // Supervisor: final ACC or return for revision (Stage 3 -> 4)
           || (
             canApproveMonthlyAttendance()
             && existing().approvalStatus == 'ADMIN_VERIFIED'
             && incoming().approvalStatus in ['APPROVED', 'REJECTED']
             && incoming().approvedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'approvalStatus', 'approvedBy', 'approvedByName',
-              'approvedByRole', 'approvedAt', 'approvalNotes',
-              'updatedBy', 'updatedByName', 'updatedAt'
-            ])
           )
-          // Portal Perbaikan (Repair Portal): Admin unlocks any locked sheet back to DRAFT
-          || (
-            isAdminOrAdminStatistik()
-            && isExistingLocked()
-            && incoming().approvalStatus == 'DRAFT'
-            && incoming().adminVerifiedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'approvalStatus', 'adminVerifiedBy', 'adminVerifiedByName',
-              'adminVerifiedAt', 'adminNotes',
-              'updatedBy', 'updatedByName', 'updatedAt'
-            ])
-          )
-          // Portal Perbaikan (Repair Portal): Supervisor unlocks any locked sheet back to DRAFT
+          // Supervisor Portal Perbaikan: unlock ANY locked sheet back to DRAFT
           || (
             canApproveMonthlyAttendance()
             && isExistingLocked()
             && incoming().approvalStatus == 'DRAFT'
             && incoming().approvedBy == request.auth.uid
-            && incoming().diff(existing()).affectedKeys().hasOnly([
-              'approvalStatus', 'approvedBy', 'approvedByName',
-              'approvedByRole', 'approvedAt', 'approvalNotes',
-              'updatedBy', 'updatedByName', 'updatedAt'
-            ])
           )
         );
       allow delete: if isValidId(sheetId) && isAdminOrAdminStatistik();

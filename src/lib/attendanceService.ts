@@ -5,7 +5,7 @@ import {
   setDoc,
   updateDoc,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from './firebase';
+import { auth, db, handleFirestoreError, OperationType } from './firebase';
 import { recordActivityLog } from './dbService';
 import {
   ORG_ID,
@@ -28,9 +28,18 @@ function throwFriendlyAttendanceWriteError(
 ): never {
   const code = (error as { code?: string })?.code || '';
   const msg = error instanceof Error ? error.message : String(error);
+  console.error('[AttendanceWriteError]', {
+    path,
+    actionLabel,
+    groupUnit,
+    code,
+    msg,
+    uid: auth.currentUser?.uid || null,
+    email: auth.currentUser?.email || null,
+  });
   if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
     throw new Error(
-      `Tidak dapat ${actionLabel} absensi ${groupUnit}. Pastikan: (1) status lembar sesuai tahap saat ini (belum dikunci/diubah oleh pengguna lain), (2) akun ID karyawan Anda sudah tersinkronisasi di Pengaturan → Sinkronkan ID Karyawan, dan (3) peran serta unit grup Anda memiliki akses untuk ${groupUnit}.`
+      `Tidak dapat ${actionLabel} absensi ${groupUnit} (${code || 'permission-denied'}). Pastikan: (1) status lembar sesuai tahap saat ini, (2) akun ID karyawan sudah tersinkronisasi di Pengaturan → Sinkronkan ID Karyawan, dan (3) peran serta unit grup Anda memiliki akses untuk ${groupUnit}.`
     );
   }
   handleFirestoreError(error, OperationType.WRITE, path);
@@ -207,15 +216,19 @@ export async function saveMonthlyAttendanceSheet(params: {
       });
     }
 
-    await recordActivityLog({
-      userId: params.actor.uid,
-      userName: params.actor.name,
-      userRole: params.actor.role,
-      action: existing.exists() ? 'UPDATE_ATTENDANCE' : 'CREATE_ATTENDANCE',
-      module: 'gmgp_docs',
-      targetId: id,
-      details: `Memperbarui Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}`,
-    });
+    try {
+      await recordActivityLog({
+        userId: params.actor.uid,
+        userName: params.actor.name,
+        userRole: params.actor.role,
+        action: existing.exists() ? 'UPDATE_ATTENDANCE' : 'CREATE_ATTENDANCE',
+        module: 'gmgp_docs',
+        targetId: id,
+        details: `Memperbarui Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}`,
+      });
+    } catch (logErr) {
+      console.warn('[AttendanceLog] Non-blocking log error:', logErr);
+    }
 
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
@@ -269,15 +282,19 @@ export async function submitMonthlyAttendanceByPj(params: {
       });
     }
 
-    await recordActivityLog({
-      userId: params.actor.uid,
-      userName: params.actor.name,
-      userRole: params.actor.role,
-      action: 'PJ_SUBMIT_ATTENDANCE',
-      module: 'gmgp_docs',
-      targetId: id,
-      details: `PJ menyetujui & mengunci Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth} untuk verifikasi Admin${safeNote ? ` — ${safeNote}` : ''}`,
-    });
+    try {
+      await recordActivityLog({
+        userId: params.actor.uid,
+        userName: params.actor.name,
+        userRole: params.actor.role,
+        action: 'PJ_SUBMIT_ATTENDANCE',
+        module: 'gmgp_docs',
+        targetId: id,
+        details: `PJ menyetujui & mengunci Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth} untuk verifikasi Admin${safeNote ? ` — ${safeNote}` : ''}`,
+      });
+    } catch (logErr) {
+      console.warn('[AttendanceLog] Non-blocking log error:', logErr);
+    }
 
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
@@ -317,22 +334,26 @@ export async function verifyMonthlyAttendanceByAdmin(params: {
     }
     await updateDoc(ref, payload);
 
-    await recordActivityLog({
-      userId: params.actor.uid,
-      userName: params.actor.name,
-      userRole: params.actor.role,
-      action:
-        params.decision === 'ADMIN_VERIFIED'
-          ? 'ADMIN_VERIFY_ATTENDANCE'
-          : 'ADMIN_REJECT_ATTENDANCE',
-      module: 'gmgp_docs',
-      targetId: id,
-      details: `${
-        params.decision === 'ADMIN_VERIFIED'
-          ? 'Admin memverifikasi & meneruskan ke Supervisor'
-          : 'Admin menolak & membuka kembali portal revisi PJ untuk'
-      } Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
-    });
+    try {
+      await recordActivityLog({
+        userId: params.actor.uid,
+        userName: params.actor.name,
+        userRole: params.actor.role,
+        action:
+          params.decision === 'ADMIN_VERIFIED'
+            ? 'ADMIN_VERIFY_ATTENDANCE'
+            : 'ADMIN_REJECT_ATTENDANCE',
+        module: 'gmgp_docs',
+        targetId: id,
+        details: `${
+          params.decision === 'ADMIN_VERIFIED'
+            ? 'Admin memverifikasi & meneruskan ke Supervisor'
+            : 'Admin menolak & membuka kembali portal revisi PJ untuk'
+        } Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
+      });
+    } catch (logErr) {
+      console.warn('[AttendanceLog] Non-blocking log error:', logErr);
+    }
 
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
@@ -375,15 +396,19 @@ export async function decideMonthlyAttendanceApproval(params: {
     }
     await updateDoc(ref, approvalPayload);
 
-    await recordActivityLog({
-      userId: params.actor.uid,
-      userName: params.actor.name,
-      userRole: params.actor.role,
-      action: params.decision === 'APPROVED' ? 'ACC_ATTENDANCE' : 'REJECT_ATTENDANCE',
-      module: 'gmgp_docs',
-      targetId: id,
-      details: `${params.decision === 'APPROVED' ? 'Menyetujui (ACC Final)' : 'Mengembalikan untuk revisi'} Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
-    });
+    try {
+      await recordActivityLog({
+        userId: params.actor.uid,
+        userName: params.actor.name,
+        userRole: params.actor.role,
+        action: params.decision === 'APPROVED' ? 'ACC_ATTENDANCE' : 'REJECT_ATTENDANCE',
+        module: 'gmgp_docs',
+        targetId: id,
+        details: `${params.decision === 'APPROVED' ? 'Menyetujui (ACC Final)' : 'Mengembalikan untuk revisi'} Absensi Bulanan ${params.groupUnit} siklus ${params.yearMonth}${safeNote ? ` — ${safeNote}` : ''}`,
+      });
+    } catch (logErr) {
+      console.warn('[AttendanceLog] Non-blocking log error:', logErr);
+    }
 
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
@@ -408,7 +433,10 @@ export async function reopenMonthlyAttendanceForRevision(params: {
   const ref = doc(db, COLLECTION, id);
   const path = `${COLLECTION}/${id}`;
   const nowIso = new Date().toISOString();
-  const safeReason = sanitizeText(params.reason || 'Portal perbaikan dibuka untuk koreksi absensi', 1000);
+  const safeReason = sanitizeText(
+    params.reason || 'Portal perbaikan dibuka untuk koreksi absensi',
+    950
+  );
 
   const payload =
     params.actorType === 'ADMIN'
@@ -441,15 +469,19 @@ export async function reopenMonthlyAttendanceForRevision(params: {
     }
     await updateDoc(ref, payload);
 
-    await recordActivityLog({
-      userId: params.actor.uid,
-      userName: params.actor.name,
-      userRole: params.actor.role,
-      action: 'REOPEN_ATTENDANCE',
-      module: 'gmgp_docs',
-      targetId: id,
-      details: `${params.actorType === 'ADMIN' ? 'Admin' : 'Supervisor'} membuka Portal Perbaikan Absensi ${params.groupUnit} siklus ${params.yearMonth} — ${safeReason}`,
-    });
+    try {
+      await recordActivityLog({
+        userId: params.actor.uid,
+        userName: params.actor.name,
+        userRole: params.actor.role,
+        action: 'REOPEN_ATTENDANCE',
+        module: 'gmgp_docs',
+        targetId: id,
+        details: `${params.actorType === 'ADMIN' ? 'Admin' : 'Supervisor'} membuka Portal Perbaikan Absensi ${params.groupUnit} siklus ${params.yearMonth} — ${safeReason}`,
+      });
+    } catch (logErr) {
+      console.warn('[AttendanceLog] Non-blocking log error:', logErr);
+    }
 
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
