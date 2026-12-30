@@ -21,35 +21,100 @@ import {
   stripLegacyShiftSundays,
   type AttendanceGroup,
 } from './attendanceUtils';
+import { extractEmployeeDocIdFromEmail } from './employeeAuth';
 
 const COLLECTION = 'monthly_attendance';
 
-function throwFriendlyAttendanceWriteError(
+async function throwFriendlyAttendanceWriteError(
   error: unknown,
   path: string,
   actionLabel: string,
   groupUnit: AttendanceGroup,
-  extra?: { actorRole?: string; actorType?: string; sheetStatus?: string }
-): never {
+  extra?: { op?: 'create' | 'update'; actorRole?: string; actorType?: string; sheetStatus?: string }
+): Promise<never> {
   const code = (error as { code?: string })?.code || '';
   const msg = error instanceof Error ? error.message : String(error);
-  console.error('[AttendanceWriteError]', {
+  const currentUser = auth.currentUser;
+  const diag: Record<string, unknown> = {
     path,
+    op: extra?.op || null,
     actionLabel,
     groupUnit,
     code,
     msg,
-    uid: auth.currentUser?.uid || null,
-    email: auth.currentUser?.email || null,
+    uid: currentUser?.uid || null,
+    email: currentUser?.email || null,
     actorRole: extra?.actorRole || null,
     actorType: extra?.actorType || null,
     sheetStatus: extra?.sheetStatus || null,
-  });
+  };
+
+  if (currentUser && (code === 'permission-denied' || msg.includes('Missing or insufficient permissions'))) {
+    const empDocId = extractEmployeeDocIdFromEmail(currentUser.email);
+    const [tokenRes, userSnap, dirSnap, sheetSnap] = await Promise.allSettled([
+      currentUser.getIdTokenResult(),
+      getDoc(doc(db, 'users', currentUser.uid)),
+      empDocId ? getDoc(doc(db, 'employee_auth_directory', empDocId)) : Promise.resolve(null),
+      getDoc(doc(db, path)),
+    ]);
+    if (tokenRes.status === 'fulfilled') {
+      diag.provider = tokenRes.value.signInProvider;
+      diag.emailVerified = tokenRes.value.claims?.email_verified ?? false;
+    }
+    if (userSnap.status === 'fulfilled' && userSnap.value?.exists()) {
+      const ud = userSnap.value.data();
+      diag.dbUserRole = ud?.role ?? null;
+      diag.dbUserStatus = ud?.status ?? null;
+    } else {
+      diag.dbUserExists = false;
+    }
+    if (dirSnap.status === 'fulfilled' && dirSnap.value && dirSnap.value.exists()) {
+      const dd = dirSnap.value.data();
+      diag.dirRole = dd?.defaultRole ?? null;
+      diag.dirGroup = dd?.groupUnit ?? null;
+      diag.dirStatus = dd?.status ?? null;
+    } else if (empDocId) {
+      diag.dirExists = false;
+    }
+    if (sheetSnap.status === 'fulfilled' && sheetSnap.value?.exists()) {
+      const sd = sheetSnap.value.data();
+      diag.sheetExists = true;
+      diag.sheetStatus = sd?.approvalStatus ?? 'MISSING';
+      diag.sheetOrg = sd?.organizationId ?? 'MISSING';
+      diag.sheetYm = sd?.yearMonth ?? 'MISSING';
+      diag.sheetGroup = sd?.groupUnit ?? 'MISSING';
+    } else {
+      diag.sheetExists = false;
+    }
+  }
+
+  console.error('[AttendanceWriteError]', JSON.stringify(diag));
   if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
-    const roleHint = extra?.actorRole ? ` · Peran aktif: ${extra.actorRole}` : '';
-    const statusHint = extra?.sheetStatus ? ` · Status lembar: ${extra.sheetStatus}` : '';
+    const anomalies: string[] = [];
+    if (diag.sheetExists === true && diag.sheetOrg !== ORG_ID) {
+      anomalies.push(`org=${diag.sheetOrg}`);
+    }
+    if (diag.sheetExists === true && typeof diag.sheetYm === 'string' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(diag.sheetYm)) {
+      anomalies.push(`ym=${diag.sheetYm}`);
+    }
+    if (extra?.op && diag.uid && extra?.actorRole && !diag.dbUserRole) {
+      anomalies.push('noUserDoc');
+    }
+    if (diag.dirExists === false) {
+      anomalies.push('noDirDoc');
+    }
+    const summary = [
+      extra?.op ? `op=${extra.op}` : '',
+      diag.dbUserRole ? `user=${diag.dbUserRole}/${diag.dbUserStatus}` : '',
+      diag.dirRole || diag.dirGroup ? `dir=${diag.dirRole || '-'}/${diag.dirGroup || '-'}/${diag.dirStatus || '-'}` : '',
+      diag.sheetExists === true ? `sheet=${diag.sheetStatus}/${diag.sheetGroup}` : diag.sheetExists === false ? 'sheet=NEW' : '',
+      diag.provider ? `prov=${diag.provider}` : '',
+      ...anomalies,
+    ]
+      .filter(Boolean)
+      .join(' · ');
     throw new Error(
-      `Tidak dapat ${actionLabel} absensi ${groupUnit} (${code || 'permission-denied'}${roleHint}${statusHint}). Pastikan: (1) status lembar sesuai tahap saat ini, (2) ID karyawan sudah disinkronkan di Pengaturan → Sinkronkan ID Karyawan, dan (3) peran serta unit grup Anda memiliki akses untuk ${groupUnit}.`
+      `Tidak dapat ${actionLabel} absensi ${groupUnit} (${code || 'permission-denied'}${summary ? ` · ${summary}` : ''}).`
     );
   }
   handleFirestoreError(error, OperationType.WRITE, path);
@@ -216,8 +281,10 @@ export async function saveMonthlyAttendanceSheet(params: {
     updatedAt: serverTimestamp(),
   };
 
+  let op: 'create' | 'update' = 'update';
   try {
     const existing = await getDoc(ref);
+    op = existing.exists() ? 'update' : 'create';
     if (existing.exists()) {
       await updateDoc(ref, payloadBase);
     } else {
@@ -244,7 +311,8 @@ export async function saveMonthlyAttendanceSheet(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    throwFriendlyAttendanceWriteError(error, path, 'menyimpan perubahan', params.groupUnit, {
+    return await throwFriendlyAttendanceWriteError(error, path, 'menyimpan perubahan', params.groupUnit, {
+      op,
       actorRole: params.actor.role,
     });
   }
@@ -274,8 +342,10 @@ export async function submitMonthlyAttendanceByPj(params: {
     updatedAt: serverTimestamp(),
   };
 
+  let op: 'create' | 'update' = 'update';
   try {
     const existing = await getDoc(ref);
+    op = existing.exists() ? 'update' : 'create';
     if (existing.exists()) {
       await updateDoc(ref, payload);
     } else {
@@ -312,7 +382,8 @@ export async function submitMonthlyAttendanceByPj(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    throwFriendlyAttendanceWriteError(error, path, 'menyetujui & mengajukan', params.groupUnit, {
+    return await throwFriendlyAttendanceWriteError(error, path, 'menyetujui & mengajukan', params.groupUnit, {
+      op,
       actorRole: params.actor.role,
     });
   }
@@ -373,7 +444,8 @@ export async function verifyMonthlyAttendanceByAdmin(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    throwFriendlyAttendanceWriteError(error, path, 'memproses verifikasi Admin', params.groupUnit, {
+    return await throwFriendlyAttendanceWriteError(error, path, 'memproses verifikasi Admin', params.groupUnit, {
+      op: 'update',
       actorRole: params.actor.role,
     });
   }
@@ -430,7 +502,8 @@ export async function decideMonthlyAttendanceApproval(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    throwFriendlyAttendanceWriteError(error, path, 'memproses ACC Supervisor', params.groupUnit, {
+    return await throwFriendlyAttendanceWriteError(error, path, 'memproses ACC Supervisor', params.groupUnit, {
+      op: 'update',
       actorRole: params.actor.role,
     });
   }
@@ -507,7 +580,8 @@ export async function reopenMonthlyAttendanceForRevision(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    throwFriendlyAttendanceWriteError(error, path, 'membuka Portal Perbaikan', params.groupUnit, {
+    return await throwFriendlyAttendanceWriteError(error, path, 'membuka Portal Perbaikan', params.groupUnit, {
+      op: 'update',
       actorRole: params.actor.role,
       actorType: params.actorType,
       sheetStatus: existingStatus || undefined,

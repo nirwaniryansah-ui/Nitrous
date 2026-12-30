@@ -731,7 +731,6 @@ export function MonthlyAttendancePanel({
       await loadRosterAndSheet();
     } catch (err: any) {
       const msg = err?.message || tr('Gagal menyimpan absensi bulanan.', '保存月度考勤失败。');
-      await loadRosterAndSheet();
       setErrorMsg(msg);
     } finally {
       setSaving(false);

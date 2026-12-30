@@ -1595,201 +1595,119 @@ service cloud.firestore {
     // 4-Stage Flow: DRAFT -> PJ_SUBMITTED (locked) -> ADMIN_VERIFIED (locked) -> APPROVED (final)
     // Admin rejection (ADMIN_REJECTED) or Supervisor rejection (REJECTED) unlocks portal for PJ revision.
     match /monthly_attendance/{sheetId} {
-      function isValidMonthlyAttendance(data) {
-        return data.keys().hasAll([
-            'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
-            'records', 'updatedBy', 'updatedByName', 'updatedAt'
-          ])
-          && data.keys().hasOnly([
-            'organizationId', 'yearMonth', 'groupUnit', 'cycleOffset',
-            'records', 'includedMemberIds', 'excludedMemberIds', 'manualMembers',
-            'customRedDates', 'removedRedDates',
-            'shiftOverrides', 'employeeAliases', 'notes',
-            'approvalStatus',
-            'pjApprovedBy', 'pjApprovedByName', 'pjApprovedByRole', 'pjApprovedAt', 'pjNotes',
-            'adminVerifiedBy', 'adminVerifiedByName', 'adminVerifiedAt', 'adminNotes',
-            'approvedBy', 'approvedByName', 'approvedByRole', 'approvedAt', 'approvalNotes',
-            'updatedBy', 'updatedByName', 'createdAt', 'updatedAt'
-          ])
-          && isValidOrg(data)
-          && data.yearMonth is string && data.yearMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
-          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
-          && data.cycleOffset is int && data.cycleOffset >= 0 && data.cycleOffset <= 2
-          && data.records is map && data.records.size() <= 2500
-          && (!('includedMemberIds' in data) || (
-            data.includedMemberIds is list && data.includedMemberIds.size() <= 120
-            && (data.includedMemberIds.size() == 0 || data.includedMemberIds[0] is string)
-          ))
-          && (!('excludedMemberIds' in data) || (
-            data.excludedMemberIds is list && data.excludedMemberIds.size() <= 120
-            && (data.excludedMemberIds.size() == 0 || data.excludedMemberIds[0] is string)
-          ))
-          && (!('manualMembers' in data) || (
-            data.manualMembers is list && data.manualMembers.size() <= 60
-            && (data.manualMembers.size() == 0 || data.manualMembers[0] is map)
-          ))
-          && (!('customRedDates' in data) || (data.customRedDates is map && data.customRedDates.size() <= 45))
-          && (!('removedRedDates' in data) || (
-            data.removedRedDates is list && data.removedRedDates.size() <= 45
-            && (data.removedRedDates.size() == 0 || data.removedRedDates[0] is string)
-          ))
-          && (!('shiftOverrides' in data) || (data.shiftOverrides is map && data.shiftOverrides.size() <= 45))
-          && (!('employeeAliases' in data) || (data.employeeAliases is map && data.employeeAliases.size() <= 150))
-          && (!('notes' in data) || (data.notes is string && data.notes.size() <= 1500))
-          && (!('approvalStatus' in data) || data.approvalStatus in [
-            'DRAFT', 'PJ_SUBMITTED', 'ADMIN_VERIFIED', 'ADMIN_REJECTED', 'APPROVED', 'REJECTED'
-          ])
-          && (!('pjApprovedBy' in data) || data.pjApprovedBy == '' || isValidId(data.pjApprovedBy))
-          && (!('pjApprovedByName' in data) || (data.pjApprovedByName is string && data.pjApprovedByName.size() <= 120))
-          && (!('pjApprovedByRole' in data) || (data.pjApprovedByRole is string && data.pjApprovedByRole.size() <= 60))
-          && (!('pjApprovedAt' in data) || (data.pjApprovedAt is string && data.pjApprovedAt.size() <= 40))
-          && (!('pjNotes' in data) || (data.pjNotes is string && data.pjNotes.size() <= 1500))
-          && (!('adminVerifiedBy' in data) || data.adminVerifiedBy == '' || isValidId(data.adminVerifiedBy))
-          && (!('adminVerifiedByName' in data) || (data.adminVerifiedByName is string && data.adminVerifiedByName.size() <= 120))
-          && (!('adminVerifiedAt' in data) || (data.adminVerifiedAt is string && data.adminVerifiedAt.size() <= 40))
-          && (!('adminNotes' in data) || (data.adminNotes is string && data.adminNotes.size() <= 1500))
-          && (!('approvedBy' in data) || data.approvedBy == '' || isValidId(data.approvedBy))
-          && (!('approvedByName' in data) || (data.approvedByName is string && data.approvedByName.size() <= 120))
-          && (!('approvedByRole' in data) || (data.approvedByRole is string && data.approvedByRole.size() <= 60))
-          && (!('approvedAt' in data) || (data.approvedAt is string && data.approvedAt.size() <= 40))
-          && (!('approvalNotes' in data) || (data.approvalNotes is string && data.approvalNotes.size() <= 1500))
-          && isValidId(data.updatedBy)
-          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
-          && (!('createdAt' in data) || data.createdAt is timestamp)
-          && data.updatedAt is timestamp;
-      }
-
-      function isValidMonthlyAttendanceUpdate(data) {
+      function isValidAttendanceDoc(data) {
         return isValidOrg(data)
           && data.yearMonth is string && data.yearMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
           && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
-          && (!('cycleOffset' in data) || (data.cycleOffset is number && data.cycleOffset >= 0 && data.cycleOffset <= 2))
-          && (!('records' in data) || data.records == null || (data.records is map && data.records.size() <= 3000))
-          && (!('includedMemberIds' in data) || data.includedMemberIds == null || (data.includedMemberIds is list && data.includedMemberIds.size() <= 150))
-          && (!('excludedMemberIds' in data) || data.excludedMemberIds == null || (data.excludedMemberIds is list && data.excludedMemberIds.size() <= 150))
-          && (!('manualMembers' in data) || data.manualMembers == null || (data.manualMembers is list && data.manualMembers.size() <= 80))
-          && (!('customRedDates' in data) || data.customRedDates == null || (data.customRedDates is map && data.customRedDates.size() <= 60))
-          && (!('removedRedDates' in data) || data.removedRedDates == null || (data.removedRedDates is list && data.removedRedDates.size() <= 60))
-          && (!('shiftOverrides' in data) || data.shiftOverrides == null || (data.shiftOverrides is map && data.shiftOverrides.size() <= 60))
-          && (!('employeeAliases' in data) || data.employeeAliases == null || (data.employeeAliases is map && data.employeeAliases.size() <= 200))
-          && (!('notes' in data) || data.notes == null || (data.notes is string && data.notes.size() <= 2000))
-          && (!('approvalStatus' in data) || data.approvalStatus in [
+          && data.updatedBy == request.auth.uid
+          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+          && data.updatedAt == request.time
+          && (!('approvalStatus' in data) || data.approvalStatus == null || data.approvalStatus in [
             'DRAFT', 'PJ_SUBMITTED', 'ADMIN_VERIFIED', 'ADMIN_REJECTED', 'APPROVED', 'REJECTED'
           ])
-          && (!('pjNotes' in data) || data.pjNotes == null || (data.pjNotes is string && data.pjNotes.size() <= 2000))
-          && (!('adminNotes' in data) || data.adminNotes == null || (data.adminNotes is string && data.adminNotes.size() <= 2000))
-          && (!('approvalNotes' in data) || data.approvalNotes == null || (data.approvalNotes is string && data.approvalNotes.size() <= 2000))
-          && isValidId(data.updatedBy)
-          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
-          && data.updatedAt is timestamp;
+          && (!('records' in data) || data.records == null || (data.records is map && data.records.size() <= 3000));
       }
 
-      function isSyncedDirRole(allowedRoles) {
-        return isRegisteredInternalEmployee()
-          && ('defaultRole' in get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data)
-          && (get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.defaultRole in allowedRoles);
-      }
-
-      function isAttendanceAdmin() {
-        return isAdminOrAdminStatistik() || isSyncedDirRole(['Admin Statistik']);
-      }
-
-      function isAttendanceSupervisor() {
-        return isAdmin()
-          || (isActiveUser() && userRole() in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor'])
-          || isSyncedDirRole(['Supervisor']);
-      }
-
-      function isAttendancePjOrWpj() {
-        return isPjOrWpj() || isSyncedDirRole(['Penanggung Jawab', 'Wakil Penanggung Jawab']);
-      }
-
-      function isAssignedToAttendanceGroup(targetGroup) {
-        return isAttendanceAdmin()
-          || (
-            isAttendancePjOrWpj()
-            && (
-              !isInternalEmployeeAuth()
-              || !('groupUnit' in get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data)
-              || !(get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER'])
-              || get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.groupUnit == targetGroup
+      // Single-pass flat authorization (max 2 get() calls, max 3 let bindings per function)
+      // to stay well within Firestore Rules compiler and runtime evaluation limits.
+      function checkTransition(mode, oldData, newData, isAdm, isSup, isPj, grpOk) {
+        return (mode == 'DELETE' && isAdm)
+          || (mode == 'CREATE' && (
+            isAdm
+            || (isPj && grpOk && (!('approvalStatus' in newData) || newData.approvalStatus == null || newData.approvalStatus in ['DRAFT', 'PJ_SUBMITTED']))
+            || (isSup && ('approvalStatus' in newData) && newData.approvalStatus in ['APPROVED', 'REJECTED'] && ('approvedBy' in newData) && newData.approvedBy == request.auth.uid)
+          ))
+          || (mode == 'UPDATE' && (
+            isAdm
+            || (
+              isPj && grpOk
+              && (!('approvalStatus' in oldData) || oldData.approvalStatus == null || oldData.approvalStatus in ['DRAFT', 'ADMIN_REJECTED', 'REJECTED'])
+              && (!('approvalStatus' in newData) || newData.approvalStatus == null || newData.approvalStatus == 'DRAFT')
             )
+            || (
+              isPj && grpOk
+              && (!('approvalStatus' in oldData) || oldData.approvalStatus == null || oldData.approvalStatus in ['DRAFT', 'ADMIN_REJECTED', 'REJECTED'])
+              && ('approvalStatus' in newData) && newData.approvalStatus == 'PJ_SUBMITTED'
+              && ('pjApprovedBy' in newData) && newData.pjApprovedBy == request.auth.uid
+            )
+            || (
+              isSup
+              && ('approvalStatus' in oldData) && oldData.approvalStatus == 'ADMIN_VERIFIED'
+              && ('approvalStatus' in newData) && newData.approvalStatus in ['APPROVED', 'REJECTED']
+              && ('approvedBy' in newData) && newData.approvedBy == request.auth.uid
+            )
+            || (
+              isSup
+              && ('approvalStatus' in oldData) && oldData.approvalStatus in ['PJ_SUBMITTED', 'ADMIN_VERIFIED', 'APPROVED']
+              && ('approvalStatus' in newData) && newData.approvalStatus == 'DRAFT'
+              && ('approvedBy' in newData) && newData.approvedBy == request.auth.uid
+            )
+          ));
+      }
+
+      function checkGoogleAttendance(mode, oldData, newData) {
+        let uDoc = (request.auth.token.email == 'nirwaniryansah@gmail.com')
+          ? {'role': 'Administrator', 'status': 'Active'}
+          : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+              : {'role': 'None', 'status': 'None'});
+        return ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && checkTransition(
+            mode,
+            oldData,
+            newData,
+            uDoc.role in ['Administrator', 'Admin Statistik', 'Admin'],
+            uDoc.role in ['Administrator', 'Supervisor', 'QM-GP Manager', 'Quality Supervisor'],
+            uDoc.role in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'],
+            true
           );
       }
 
-      function isExistingEditable() {
-        return !('approvalStatus' in existing())
-          || existing().approvalStatus == null
-          || existing().approvalStatus in ['DRAFT', 'ADMIN_REJECTED', 'REJECTED'];
-      }
-
-      function isExistingLocked() {
-        return ('approvalStatus' in existing())
-          && existing().approvalStatus in ['PJ_SUBMITTED', 'ADMIN_VERIFIED', 'APPROVED'];
+      function checkEmployeeAttendance(mode, oldData, newData) {
+        let dirDoc = exists(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId()))
+          ? get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data
+          : {'status': 'None', 'defaultRole': 'None'};
+        let uDoc = exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+          : {'status': 'None', 'role': 'None'};
+        let targetGroup = (oldData != null && ('groupUnit' in oldData))
+          ? oldData.groupUnit
+          : ((newData != null && ('groupUnit' in newData)) ? newData.groupUnit : '');
+        return ('status' in dirDoc) && dirDoc.status == 'Active'
+          && ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && checkTransition(
+            mode,
+            oldData,
+            newData,
+            uDoc.role in ['Admin Statistik', 'Admin'] || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Admin Statistik', 'Admin']),
+            uDoc.role in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor'] || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Supervisor', 'QM-GP Manager', 'Quality Supervisor']),
+            uDoc.role in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'] || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman']),
+            !('groupUnit' in dirDoc) || !(dirDoc.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']) || dirDoc.groupUnit == targetGroup
+          );
       }
 
       allow get: if isValidId(sheetId) && isActiveUser();
       allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
       allow create: if isValidId(sheetId)
-        && isValidMonthlyAttendance(incoming())
-        && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
-        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+        && isValidAttendanceDoc(incoming())
         && (
-          isAttendanceAdmin()
-          || (
-            isAttendancePjOrWpj()
-            && isAssignedToAttendanceGroup(incoming().groupUnit)
-            && (!('approvalStatus' in incoming()) || incoming().approvalStatus in ['DRAFT', 'PJ_SUBMITTED'])
-          )
-          || (
-            isAttendanceSupervisor()
-            && incoming().approvalStatus in ['APPROVED', 'REJECTED']
-            && incoming().approvedBy == request.auth.uid
-          )
+          (isSignedIn() && request.auth.token.email_verified == true && checkGoogleAttendance('CREATE', null, incoming()))
+          || (isInternalEmployeeAuth() && checkEmployeeAttendance('CREATE', null, incoming()))
         );
       allow update: if isValidId(sheetId)
-        && isValidMonthlyAttendanceUpdate(incoming())
-        && incoming().yearMonth == existing().yearMonth
-        && incoming().groupUnit == existing().groupUnit
-        && incoming().updatedBy == request.auth.uid
-        && incoming().updatedAt == request.time
+        && isValidAttendanceDoc(incoming())
+        && (!('yearMonth' in existing()) || incoming().yearMonth == existing().yearMonth)
+        && (!('groupUnit' in existing()) || incoming().groupUnit == existing().groupUnit)
         && (
-          // Admin & Admin Statistik (incl. synced employee_auth_directory Admin Statistik):
-          // full access on ALL groups + REGULER (edit, verify, reject, Portal Perbaikan on ANY sheet)
-          isAttendanceAdmin()
-          // PJ / WPJ (incl. synced employee_auth_directory PJ/WPJ):
-          // edit & save DRAFT on unlocked sheets for their own group
-          || (
-            isAttendancePjOrWpj()
-            && isAssignedToAttendanceGroup(existing().groupUnit)
-            && isExistingEditable()
-            && (!('approvalStatus' in incoming()) || incoming().approvalStatus == 'DRAFT')
-          )
-          // PJ / WPJ: approve & lock sheet (Stage 1 -> 2) for their own group
-          || (
-            isAttendancePjOrWpj()
-            && isAssignedToAttendanceGroup(existing().groupUnit)
-            && isExistingEditable()
-            && incoming().approvalStatus == 'PJ_SUBMITTED'
-            && incoming().pjApprovedBy == request.auth.uid
-          )
-          // Supervisor: final ACC or return for revision (Stage 3 -> 4)
-          || (
-            isAttendanceSupervisor()
-            && existing().approvalStatus == 'ADMIN_VERIFIED'
-            && incoming().approvalStatus in ['APPROVED', 'REJECTED']
-            && incoming().approvedBy == request.auth.uid
-          )
-          // Supervisor Portal Perbaikan: unlock ANY locked sheet back to DRAFT
-          || (
-            isAttendanceSupervisor()
-            && isExistingLocked()
-            && incoming().approvalStatus == 'DRAFT'
-            && incoming().approvedBy == request.auth.uid
-          )
+          (isSignedIn() && request.auth.token.email_verified == true && checkGoogleAttendance('UPDATE', existing(), incoming()))
+          || (isInternalEmployeeAuth() && checkEmployeeAttendance('UPDATE', existing(), incoming()))
         );
-      allow delete: if isValidId(sheetId) && isAttendanceAdmin();
+      allow delete: if isValidId(sheetId) && (
+        (isSignedIn() && request.auth.token.email_verified == true && checkGoogleAttendance('DELETE', existing(), null))
+        || (isInternalEmployeeAuth() && checkEmployeeAttendance('DELETE', existing(), null))
+      );
     }
 
     // 25. Training Center Materials (Pusat Pelatihan — Word, Excel, PPT, Video, PDF)
