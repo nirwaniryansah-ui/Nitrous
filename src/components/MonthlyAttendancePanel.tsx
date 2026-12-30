@@ -6,8 +6,10 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  ClipboardCheck,
   Download,
   Edit3,
+  FileWarning,
   Info,
   Lock,
   RefreshCw,
@@ -23,6 +25,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { WeeklyAttendanceFormPanel } from './WeeklyAttendanceFormPanel';
+import { EmployeePointFormPanel } from './EmployeePointFormPanel';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
@@ -96,6 +100,7 @@ export function MonthlyAttendancePanel({
   const [rangeMode, setRangeMode] = useState<AttendanceRangeMode>('CYCLE_20_20');
   const [groupUnit, setGroupUnit] = useState<AttendanceGroup>('GRUP C');
   const [regulerUnitFilter, setRegulerUnitFilter] = useState<string>('ALL');
+  const [subTab, setSubTab] = useState<'monthly' | 'weekly' | 'points'>('monthly');
 
   const [allOrgMembers, setAllOrgMembers] = useState<OrgMember[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -939,6 +944,79 @@ export function MonthlyAttendancePanel({
 
   return (
     <div className="space-y-4">
+      {/* Sub-Section Switcher (Monthly / Weekly Sign-Off / Point Deduction Form) */}
+      <div className="no-print flex flex-wrap items-center gap-1.5 bg-white border border-slate-200 rounded-xl p-1.5">
+        <button
+          type="button"
+          onClick={() => setSubTab('monthly')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[38px] ${
+            subTab === 'monthly'
+              ? 'bg-[#102A43] text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#102A43]'
+          }`}
+        >
+          <Calendar className="w-3.5 h-3.5" />
+          <span>{tr('Absensi Bulanan (Siklus)', '月度考勤表（周期）')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('weekly')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[38px] ${
+            subTab === 'weekly'
+              ? 'bg-[#102A43] text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#102A43]'
+          }`}
+        >
+          <ClipboardCheck className="w-3.5 h-3.5" />
+          <span>{tr('Format Absensi Mingguan Grup', '班组周现场考勤表')}</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => setSubTab('points')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[38px] ${
+            subTab === 'points'
+              ? 'bg-[#102A43] text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#102A43]'
+          }`}
+        >
+          <FileWarning className="w-3.5 h-3.5" />
+          <span>{tr('Form Pemotongan Poin Karyawan', '员工绩效扣分表')}</span>
+        </button>
+      </div>
+
+      {subTab === 'weekly' && (
+        <WeeklyAttendanceFormPanel
+          yearMonth={yearMonth}
+          groupUnit={groupUnit}
+          onSelectGroup={(g) => {
+            setGroupUnit(g);
+            setRegulerUnitFilter('ALL');
+          }}
+          days={days}
+          members={allGroupMembers}
+          records={records}
+          allOrgMembers={allOrgMembers}
+          canEditGroup={isAdminFullAccess || canApprove || (canEdit && !isGroupRestricted)}
+        />
+      )}
+
+      {subTab === 'points' && (
+        <EmployeePointFormPanel
+          groupUnit={groupUnit}
+          onSelectGroup={(g) => {
+            setGroupUnit(g);
+            setRegulerUnitFilter('ALL');
+          }}
+          days={days}
+          allOrgMembers={allOrgMembers}
+          isAdminFullAccess={isAdminFullAccess}
+          canApprove={canApprove}
+          userAssignedGroup={userAssignedGroup}
+        />
+      )}
+
+      {subTab === 'monthly' && (
+      <>
       {/* Toolbar Header */}
       <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-4">
         <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-4">
@@ -2711,6 +2789,8 @@ export function MonthlyAttendancePanel({
             </div>
           </form>
         </div>
+      )}
+      </>
       )}
     </div>
   );

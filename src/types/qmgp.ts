@@ -2051,6 +2051,65 @@ export interface TrainingReport {
   updatedAt?: unknown;
 }
 
+// --- Weekly Attendance Sign-Off Form (Absensi Lapangan Mingguan) ---
 
+export interface WeeklyAttendanceCellEntry {
+  mulai?: string;   // e.g. '08:00' or 'OFF'
+  selesai?: string; // e.g. '16:00'
+  lembur?: string;  // e.g. '2' (jam lembur)
+}
 
+export interface WeeklyAttendanceFormDoc {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  yearMonth: string;         // Active monthly cycle e.g. '2026-12'
+  groupUnit: AttendanceGroupUnit;
+  startDate: string;         // YYYY-MM-DD
+  windowDays: number;        // 7 or 8
+  companyLabel: string;      // default 'TTRI'
+  departmentLabel: string;   // default 'QUALITY MANAGEMENT 质量管理部'
+  divisionLabel: string;     // default 'INSPEKSI BILLET 钢坯检验科'
+  periodLabel: string;       // e.g. '2026.12.28-2027.01.04'
+  pjSignatureName: string;
+  spvSignatureName: string;
+  redDateToggles: Record<string, boolean>; // Manual override for printable red column shading
+  jobOverrides: Record<string, string>;    // memberId -> custom Jabatan label
+  shiftOverrides: Record<string, string>;  // memberId -> custom Shift label
+  remarksByMember: Record<string, string>; // memberId -> Keterangan column text
+  cells: Record<string, WeeklyAttendanceCellEntry>; // `${memberId}__${YYYY-MM-DD}`
+  updatedBy: string;
+  updatedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
 
+// --- Employee Performance / Point Deduction Form (Form Pemotongan Poin Karyawan) ---
+
+export interface EmployeePointFormEntry {
+  id: string;
+  date: string;        // e.g. '2026/12/27' or '2026-12-27'
+  description: string; // Pelanggaran / Bonus kinerja
+  points: number;      // Negative for deduction, positive for bonus
+}
+
+export interface EmployeePointFormDoc {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  groupUnit: AttendanceGroupUnit;
+  employeeId?: string;
+  employeeName: string;
+  employeeIdCard: string;
+  companyLabel: string;       // default 'TTRI'
+  positionIdLabel: string;    // e.g. 'PENGUJI BILLET'
+  positionZhLabel: string;    // e.g. '钢坯检验员'
+  periodStart: string;        // YYYY-MM-DD
+  periodEnd: string;          // YYYY-MM-DD
+  evaluatorName: string;      // Penanggung Jawab Penilai
+  basePoints: number;         // default 100
+  showTotalEarned: boolean;   // Whether to show calculated Total Pendapatan Poin or leave blank for print
+  entries: EmployeePointFormEntry[];
+  updatedBy: string;
+  updatedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

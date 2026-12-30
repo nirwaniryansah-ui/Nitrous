@@ -1900,6 +1900,146 @@ service cloud.firestore {
           || (isActiveUser() && existing().uploadedBy == request.auth.uid)
         );
     }
+
+    // 28. Weekly Attendance Sign-Off Forms (Absensi Lapangan Mingguan — 7/8 hari)
+    match /weekly_attendance_forms/{formId} {
+      function isValidWeeklyForm(data) {
+        return isValidOrg(data)
+          && data.yearMonth is string && data.yearMonth.matches('^[0-9]{4}-(0[1-9]|1[0-2])$')
+          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
+          && data.startDate is string && data.startDate.matches('^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$')
+          && data.windowDays in [7, 8]
+          && data.updatedBy == request.auth.uid
+          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+          && data.updatedAt == request.time;
+      }
+
+      function canGoogleWriteWeekly() {
+        let uDoc = (request.auth.token.email == 'nirwaniryansah@gmail.com')
+          ? {'role': 'Administrator', 'status': 'Active'}
+          : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+              : {'role': 'None', 'status': 'None'});
+        return ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && uDoc.role in ['Administrator', 'Admin Statistik', 'Admin', 'Supervisor', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'];
+      }
+
+      function canEmployeeWriteWeekly(targetGroup) {
+        let dirDoc = exists(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId()))
+          ? get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data
+          : {'status': 'None', 'defaultRole': 'None'};
+        let uDoc = exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+          : {'status': 'None', 'role': 'None'};
+        let grpOk = !('groupUnit' in dirDoc)
+          || !(dirDoc.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER'])
+          || dirDoc.groupUnit == targetGroup;
+        return ('status' in dirDoc) && dirDoc.status == 'Active'
+          && ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && (
+            uDoc.role in ['Admin Statistik', 'Admin', 'Supervisor']
+            || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Admin Statistik', 'Admin', 'Supervisor'])
+            || (
+              grpOk && (
+                uDoc.role in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman']
+                || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'])
+              )
+            )
+          );
+      }
+
+      allow get: if isValidId(formId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(formId)
+        && isValidWeeklyForm(incoming())
+        && (
+          (isSignedIn() && request.auth.token.email_verified == true && canGoogleWriteWeekly())
+          || (isInternalEmployeeAuth() && canEmployeeWriteWeekly(incoming().groupUnit))
+        );
+      allow update: if isValidId(formId)
+        && isValidWeeklyForm(incoming())
+        && incoming().yearMonth == existing().yearMonth
+        && incoming().groupUnit == existing().groupUnit
+        && (
+          (isSignedIn() && request.auth.token.email_verified == true && canGoogleWriteWeekly())
+          || (isInternalEmployeeAuth() && canEmployeeWriteWeekly(existing().groupUnit))
+        );
+      allow delete: if isValidId(formId) && (
+        (isSignedIn() && request.auth.token.email_verified == true && canGoogleWriteWeekly())
+        || (isInternalEmployeeAuth() && canEmployeeWriteWeekly(existing().groupUnit))
+      );
+    }
+
+    // 29. Employee Point Deduction / Performance Forms (Form Pemotongan Poin Karyawan)
+    match /employee_point_forms/{formId} {
+      function isValidPointForm(data) {
+        return isValidOrg(data)
+          && data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER']
+          && data.employeeName is string && data.employeeName.size() >= 1 && data.employeeName.size() <= 120
+          && data.entries is list && data.entries.size() <= 60
+          && data.basePoints is number && data.basePoints >= 0 && data.basePoints <= 1000
+          && data.updatedBy == request.auth.uid
+          && data.updatedByName is string && data.updatedByName.size() >= 1 && data.updatedByName.size() <= 120
+          && data.updatedAt == request.time;
+      }
+
+      function canGoogleWritePointForm() {
+        let uDoc = (request.auth.token.email == 'nirwaniryansah@gmail.com')
+          ? {'role': 'Administrator', 'status': 'Active'}
+          : (exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+              : {'role': 'None', 'status': 'None'});
+        return ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && uDoc.role in ['Administrator', 'Admin Statistik', 'Admin', 'Supervisor', 'Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'];
+      }
+
+      function canEmployeeWritePointForm(targetGroup) {
+        let dirDoc = exists(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId()))
+          ? get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data
+          : {'status': 'None', 'defaultRole': 'None'};
+        let uDoc = exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+          : {'status': 'None', 'role': 'None'};
+        let grpOk = !('groupUnit' in dirDoc)
+          || !(dirDoc.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER'])
+          || dirDoc.groupUnit == targetGroup;
+        return ('status' in dirDoc) && dirDoc.status == 'Active'
+          && ('status' in uDoc) && uDoc.status == 'Active'
+          && ('role' in uDoc)
+          && (
+            uDoc.role in ['Admin Statistik', 'Admin', 'Supervisor']
+            || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Admin Statistik', 'Admin', 'Supervisor'])
+            || (
+              grpOk && (
+                uDoc.role in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman']
+                || (('defaultRole' in dirDoc) && dirDoc.defaultRole in ['Penanggung Jawab', 'Wakil Penanggung Jawab', 'Foreman', 'Wakil Foreman'])
+              )
+            )
+          );
+      }
+
+      allow get: if isValidId(formId) && isActiveUser();
+      allow list: if isActiveUser() && existing().organizationId == 'PT_TTRI_QMGP';
+      allow create: if isValidId(formId)
+        && isValidPointForm(incoming())
+        && (
+          (isSignedIn() && request.auth.token.email_verified == true && canGoogleWritePointForm())
+          || (isInternalEmployeeAuth() && canEmployeeWritePointForm(incoming().groupUnit))
+        );
+      allow update: if isValidId(formId)
+        && isValidPointForm(incoming())
+        && (
+          (isSignedIn() && request.auth.token.email_verified == true && canGoogleWritePointForm())
+          || (isInternalEmployeeAuth() && canEmployeeWritePointForm(existing().groupUnit))
+        );
+      allow delete: if isValidId(formId) && (
+        (isSignedIn() && request.auth.token.email_verified == true && canGoogleWritePointForm())
+        || (isInternalEmployeeAuth() && canEmployeeWritePointForm(existing().groupUnit))
+      );
+    }
   }
 }
 

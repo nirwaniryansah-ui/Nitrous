@@ -523,7 +523,7 @@ export function GmgpDocumentCenterView() {
   return (
     <div className="space-y-6">
       {/* Header Banner */}
-      <div className="bg-[#102A43] text-white rounded-2xl p-5 sm:p-6 border border-[#1b3a5c] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+      <div className="no-print bg-[#102A43] text-white rounded-2xl p-5 sm:p-6 border border-[#1b3a5c] flex flex-col lg:flex-row lg:items-center justify-between gap-4">
         <div className="space-y-1">
           <div className="inline-flex items-center gap-2 text-xs font-semibold text-sky-300">
             <Lock className="w-3.5 h-3.5" />
@@ -606,7 +606,7 @@ export function GmgpDocumentCenterView() {
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1.5">
+      <div className="no-print flex flex-wrap gap-1.5 bg-white border border-slate-200 rounded-xl p-1.5">
         {[
           { id: 'dashboard', label: tr('Dashboard', '总览看板'), icon: FolderOpen },
           { id: 'documents', label: `${tr('Dokumen', '文件列表')} (${documents.length})`, icon: FileText },
