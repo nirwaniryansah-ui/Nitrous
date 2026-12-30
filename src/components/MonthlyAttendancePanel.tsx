@@ -23,6 +23,8 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { useLanguage } from '../contexts/LanguageContext';
 import { listOrgMembers } from '../lib/dbService';
@@ -206,9 +208,10 @@ export function MonthlyAttendancePanel({
   const [reopenModalOpen, setReopenModalOpen] = useState<boolean>(false);
   const [reopenReason, setReopenReason] = useState<string>('');
   const [reopening, setReopening] = useState<boolean>(false);
+  const [authDirGroupUnit, setAuthDirGroupUnit] = useState<string | null>(null);
   const didInitGroupRef = useRef<boolean>(false);
 
-  const userAssignedGroup = useMemo<AttendanceGroup | null>(() => {
+  const memberAssignedUnit = useMemo<string | null>(() => {
     if (isAdminFullAccess || allOrgMembers.length === 0) return null;
     const rawDocId = user?.email ? extractEmployeeDocIdFromEmail(user.email) : null;
     const normalizedEmpId = rawDocId
@@ -230,11 +233,31 @@ export function MonthlyAttendancePanel({
           )
         : undefined);
 
-    if (matched && ATTENDANCE_GROUPS.includes(matched.groupUnit as AttendanceGroup)) {
-      return matched.groupUnit as AttendanceGroup;
+    return matched?.groupUnit || null;
+  }, [isAdminFullAccess, allOrgMembers, user?.email, profile?.displayName]);
+
+  const userAssignedGroup = useMemo<AttendanceGroup | null>(() => {
+    if (isAdminFullAccess) return null;
+    // Prefer server-enforced groupUnit from employee_auth_directory so UI matches Firestore rules
+    if (authDirGroupUnit !== null) {
+      return ATTENDANCE_GROUPS.includes(authDirGroupUnit as AttendanceGroup)
+        ? (authDirGroupUnit as AttendanceGroup)
+        : null;
+    }
+    if (memberAssignedUnit && ATTENDANCE_GROUPS.includes(memberAssignedUnit as AttendanceGroup)) {
+      return memberAssignedUnit as AttendanceGroup;
     }
     return null;
-  }, [isAdminFullAccess, allOrgMembers, user?.email, profile?.displayName]);
+  }, [isAdminFullAccess, authDirGroupUnit, memberAssignedUnit]);
+
+  const isGroupSyncMismatch = Boolean(
+    canEdit &&
+      !isAdminFullAccess &&
+      authDirGroupUnit &&
+      memberAssignedUnit &&
+      authDirGroupUnit !== memberAssignedUnit &&
+      ATTENDANCE_GROUPS.includes(authDirGroupUnit as AttendanceGroup)
+  );
 
   useEffect(() => {
     if (!didInitGroupRef.current && !isAdminFullAccess && userAssignedGroup) {
@@ -258,11 +281,23 @@ export function MonthlyAttendancePanel({
     setLoading(true);
     setErrorMsg(null);
     try {
-      const [members, sheet] = await Promise.all([
+      const rawDocId = user?.email ? extractEmployeeDocIdFromEmail(user.email) : null;
+      const [members, sheet, dirSnap] = await Promise.all([
         listOrgMembers(),
         getMonthlyAttendanceSheet(yearMonth, groupUnit),
+        !isAdminFullAccess && rawDocId
+          ? getDoc(doc(db, 'employee_auth_directory', rawDocId)).catch(() => null)
+          : Promise.resolve(null),
       ]);
       setAllOrgMembers(members);
+      if (!isAdminFullAccess && rawDocId) {
+        if (dirSnap && dirSnap.exists()) {
+          const g = String(dirSnap.data()?.groupUnit || '');
+          setAuthDirGroupUnit(g || '');
+        } else {
+          setAuthDirGroupUnit('');
+        }
+      }
 
       const nextOffset = sheet?.cycleOffset ?? 0;
       const nextRecords = sheet?.records ?? {};
@@ -342,7 +377,7 @@ export function MonthlyAttendancePanel({
     } finally {
       setLoading(false);
     }
-  }, [yearMonth, groupUnit, canEditEffective, isGroupRestricted, tr]);
+  }, [yearMonth, groupUnit, canEditEffective, isGroupRestricted, isAdminFullAccess, user?.email, tr]);
 
   useEffect(() => {
     loadRosterAndSheet();
@@ -712,9 +747,9 @@ export function MonthlyAttendancePanel({
       setEditMode(false);
       await loadRosterAndSheet();
     } catch (err: any) {
-      setErrorMsg(
-        err?.message || tr('Gagal menyetujui & mengunci absensi.', '负责人提交失败。')
-      );
+      const msg = err?.message || tr('Gagal menyetujui & mengunci absensi.', '负责人提交失败。');
+      await loadRosterAndSheet();
+      setErrorMsg(msg);
     } finally {
       setPjSubmitting(false);
     }
@@ -753,9 +788,9 @@ export function MonthlyAttendancePanel({
       setAdminNoteInput('');
       await loadRosterAndSheet();
     } catch (err: any) {
-      setErrorMsg(
-        err?.message || tr('Gagal memproses verifikasi Admin.', '管理员核验失败。')
-      );
+      const msg = err?.message || tr('Gagal memproses verifikasi Admin.', '管理员核验失败。');
+      await loadRosterAndSheet();
+      setErrorMsg(msg);
     } finally {
       setAdminVerifying(false);
     }
@@ -803,7 +838,9 @@ export function MonthlyAttendancePanel({
       setAccNoteInput('');
       await loadRosterAndSheet();
     } catch (err: any) {
-      setErrorMsg(err?.message || tr('Gagal memproses ACC absensi.', '无法处理考勤审批。'));
+      const msg = err?.message || tr('Gagal memproses ACC absensi.', '无法处理考勤审批。');
+      await loadRosterAndSheet();
+      setErrorMsg(msg);
     } finally {
       setApproving(false);
     }
@@ -838,10 +875,11 @@ export function MonthlyAttendancePanel({
         )
       );
     } catch (err: any) {
-      setErrorMsg(
+      const msg =
         err?.message ||
-          tr('Gagal membuka Portal Perbaikan absensi.', '无法开启考勤修正通道。')
-      );
+        tr('Gagal membuka Portal Perbaikan absensi.', '无法开启考勤修正通道。');
+      await loadRosterAndSheet();
+      setErrorMsg(msg);
     } finally {
       setReopening(false);
     }
@@ -1591,6 +1629,19 @@ export function MonthlyAttendancePanel({
               </div>
             </form>
           )}
+        </div>
+      )}
+
+      {/* Group Sync Mismatch Warning */}
+      {isGroupSyncMismatch && (
+        <div className="p-3 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs flex items-start gap-2">
+          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+          <span>
+            {tr(
+              `Unit grup pada akun login Anda (${authDirGroupUnit}) berbeda dengan Struktur Organisasi (${memberAssignedUnit}). Klik "Sinkronkan ID Karyawan" di menu Pengaturan agar hak edit absensi mengikuti grup terbaru.`,
+              `您登录账号的班组（${authDirGroupUnit}）与组织架构（${memberAssignedUnit}）不一致。请前往“设置 → 同步员工工号”以同步最新班组权限。`
+            )}
+          </span>
         </div>
       )}
 

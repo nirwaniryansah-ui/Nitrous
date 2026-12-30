@@ -1664,6 +1664,7 @@ service cloud.firestore {
             && (
               !isInternalEmployeeAuth()
               || !('groupUnit' in get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data)
+              || !(get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.groupUnit in ['GRUP A', 'GRUP B', 'GRUP C', 'REGULER'])
               || get(/databases/$(database)/documents/employee_auth_directory/$(internalEmployeeDocId())).data.groupUnit == targetGroup
             )
           );

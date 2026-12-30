@@ -20,6 +20,23 @@ import { getAttendanceDocId, type AttendanceGroup } from './attendanceUtils';
 
 const COLLECTION = 'monthly_attendance';
 
+function throwFriendlyAttendanceWriteError(
+  error: unknown,
+  path: string,
+  actionLabel: string,
+  groupUnit: AttendanceGroup
+): never {
+  const code = (error as { code?: string })?.code || '';
+  const msg = error instanceof Error ? error.message : String(error);
+  if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
+    throw new Error(
+      `Tidak dapat ${actionLabel} absensi ${groupUnit}. Pastikan: (1) status lembar sesuai tahap saat ini (belum dikunci/diubah oleh pengguna lain), (2) akun ID karyawan Anda sudah tersinkronisasi di Pengaturan → Sinkronkan ID Karyawan, dan (3) peran serta unit grup Anda memiliki akses untuk ${groupUnit}.`
+    );
+  }
+  handleFirestoreError(error, OperationType.WRITE, path);
+  throw error;
+}
+
 const VALID_STATUS_SET = new Set<AttendanceStatusCode>([
   'HADIR',
   'OFF',
@@ -203,15 +220,7 @@ export async function saveMonthlyAttendanceSheet(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    const code = (error as { code?: string })?.code || '';
-    const msg = error instanceof Error ? error.message : String(error);
-    if (code === 'permission-denied' || msg.includes('Missing or insufficient permissions')) {
-      throw new Error(
-        `Tidak dapat menyimpan absensi ${params.groupUnit}. Pastikan: (1) lembar tidak sedang terkunci menunggu verifikasi Admin/ACC Supervisor, (2) akun ID karyawan Anda sudah tersinkronisasi di Pengaturan, dan (3) Anda memiliki akses edit untuk ${params.groupUnit}.`
-      );
-    }
-    handleFirestoreError(error, OperationType.WRITE, path);
-    throw error;
+    throwFriendlyAttendanceWriteError(error, path, 'menyimpan perubahan', params.groupUnit);
   }
 }
 
@@ -273,8 +282,7 @@ export async function submitMonthlyAttendanceByPj(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-    throw error;
+    throwFriendlyAttendanceWriteError(error, path, 'menyetujui & mengajukan', params.groupUnit);
   }
 }
 
@@ -329,8 +337,7 @@ export async function verifyMonthlyAttendanceByAdmin(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-    throw error;
+    throwFriendlyAttendanceWriteError(error, path, 'memproses verifikasi Admin', params.groupUnit);
   }
 }
 
@@ -381,8 +388,7 @@ export async function decideMonthlyAttendanceApproval(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-    throw error;
+    throwFriendlyAttendanceWriteError(error, path, 'memproses ACC Supervisor', params.groupUnit);
   }
 }
 
@@ -448,7 +454,6 @@ export async function reopenMonthlyAttendanceForRevision(params: {
     const refreshed = await getDoc(ref);
     return { id: refreshed.id, ...(refreshed.data() as MonthlyAttendanceDoc) };
   } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-    throw error;
+    throwFriendlyAttendanceWriteError(error, path, 'membuka Portal Perbaikan', params.groupUnit);
   }
 }
