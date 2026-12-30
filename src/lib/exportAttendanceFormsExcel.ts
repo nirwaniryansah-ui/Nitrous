@@ -1,5 +1,6 @@
 import ExcelJS from 'exceljs';
 import type {
+  AttendanceStatusCode,
   EmployeePointFormDoc,
   WeeklyAttendanceCellEntry,
 } from '../types/qmgp';
@@ -12,8 +13,10 @@ import {
 } from './attendanceUtils';
 import {
   TTRI_LOGO_PATH,
+  composeMemberRemark,
   getDefaultShiftLabel,
   mapPositionToBilingual,
+  resolveWeeklyCell,
 } from './attendanceFormsService';
 
 const THIN_BLACK: Partial<ExcelJS.Borders> = {
@@ -85,6 +88,8 @@ export async function exportWeeklyAttendanceToExcel(params: {
   shiftOverrides: Record<string, string>;
   remarksByMember: Record<string, string>;
   cells: Record<string, WeeklyAttendanceCellEntry>;
+  records: Record<string, AttendanceStatusCode>;
+  blankMode?: boolean;
   rowsPerPage?: number;
 }): Promise<void> {
   const {
@@ -102,6 +107,8 @@ export async function exportWeeklyAttendanceToExcel(params: {
     shiftOverrides,
     remarksByMember,
     cells,
+    records,
+    blankMode = false,
     rowsPerPage = 10,
   } = params;
 
@@ -145,18 +152,18 @@ export async function exportWeeklyAttendanceToExcel(params: {
     );
 
     // Column widths
-    ws.getColumn(1).width = 4.5;  // NO
-    ws.getColumn(2).width = 10.5; // NO ID
+    ws.getColumn(1).width = 5.5;  // NO
+    ws.getColumn(2).width = 13.5; // NO ID (combined cols 1-2 = 19 -> fits "DEPARTEMENT 部" with zero wrap)
     ws.getColumn(3).width = 18;   // NAMA
     ws.getColumn(4).width = 11.5; // Jabatan
     ws.getColumn(5).width = 10;   // Shift
     days.forEach((_, idx) => {
       const c = dayStartCol + idx * 3;
-      ws.getColumn(c).width = 8.2;     // Mulai/Selesai
-      ws.getColumn(c + 1).width = 4.2; // Lembur vertical
+      ws.getColumn(c).width = 8.4;     // Mulai/Selesai
+      ws.getColumn(c + 1).width = 4.4; // Lembur vertical
       ws.getColumn(c + 2).width = 9;   // TTD
     });
-    ws.getColumn(remarkCol).width = 19;
+    ws.getColumn(remarkCol).width = 24;
 
     // Row 1-2: Logo + Title
     ws.mergeCells(1, 1, 2, 3);
@@ -180,21 +187,48 @@ export async function exportWeeklyAttendanceToExcel(params: {
     ws.getRow(1).height = 24;
     ws.getRow(2).height = 22;
 
-    // Row 3-4: Meta Header
-    const rightMetaStart = Math.max(8, lastCol - 8);
-    ws.mergeCells(3, 1, 3, 5);
-    ws.getCell(3, 1).value = `PT 公司          : ${companyLabel}`;
-    ws.getCell(3, 1).font = { name: 'Times New Roman', bold: true, size: 10 };
-    ws.mergeCells(3, rightMetaStart, 3, lastCol);
-    ws.getCell(3, rightMetaStart).value = `DIVISI 车间       : ${divisionLabel} (${groupUnit})`;
-    ws.getCell(3, rightMetaStart).font = { name: 'Times New Roman', bold: true, size: 10 };
+    // Row 3-4: Meta Header — separate label & ": value" columns so colons align vertically
+    const leftValEnd = Math.min(11, Math.max(6, dayStartCol + 5));
+    const rightLabelStart = dayStartCol + Math.max(3, days.length - 3) * 3;
+    const rightLabelEnd = Math.min(lastCol - 2, rightLabelStart + 1);
+    const rightValStart = rightLabelEnd + 1;
 
-    ws.mergeCells(4, 1, 4, 6);
-    ws.getCell(4, 1).value = `DEPARTEMENT 部 : ${departmentLabel}`;
+    ws.mergeCells(3, 1, 3, 2);
+    ws.getCell(3, 1).value = 'PT 公司';
+    ws.getCell(3, 1).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(3, 1).alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.mergeCells(3, 3, 3, leftValEnd);
+    ws.getCell(3, 3).value = `: ${companyLabel}`;
+    ws.getCell(3, 3).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(3, 3).alignment = { horizontal: 'left', vertical: 'middle' };
+
+    ws.mergeCells(3, rightLabelStart, 3, rightLabelEnd);
+    ws.getCell(3, rightLabelStart).value = 'DIVISI 车间';
+    ws.getCell(3, rightLabelStart).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(3, rightLabelStart).alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.mergeCells(3, rightValStart, 3, lastCol);
+    ws.getCell(3, rightValStart).value = `: ${divisionLabel} (${groupUnit})`;
+    ws.getCell(3, rightValStart).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(3, rightValStart).alignment = { horizontal: 'left', vertical: 'middle' };
+
+    ws.mergeCells(4, 1, 4, 2);
+    ws.getCell(4, 1).value = 'DEPARTEMENT 部';
     ws.getCell(4, 1).font = { name: 'Times New Roman', bold: true, size: 10 };
-    ws.mergeCells(4, rightMetaStart, 4, lastCol);
-    ws.getCell(4, rightMetaStart).value = `PERIODE 周期    : ${periodLabel}`;
-    ws.getCell(4, rightMetaStart).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(4, 1).alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.mergeCells(4, 3, 4, leftValEnd);
+    ws.getCell(4, 3).value = `: ${departmentLabel}`;
+    ws.getCell(4, 3).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(4, 3).alignment = { horizontal: 'left', vertical: 'middle' };
+
+    ws.mergeCells(4, rightLabelStart, 4, rightLabelEnd);
+    ws.getCell(4, rightLabelStart).value = 'PERIODE 周期';
+    ws.getCell(4, rightLabelStart).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(4, rightLabelStart).alignment = { horizontal: 'left', vertical: 'middle' };
+    ws.mergeCells(4, rightValStart, 4, lastCol);
+    ws.getCell(4, rightValStart).value = `: ${periodLabel}`;
+    ws.getCell(4, rightValStart).font = { name: 'Times New Roman', bold: true, size: 10 };
+    ws.getCell(4, rightValStart).alignment = { horizontal: 'left', vertical: 'middle' };
+
     ws.getRow(3).height = 18;
     ws.getRow(4).height = 18;
 
@@ -276,8 +310,8 @@ export async function exportWeeklyAttendanceToExcel(params: {
     // Keterangan header
     ws.mergeCells(5, remarkCol, 8, remarkCol);
     const remHeader = ws.getCell(5, remarkCol);
-    remHeader.value = 'KETERANGAN\n(ISI TANGGAL DAN WAKTU TERLAMBAT ATAU PULANG AWAL)';
-    remHeader.font = { name: 'Times New Roman', bold: true, size: 9 };
+    remHeader.value = 'KETERANGAN\n(ISI TANGGAL & WAKTU TERLAMBAT / PULANG AWAL / LEMBUR)';
+    remHeader.font = { name: 'Times New Roman', bold: true, size: 8.5 };
     remHeader.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
     for (let r = 5; r <= 8; r++) {
       ws.getCell(r, remarkCol).border = THIN_BLACK;
@@ -299,7 +333,24 @@ export async function exportWeeklyAttendanceToExcel(params: {
       const posInfo = mapPositionToBilingual(m.position);
       const jobText = jobOverrides[m.id] ?? posInfo.stacked;
       const shiftText = shiftOverrides[m.id] ?? getDefaultShiftLabel(groupUnit);
-      const remarkText = remarksByMember[m.id] ?? '';
+      const manualRemark = remarksByMember[m.id] ?? '';
+      const resolvedWeek = days.map((day) => {
+        const key = `${m.id}__${day.dateKey}`;
+        return resolveWeeklyCell({
+          memberId: m.id,
+          day,
+          records,
+          savedCell: cells[key],
+          isRedEffective: Boolean(redDateMap[day.dateKey]),
+          blankMode,
+        });
+      });
+      const autoOvertimeNotes = blankMode
+        ? []
+        : resolvedWeek
+            .map((rc) => rc.overtimeReason)
+            .filter((txt): txt is string => Boolean(txt));
+      const remarkText = composeMemberRemark(manualRemark, autoOvertimeNotes);
 
       ws.mergeCells(topR, 1, botR, 1);
       ws.getCell(topR, 1).value = startNumber + rIdx;
@@ -335,31 +386,52 @@ export async function exportWeeklyAttendanceToExcel(params: {
         const c = dayStartCol + dIdx * 3;
         const isRed = Boolean(redDateMap[day.dateKey]);
         const bgFill = isRed ? solidFill('FFD99694') : undefined;
-        const key = `${m.id}__${day.dateKey}`;
-        const entry = cells[key] || {};
+        const resolved = resolvedWeek[dIdx];
+        const fgArgb = `FF${resolved.textColorHex.replace('#', '').toUpperCase()}`;
 
         const mulaiC = ws.getCell(topR, c);
-        mulaiC.value = entry.mulai || '';
-        mulaiC.font = { name: 'Times New Roman', size: 8.5 };
+        mulaiC.value = resolved.mulai || '';
+        mulaiC.font = {
+          name: 'Times New Roman',
+          size: 8.5,
+          bold: resolved.isNonWorking,
+          color: { argb: fgArgb },
+        };
         mulaiC.alignment = { horizontal: 'center', vertical: 'middle' };
         if (bgFill) mulaiC.fill = bgFill;
 
         const selesaiC = ws.getCell(botR, c);
-        selesaiC.value = entry.selesai || '';
-        selesaiC.font = { name: 'Times New Roman', size: 8.5 };
+        selesaiC.value = resolved.selesai || '';
+        selesaiC.font = {
+          name: 'Times New Roman',
+          size: 8.5,
+          bold: resolved.isNonWorking,
+          color: { argb: fgArgb },
+        };
         selesaiC.alignment = { horizontal: 'center', vertical: 'middle' };
         if (bgFill) selesaiC.fill = bgFill;
 
         ws.mergeCells(topR, c + 1, botR, c + 1);
         const lemburC = ws.getCell(topR, c + 1);
-        lemburC.value = entry.lembur || '';
-        lemburC.font = { name: 'Times New Roman', size: 8.5 };
+        const lemburNum = Number(String(resolved.lembur || '').replace(',', '.'));
+        lemburC.value =
+          resolved.lembur && Number.isFinite(lemburNum) && lemburNum > 0
+            ? lemburNum
+            : resolved.lembur || '';
+        lemburC.font = { name: 'Times New Roman', bold: true, size: 9 };
         lemburC.alignment = { horizontal: 'center', vertical: 'middle' };
         if (bgFill) lemburC.fill = bgFill;
 
         ws.mergeCells(topR, c + 2, botR, c + 2);
         const ttdC = ws.getCell(topR, c + 2);
-        ttdC.value = '';
+        ttdC.value = resolved.showSlashTtd ? '/' : '';
+        ttdC.font = {
+          name: 'Times New Roman',
+          bold: true,
+          size: 14,
+          color: { argb: 'FF1E293B' },
+        };
+        ttdC.alignment = { horizontal: 'center', vertical: 'middle' };
         if (bgFill) ttdC.fill = bgFill;
 
         for (let cc = c; cc <= c + 2; cc++) {
@@ -371,13 +443,15 @@ export async function exportWeeklyAttendanceToExcel(params: {
       ws.mergeCells(topR, remarkCol, botR, remarkCol);
       const remC = ws.getCell(topR, remarkCol);
       remC.value = remarkText;
-      remC.font = { name: 'Times New Roman', size: 8.5 };
-      remC.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      remC.font = { name: 'Times New Roman', size: 7.5 };
+      remC.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
       ws.getCell(topR, remarkCol).border = THIN_BLACK;
       ws.getCell(botR, remarkCol).border = THIN_BLACK;
 
-      ws.getRow(topR).height = 22;
-      ws.getRow(botR).height = 22;
+      const remarkLines = remarkText ? remarkText.split('\n').length : 0;
+      const minRowH = Math.max(22, Math.ceil((remarkLines * 11) / 2));
+      ws.getRow(topR).height = minRowH;
+      ws.getRow(botR).height = minRowH;
       curRow += 2;
     });
 

@@ -16,17 +16,19 @@ import {
   ATTENDANCE_BOTTOM_WARNINGS,
   ATTENDANCE_GROUPS,
   ATTENDANCE_LEGEND_PAIRS,
-  getEffectiveCellStatus,
   type AttendanceDayInfo,
   type AttendanceGroup,
   type AttendanceRosterEntry,
 } from '../lib/attendanceUtils';
 import {
   TTRI_LOGO_PATH,
+  composeMemberRemark,
   getDefaultShiftLabel,
   getWeeklyAttendanceForm,
   mapPositionToBilingual,
+  resolveWeeklyCell,
   saveWeeklyAttendanceForm,
+  type ResolvedWeeklyCell,
 } from '../lib/attendanceFormsService';
 import { exportWeeklyAttendanceToExcel } from '../lib/exportAttendanceFormsExcel';
 import type {
@@ -74,6 +76,7 @@ export function WeeklyAttendanceFormPanel({
   const [windowDays, setWindowDays] = useState<7 | 8>(8);
   const [startDate, setStartDate] = useState<string>('');
   const [editMode, setEditMode] = useState(false);
+  const [blankMode, setBlankMode] = useState(false);
 
   const [companyLabel, setCompanyLabel] = useState('TTRI');
   const [departmentLabel, setDepartmentLabel] = useState('QUALITY MANAGEMENT 质量管理部');
@@ -196,6 +199,7 @@ export function WeeklyAttendanceFormPanel({
         setCells({});
       }
       setDirty(false);
+      setBlankMode(false);
     } catch (err: any) {
       setErrorMsg(err?.message || tr('Gagal memuat format absensi mingguan.', '加载周考勤表失败。'));
     } finally {
@@ -207,15 +211,29 @@ export function WeeklyAttendanceFormPanel({
     loadWeeklyForm();
   }, [loadWeeklyForm]);
 
-  const updateCell = (memberId: string, dateKey: string, field: keyof WeeklyAttendanceCellEntry, value: string) => {
+  const updateCell = (
+    memberId: string,
+    dateKey: string,
+    field: keyof WeeklyAttendanceCellEntry,
+    value: string,
+    fallback: ResolvedWeeklyCell
+  ) => {
     const key = `${memberId}__${dateKey}`;
-    setCells((prev) => ({
-      ...prev,
-      [key]: {
-        ...(prev[key] || {}),
-        [field]: value,
-      },
-    }));
+    setBlankMode(false);
+    setCells((prev) => {
+      const existing = prev[key] || {
+        mulai: fallback.mulai,
+        selesai: fallback.selesai,
+        lembur: fallback.lembur,
+      };
+      return {
+        ...prev,
+        [key]: {
+          ...existing,
+          [field]: value,
+        },
+      };
+    });
     setDirty(true);
   };
 
@@ -229,43 +247,43 @@ export function WeeklyAttendanceFormPanel({
   };
 
   const handleAutoFillFromMonthly = () => {
+    setBlankMode(false);
     const next: Record<string, WeeklyAttendanceCellEntry> = { ...cells };
     members.forEach((m) => {
       weekDays.forEach((day) => {
         const key = `${m.id}__${day.dateKey}`;
-        const status = getEffectiveCellStatus(records, m.id, day);
-        if (status === 'HADIR' || status === 'SPL' || status === 'HL' || status === 'HLM' || status === 'HM' || status === 'NEW') {
-          next[key] = {
-            mulai: day.hoursTop,
-            selesai: day.hoursBottom,
-            lembur: next[key]?.lembur || '',
-          };
-        } else {
-          next[key] = {
-            mulai: status,
-            selesai: status,
-            lembur: '',
-          };
-        }
+        const resolved = resolveWeeklyCell({
+          memberId: m.id,
+          day,
+          records,
+          isRedEffective: Boolean(redDateMap[day.dateKey]),
+          blankMode: false,
+        });
+        next[key] = {
+          mulai: resolved.mulai,
+          selesai: resolved.selesai,
+          lembur: resolved.lembur,
+        };
       });
     });
     setCells(next);
     setDirty(true);
     setFeedback(
       tr(
-        'Jam masuk & pulang berhasil diisi otomatis dari jadwal Absensi Bulanan. Kolom TTD tetap kosong untuk tanda tangan karyawan.',
-        '已从月度考勤表自动填入上下班时间，签字栏保持空白供员工手签。'
+        'Data disinkronkan ulang dari Absensi Bulanan: jam masuk/pulang, status OFF/SD/IZIN/Cuti, garis miring (/) TTD, jam lembur, dan keterangan lembur telah diperbarui.',
+        '已重新同步月度考勤表：上下班时间、休息/请假代码、签字栏斜线 (/)、加班小时数及加班备注均已更新。'
       )
     );
   };
 
   const handleClearTimes = () => {
+    setBlankMode(true);
     setCells({});
     setDirty(true);
     setFeedback(
       tr(
-        'Isi jam kerja dikosongkan. Anda dapat mencetak lembar absensi kosong untuk diisi manual di lapangan.',
-        '已清空考勤时间，可直接打印空白表供现场手写。'
+        'Mode form kosong aktif: isi jam kerja, TTD, dan keterangan dikosongkan untuk dicetak manual. Klik "Sinkronkan Bulanan" untuk mengisi kembali.',
+        '已切换为空白表模式：可打印后手动填写。点击“同步月表”可恢复自动数据。'
       )
     );
   };
@@ -330,6 +348,8 @@ export function WeeklyAttendanceFormPanel({
         shiftOverrides,
         remarksByMember,
         cells,
+        records,
+        blankMode,
         rowsPerPage: ROWS_PER_PAGE,
       });
       setFeedback(
@@ -396,7 +416,7 @@ export function WeeklyAttendanceFormPanel({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 text-xs font-semibold min-h-[38px] cursor-pointer"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>{tr('Isi Jam dari Bulanan', '同步月表时间')}</span>
+                  <span>{tr('Sinkronkan Bulanan', '同步月表数据')}</span>
                 </button>
                 <button
                   type="button"
@@ -404,7 +424,7 @@ export function WeeklyAttendanceFormPanel({
                   className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-white hover:bg-slate-50 border border-slate-300 text-slate-700 text-xs font-semibold min-h-[38px] cursor-pointer"
                 >
                   <Eraser className="w-3.5 h-3.5" />
-                  <span>{tr('Kosongkan', '清空时间')}</span>
+                  <span>{tr('Form Kosong', '空白打印')}</span>
                 </button>
                 <button
                   type="button"
@@ -570,11 +590,25 @@ export function WeeklyAttendanceFormPanel({
         {editMode && (
           <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-1.5">
             {tr(
-              'Mode Edit Aktif: Klik header tanggal (mis. Jumat 2027/1/1) untuk menyalakan/mematikan warna Tanggal Merah di lembar cetak. Kolom TTD selalu dibiarkan kosong untuk tanda tangan basah.',
-              '编辑模式已开启：点击日期表头可切换打印表格中的红色节假日底色；签字栏保持空白供手签。'
+              'Mode Edit Aktif: Klik header tanggal (mis. Jumat 2027/1/1) untuk menyalakan/mematikan warna Tanggal Merah. Kolom Mulai/Selesai/Lembur tersinkron otomatis dari Absensi Bulanan (bisa diedit manual). Kode OFF/SD/IZIN/Cuti otomatis menampilkan garis miring (/) di kolom TTD.',
+              '编辑模式已开启：点击日期表头可切换红色节假日底色；上下班时间、加班小时数与月表自动同步（可手动修改），休息/请假自动在签字栏显示斜线 (/)。'
             )}
           </p>
         )}
+
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg px-3 py-1.5">
+          <span className="font-semibold text-[#102A43]">
+            {tr('Aturan Sinkron Otomatis:', '自动同步规则：')}
+          </span>
+          <span>{tr('• Jam Masuk/Pulang mengikuti shift Absensi Bulanan', '• 上下班时间同步月度排班')}</span>
+          <span>{tr('• OFF/SD/IZIN/Cuti: TTD diberi garis miring (/)', '• OFF/病假/事假/休假：签字栏自动划斜线 (/)')}</span>
+          <span>{tr('• Lembur: Overshift Rabu = 4 jam • SPL/HL/HLM/Tanggal Merah/OFF Transisi = 8 jam (12 jam bila overshift)', '• 加班：周三换班 = 4 小时 • SPL/节假日/休息日上班 = 8 小时（换班 12 小时）')}</span>
+          {blankMode && (
+            <span className="font-bold text-amber-700">
+              {tr('• Mode Form Kosong Aktif', '• 当前为空白打印模式')}
+            </span>
+          )}
+        </div>
 
         {feedback && (
           <div className="p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-900 text-xs flex items-center justify-between gap-2">
@@ -628,24 +662,38 @@ export function WeeklyAttendanceFormPanel({
                 </div>
               </div>
 
-              {/* Meta Row */}
-              <div className="grid grid-cols-2 gap-x-8 text-[10.5px] font-bold mb-1 leading-snug">
-                <div className="space-y-0.5">
-                  <div>
-                    PT 公司 <span className="ml-8">: {companyLabel}</span>
-                  </div>
-                  <div>
-                    DEPARTEMENT 部 : {departmentLabel}
-                  </div>
-                </div>
-                <div className="space-y-0.5">
-                  <div>
-                    DIVISI 车间 <span className="ml-6">: {divisionLabel} ({groupUnit})</span>
-                  </div>
-                  <div>
-                    PERIODE 周期 <span className="ml-3">: {periodLabel || autoPeriodLabel}</span>
-                  </div>
-                </div>
+              {/* Meta Row — strictly aligned columns so colons & values line up vertically */}
+              <div className="grid grid-cols-2 gap-x-8 text-[10.5px] font-bold mb-1.5 leading-snug">
+                <table className="w-full border-collapse">
+                  <tbody>
+                    <tr>
+                      <td className="w-[108px] pr-1 py-0 align-top whitespace-nowrap">PT 公司</td>
+                      <td className="w-[10px] py-0 align-top text-center">:</td>
+                      <td className="pl-1 py-0 align-top">{companyLabel}</td>
+                    </tr>
+                    <tr>
+                      <td className="w-[108px] pr-1 py-0 align-top whitespace-nowrap">DEPARTEMENT 部</td>
+                      <td className="w-[10px] py-0 align-top text-center">:</td>
+                      <td className="pl-1 py-0 align-top">{departmentLabel}</td>
+                    </tr>
+                  </tbody>
+                </table>
+                <table className="w-full border-collapse">
+                  <tbody>
+                    <tr>
+                      <td className="w-[96px] pr-1 py-0 align-top whitespace-nowrap">DIVISI 车间</td>
+                      <td className="w-[10px] py-0 align-top text-center">:</td>
+                      <td className="pl-1 py-0 align-top">
+                        {divisionLabel} ({groupUnit})
+                      </td>
+                    </tr>
+                    <tr>
+                      <td className="w-[96px] pr-1 py-0 align-top whitespace-nowrap">PERIODE 周期</td>
+                      <td className="w-[10px] py-0 align-top text-center">:</td>
+                      <td className="pl-1 py-0 align-top">{periodLabel || autoPeriodLabel}</td>
+                    </tr>
+                  </tbody>
+                </table>
               </div>
 
               {/* Main Weekly Sign-Off Table */}
@@ -683,9 +731,9 @@ export function WeeklyAttendanceFormPanel({
                         </th>
                       );
                     })}
-                    <th rowSpan={4} className="border border-black w-[116px] p-1 text-center font-bold leading-tight text-[8.5px]">
+                    <th rowSpan={4} className="border border-black w-[142px] p-1 text-center font-bold leading-tight text-[8px]">
                       KETERANGAN<br />
-                      (ISI TANGGAL DAN WAKTU TERLAMBAT ATAU PULANG AWAL)
+                      (ISI TANGGAL &amp; WAKTU TERLAMBAT / PULANG AWAL / LEMBUR)
                     </th>
                   </tr>
                   <tr>
@@ -766,7 +814,26 @@ export function WeeklyAttendanceFormPanel({
                       const posInfo = mapPositionToBilingual(m.position);
                       const jobVal = jobOverrides[m.id] ?? posInfo.stacked;
                       const shiftVal = shiftOverrides[m.id] ?? getDefaultShiftLabel(groupUnit);
-                      const remVal = remarksByMember[m.id] ?? '';
+                      const manualRemark = remarksByMember[m.id] ?? '';
+
+                      const resolvedWeek = weekDays.map((day) => {
+                        const cellKey = `${m.id}__${day.dateKey}`;
+                        return resolveWeeklyCell({
+                          memberId: m.id,
+                          day,
+                          records,
+                          savedCell: cells[cellKey],
+                          isRedEffective: Boolean(redDateMap[day.dateKey]),
+                          blankMode,
+                        });
+                      });
+
+                      const autoOvertimeNotes = blankMode
+                        ? []
+                        : resolvedWeek
+                            .map((rc) => rc.overtimeReason)
+                            .filter((txt): txt is string => Boolean(txt));
+                      const combinedRemark = composeMemberRemark(manualRemark, autoOvertimeNotes);
 
                       return (
                         <React.Fragment key={m.id}>
@@ -811,60 +878,88 @@ export function WeeklyAttendanceFormPanel({
                               )}
                             </td>
 
-                            {weekDays.map((day) => {
+                            {weekDays.map((day, dIdx) => {
                               const isRed = Boolean(redDateMap[day.dateKey]);
                               const cellKey = `${m.id}__${day.dateKey}`;
-                              const entry = cells[cellKey] || {};
+                              const resolved = resolvedWeek[dIdx];
+                              const savedEntry = cells[cellKey];
+                              const displayMulai = savedEntry?.mulai !== undefined ? savedEntry.mulai : resolved.mulai;
+                              const displayLembur = savedEntry?.lembur !== undefined ? savedEntry.lembur : resolved.lembur;
                               return (
                                 <React.Fragment key={`r1_${cellKey}`}>
                                   <td className={`border border-black h-[22px] text-center p-0 ${isRed ? 'bg-[#D99694]' : ''}`}>
                                     {editMode && canEditGroup ? (
                                       <input
-                                        value={entry.mulai || ''}
-                                        onChange={(e) => updateCell(m.id, day.dateKey, 'mulai', e.target.value)}
-                                        className="w-full h-full text-center text-[8px] bg-transparent focus:bg-white outline-none"
+                                        value={blankMode ? '' : displayMulai}
+                                        onChange={(e) => updateCell(m.id, day.dateKey, 'mulai', e.target.value, resolved)}
+                                        className="w-full h-full text-center text-[8px] font-medium bg-transparent focus:bg-white outline-none"
+                                        style={{ color: resolved.textColorHex }}
                                       />
                                     ) : (
-                                      <span className="text-[8px]">{entry.mulai || ''}</span>
+                                      <span
+                                        className={`text-[8px] ${resolved.isNonWorking ? 'font-bold' : ''}`}
+                                        style={{ color: resolved.textColorHex }}
+                                      >
+                                        {resolved.mulai}
+                                      </span>
                                     )}
                                   </td>
                                   <td rowSpan={2} className={`border border-black text-center p-0 ${isRed ? 'bg-[#D99694]' : ''}`}>
                                     {editMode && canEditGroup ? (
                                       <input
-                                        value={entry.lembur || ''}
-                                        onChange={(e) => updateCell(m.id, day.dateKey, 'lembur', e.target.value)}
-                                        className="w-full h-full text-center text-[8px] bg-transparent focus:bg-white outline-none"
+                                        value={blankMode ? '' : displayLembur}
+                                        onChange={(e) => updateCell(m.id, day.dateKey, 'lembur', e.target.value, resolved)}
+                                        className="w-full h-full text-center text-[8.5px] font-bold bg-transparent focus:bg-white outline-none"
                                       />
                                     ) : (
-                                      <span className="text-[8px]">{entry.lembur || ''}</span>
+                                      <span className="text-[8.5px] font-bold">{resolved.lembur}</span>
                                     )}
                                   </td>
-                                  <td rowSpan={2} className={`border border-black ${isRed ? 'bg-[#D99694]' : ''}`} />
+                                  <td
+                                    rowSpan={2}
+                                    className={`border border-black text-center align-middle p-0 ${isRed ? 'bg-[#D99694]' : ''}`}
+                                  >
+                                    {resolved.showSlashTtd ? (
+                                      <span className="font-bold text-[15px] leading-none text-slate-800 select-none">
+                                        /
+                                      </span>
+                                    ) : null}
+                                  </td>
                                 </React.Fragment>
                               );
                             })}
 
-                            <td rowSpan={2} className="border border-black p-0.5 text-center text-[8px] align-middle">
+                            <td rowSpan={2} className="border border-black p-0.5 text-left text-[7px] leading-tight align-middle whitespace-pre-line break-words">
                               {editMode && canEditGroup ? (
-                                <textarea
-                                  rows={2}
-                                  value={remVal}
-                                  onChange={(e) => {
-                                    setRemarksByMember((p) => ({ ...p, [m.id]: e.target.value }));
-                                    setDirty(true);
-                                  }}
-                                  className="w-full h-full text-[8px] resize-none border border-sky-300 rounded px-0.5 bg-sky-50/40"
-                                />
+                                <div className="space-y-0.5">
+                                  {autoOvertimeNotes.length > 0 && (
+                                    <div className="text-[6.5px] text-amber-900 bg-amber-50/80 border border-amber-200 rounded px-0.5 py-0.5 whitespace-pre-line">
+                                      {autoOvertimeNotes.join('\n')}
+                                    </div>
+                                  )}
+                                  <textarea
+                                    rows={autoOvertimeNotes.length > 0 ? 1 : 2}
+                                    value={manualRemark}
+                                    placeholder={tr('Catatan tambahan...', '补充备注...')}
+                                    onChange={(e) => {
+                                      setRemarksByMember((p) => ({ ...p, [m.id]: e.target.value }));
+                                      setDirty(true);
+                                    }}
+                                    className="w-full text-[7px] resize-none border border-sky-300 rounded px-0.5 bg-sky-50/40"
+                                  />
+                                </div>
                               ) : (
-                                remVal
+                                <div className={combinedRemark ? 'px-0.5' : ''}>{combinedRemark}</div>
                               )}
                             </td>
                           </tr>
                           <tr>
-                            {weekDays.map((day) => {
+                            {weekDays.map((day, dIdx) => {
                               const isRed = Boolean(redDateMap[day.dateKey]);
                               const cellKey = `${m.id}__${day.dateKey}`;
-                              const entry = cells[cellKey] || {};
+                              const resolved = resolvedWeek[dIdx];
+                              const savedEntry = cells[cellKey];
+                              const displaySelesai = savedEntry?.selesai !== undefined ? savedEntry.selesai : resolved.selesai;
                               return (
                                 <td
                                   key={`r2_${cellKey}`}
@@ -872,12 +967,18 @@ export function WeeklyAttendanceFormPanel({
                                 >
                                   {editMode && canEditGroup ? (
                                     <input
-                                      value={entry.selesai || ''}
-                                      onChange={(e) => updateCell(m.id, day.dateKey, 'selesai', e.target.value)}
-                                      className="w-full h-full text-center text-[8px] bg-transparent focus:bg-white outline-none"
+                                      value={blankMode ? '' : displaySelesai}
+                                      onChange={(e) => updateCell(m.id, day.dateKey, 'selesai', e.target.value, resolved)}
+                                      className="w-full h-full text-center text-[8px] font-medium bg-transparent focus:bg-white outline-none"
+                                      style={{ color: resolved.textColorHex }}
                                     />
                                   ) : (
-                                    <span className="text-[8px]">{entry.selesai || ''}</span>
+                                    <span
+                                      className={`text-[8px] ${resolved.isNonWorking ? 'font-bold' : ''}`}
+                                      style={{ color: resolved.textColorHex }}
+                                    >
+                                      {resolved.selesai}
+                                    </span>
                                   )}
                                 </td>
                               );

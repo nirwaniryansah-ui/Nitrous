@@ -12,9 +12,17 @@ import {
 } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './firebase';
 import {
+  ATTENDANCE_STATUS_META,
+  REGULER_VISUAL_META,
+  SHIFT_VISUAL_META,
+  getEffectiveCellStatus,
+  type AttendanceDayInfo,
+} from './attendanceUtils';
+import {
   ORG_ID,
   sanitizeText,
   type AttendanceGroupUnit,
+  type AttendanceStatusCode,
   type EmployeePointFormDoc,
   type EmployeePointFormEntry,
   type WeeklyAttendanceCellEntry,
@@ -74,6 +82,320 @@ export function getDefaultShiftLabel(groupUnit: AttendanceGroupUnit): string {
     return 'Reguler\n常规班';
   }
   return '3 Shift 3\nRegu\n三班三倒';
+}
+
+export const NON_WORKING_STATUS_CODES = new Set<string>([
+  'OFF',
+  'SAKIT',
+  'SD',
+  'BREAK',
+  'IZIN',
+  'CFV',
+  'CFM',
+  'CL',
+  'CT',
+  'CM',
+  'DPP',
+  'T',
+  'K',
+]);
+
+const NON_WORKING_TEXT_COLORS: Record<string, string> = {
+  OFF: '#B91C1C',
+  SD: '#C2410C',
+  SAKIT: '#C2410C',
+  IZIN: '#B45309',
+  CT: '#0F766E',
+  CL: '#BE185D',
+  CM: '#6B21A8',
+  K: '#7F1D1D',
+  BREAK: '#334155',
+  DPP: '#0F172A',
+  T: '#92400E',
+  CFV: '#0F172A',
+  CFM: '#0F172A',
+};
+
+export function normalizeDisplayStatusCode(code?: string): string {
+  const upper = String(code || '').trim().toUpperCase();
+  if (upper === 'SAKIT') return 'SD';
+  return upper;
+}
+
+export function isNonWorkingDisplayValue(val?: string): boolean {
+  if (!val) return false;
+  return NON_WORKING_STATUS_CODES.has(normalizeDisplayStatusCode(val));
+}
+
+export function parseTimeToMinutes(timeStr?: string): number | null {
+  if (!timeStr) return null;
+  const match = String(timeStr).trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!match) return null;
+  const hh = Number(match[1]);
+  const mm = Number(match[2]);
+  if (hh < 0 || hh > 24 || mm < 0 || mm > 59) return null;
+  return hh * 60 + mm;
+}
+
+export function calcShiftDurationHours(
+  mulai?: string,
+  selesai?: string,
+  isReguler = false
+): number | null {
+  const s = parseTimeToMinutes(mulai);
+  const e = parseTimeToMinutes(selesai);
+  if (s === null || e === null) return null;
+  let diffMin = e - s;
+  if (diffMin <= 0) diffMin += 24 * 60;
+  let hrs = diffMin / 60;
+  // Standard Reguler 08:00-17:00 includes 1 hour unpaid break = 8 effective working hours
+  if (isReguler && s === 8 * 60 && e === 17 * 60 && hrs === 9) {
+    hrs = 8;
+  }
+  return Math.round(hrs * 10) / 10;
+}
+
+function formatHoursNum(h: number): string {
+  if (!Number.isFinite(h) || h <= 0) return '';
+  return Number.isInteger(h) ? String(h) : String(Math.round(h * 10) / 10);
+}
+
+function formatShortDayMonth(dateKey: string): string {
+  const parts = dateKey.split('-');
+  if (parts.length !== 3) return dateKey;
+  return `${Number(parts[2])}/${Number(parts[1])}`;
+}
+
+export function resolveWorkingShiftHours(
+  day: AttendanceDayInfo,
+  status: AttendanceStatusCode
+): { mulai: string; selesai: string } {
+  if (
+    day.hoursTop &&
+    day.hoursBottom &&
+    parseTimeToMinutes(day.hoursTop) !== null &&
+    parseTimeToMinutes(day.hoursBottom) !== null
+  ) {
+    return { mulai: day.hoursTop, selesai: day.hoursBottom };
+  }
+  // Working on an OFF/TRANS/LIBUR date: derive actual clock times from shift
+  if (status === 'HLM' || status === 'HM') {
+    return { mulai: '24:00', selesai: '08:00' };
+  }
+  if (day.isReguler) {
+    return { mulai: REGULER_VISUAL_META.hoursTop, selesai: REGULER_VISUAL_META.hoursBottom };
+  }
+  if (day.isWednesday) {
+    if (day.baseShift === 'PAGI') return { mulai: '08:00', selesai: '20:00' };
+    if (day.baseShift === 'SIANG') return { mulai: '20:00', selesai: '08:00' };
+  }
+  const meta = SHIFT_VISUAL_META[day.baseShift] || SHIFT_VISUAL_META.PAGI;
+  return { mulai: meta.hoursTop, selesai: meta.hoursBottom };
+}
+
+export interface ResolvedWeeklyCell {
+  mulai: string;
+  selesai: string;
+  lembur: string;
+  showSlashTtd: boolean;
+  isNonWorking: boolean;
+  statusCode: AttendanceStatusCode;
+  displayCode: string;
+  isOvertimeDay: boolean;
+  overtimeReason: string;
+  textColorHex: string;
+}
+
+export function resolveWeeklyCell(params: {
+  memberId: string;
+  day: AttendanceDayInfo;
+  records: Record<string, AttendanceStatusCode>;
+  savedCell?: WeeklyAttendanceCellEntry;
+  isRedEffective: boolean;
+  blankMode?: boolean;
+}): ResolvedWeeklyCell {
+  const { memberId, day, records, savedCell, isRedEffective, blankMode = false } = params;
+  const status = getEffectiveCellStatus(records, memberId, day);
+
+  if (blankMode) {
+    return {
+      mulai: '',
+      selesai: '',
+      lembur: '',
+      showSlashTtd: false,
+      isNonWorking: false,
+      statusCode: status,
+      displayCode: '',
+      isOvertimeDay: false,
+      overtimeReason: '',
+      textColorHex: '#000000',
+    };
+  }
+
+  const hasManualTimes = Boolean(
+    savedCell && (String(savedCell.mulai || '').trim() || String(savedCell.selesai || '').trim())
+  );
+  const hasManualLembur = Boolean(savedCell && String(savedCell.lembur || '').trim() !== '');
+
+  // If user saved a manual non-working code (OFF/SD/IZIN/CT/etc.)
+  if (hasManualTimes) {
+    const mTrim = String(savedCell?.mulai || '').trim();
+    const sTrim = String(savedCell?.selesai || '').trim();
+    const nonWorkCode = isNonWorkingDisplayValue(mTrim)
+      ? normalizeDisplayStatusCode(mTrim)
+      : isNonWorkingDisplayValue(sTrim)
+        ? normalizeDisplayStatusCode(sTrim)
+        : '';
+
+    if (nonWorkCode) {
+      return {
+        mulai: nonWorkCode,
+        selesai: nonWorkCode,
+        lembur: '',
+        showSlashTtd: true,
+        isNonWorking: true,
+        statusCode: status,
+        displayCode: nonWorkCode,
+        isOvertimeDay: false,
+        overtimeReason: '',
+        textColorHex: NON_WORKING_TEXT_COLORS[nonWorkCode] || '#0F172A',
+      };
+    }
+
+    const totalHrs = calcShiftDurationHours(mTrim, sTrim, day.isReguler);
+    const isHolidayOrSpl =
+      isRedEffective || status === 'SPL' || status === 'HL' || status === 'HLM' || day.isTransitionOff;
+    let lemburNum = 0;
+    if (hasManualLembur) {
+      const parsed = Number(String(savedCell?.lembur || '').replace(',', '.'));
+      lemburNum = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
+    } else if (totalHrs !== null) {
+      lemburNum = isHolidayOrSpl ? totalHrs : totalHrs > 8 ? Math.round((totalHrs - 8) * 10) / 10 : 0;
+    }
+
+    const lemburStr = hasManualLembur
+      ? String(savedCell?.lembur || '').trim()
+      : formatHoursNum(lemburNum);
+
+    let overtimeReason = '';
+    if (lemburNum > 0) {
+      const dm = formatShortDayMonth(day.dateKey);
+      if (isHolidayOrSpl) {
+        const reasonTag =
+          isRedEffective && day.redDateLabel
+            ? day.redDateLabel
+            : status === 'HL' || status === 'HLM'
+              ? status
+              : status === 'SPL'
+                ? 'SPL'
+                : 'Hari OFF';
+        overtimeReason = `${dm}: Bekerja pada hari lembur (${reasonTag}, ${formatHoursNum(lemburNum)} jam)`;
+      } else if (day.isOvershift && totalHrs !== null && totalHrs > 8) {
+        overtimeReason = `${dm}: Lembur overshift (${formatHoursNum(lemburNum)} jam)`;
+      } else {
+        overtimeReason = `${dm}: Lembur (${formatHoursNum(lemburNum)} jam)`;
+      }
+    }
+
+    return {
+      mulai: mTrim,
+      selesai: sTrim,
+      lembur: lemburStr,
+      showSlashTtd: false,
+      isNonWorking: false,
+      statusCode: status,
+      displayCode: status,
+      isOvertimeDay: lemburNum > 0,
+      overtimeReason,
+      textColorHex: '#000000',
+    };
+  }
+
+  // Auto-sync directly from monthly attendance status
+  const meta = ATTENDANCE_STATUS_META[status];
+  if (NON_WORKING_STATUS_CODES.has(status) || meta?.countsAsAbsent) {
+    const displayCode = normalizeDisplayStatusCode(status);
+    return {
+      mulai: displayCode,
+      selesai: displayCode,
+      lembur: '',
+      showSlashTtd: true,
+      isNonWorking: true,
+      statusCode: status,
+      displayCode,
+      isOvertimeDay: false,
+      overtimeReason: '',
+      textColorHex: NON_WORKING_TEXT_COLORS[displayCode] || '#0F172A',
+    };
+  }
+
+  const { mulai, selesai } = resolveWorkingShiftHours(day, status);
+  const totalHrs = calcShiftDurationHours(mulai, selesai, day.isReguler) ?? 8;
+  const isHolidayOrSpl =
+    isRedEffective || status === 'SPL' || status === 'HL' || status === 'HLM' || day.isTransitionOff;
+
+  let autoLemburNum = 0;
+  let overtimeReason = '';
+  const dm = formatShortDayMonth(day.dateKey);
+
+  if (isHolidayOrSpl) {
+    autoLemburNum = totalHrs;
+    const reasonTag =
+      isRedEffective && day.redDateLabel
+        ? day.redDateLabel
+        : status === 'HL' || status === 'HLM'
+          ? status
+          : status === 'SPL'
+            ? 'SPL'
+            : 'Hari OFF';
+    overtimeReason = `${dm}: Bekerja pada hari lembur (${reasonTag}, ${formatHoursNum(autoLemburNum)} jam)`;
+  } else if (totalHrs > 8) {
+    autoLemburNum = Math.round((totalHrs - 8) * 10) / 10;
+    overtimeReason = day.isOvershift
+      ? `${dm}: Lembur overshift (${formatHoursNum(autoLemburNum)} jam)`
+      : `${dm}: Lembur (${formatHoursNum(autoLemburNum)} jam)`;
+  }
+
+  const lemburStr = hasManualLembur
+    ? String(savedCell?.lembur || '').trim()
+    : formatHoursNum(autoLemburNum);
+
+  if (hasManualLembur) {
+    const parsed = Number(String(savedCell?.lembur || '').replace(',', '.'));
+    if (Number.isFinite(parsed) && parsed > 0 && !overtimeReason) {
+      overtimeReason = `${dm}: Lembur (${formatHoursNum(parsed)} jam)`;
+    } else if (!Number.isFinite(parsed) || parsed <= 0) {
+      overtimeReason = '';
+    }
+  }
+
+  return {
+    mulai,
+    selesai,
+    lembur: lemburStr,
+    showSlashTtd: false,
+    isNonWorking: false,
+    statusCode: status,
+    displayCode: status,
+    isOvertimeDay: Number(String(lemburStr || '0').replace(',', '.')) > 0,
+    overtimeReason,
+    textColorHex: '#000000',
+  };
+}
+
+export function composeMemberRemark(
+  manualRemark: string | undefined,
+  overtimeNotes: string[]
+): string {
+  const parts: string[] = [];
+  if (overtimeNotes.length > 0) {
+    parts.push(...overtimeNotes);
+  }
+  const manual = String(manualRemark || '').trim();
+  if (manual) {
+    parts.push(manual);
+  }
+  return parts.join('\n');
 }
 
 export async function getWeeklyAttendanceForm(
