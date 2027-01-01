@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Download,
   Edit3,
+  Languages,
   Plus,
   Printer,
   RefreshCw,
@@ -31,6 +32,8 @@ import {
   formatDurationJamLabel,
   formatOvertimeDotDate,
   listCollectiveOvertimeForms,
+  matchOvertimeReasonZh,
+  normalizeTimeForInput,
   resolveWorkingShiftHours,
   saveCollectiveOvertimeForm,
 } from '../lib/attendanceFormsService';
@@ -63,7 +66,7 @@ export function CollectiveOvertimeFormPanel({
   allOrgMembers,
   canEditGroup,
 }: CollectiveOvertimeFormPanelProps) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const { tr } = useLanguage();
 
   const [savedForms, setSavedForms] = useState<CollectiveOvertimeFormDoc[]>([]);
@@ -85,6 +88,8 @@ export function CollectiveOvertimeFormPanel({
   const [addEndTime, setAddEndTime] = useState('17:00');
   const [addReasonId, setAddReasonId] = useState(OVERTIME_REASON_PRESETS[0].id);
   const [addReasonZh, setAddReasonZh] = useState(OVERTIME_REASON_PRESETS[0].zh);
+  const [translatingAdd, setTranslatingAdd] = useState(false);
+  const [translatingRowId, setTranslatingRowId] = useState<string | null>(null);
 
   const [saving, setSaving] = useState(false);
   const [exporting, setExporting] = useState(false);
@@ -271,7 +276,78 @@ export function CollectiveOvertimeFormPanel({
     return calcShiftDurationHours(addStartTime, addEndTime, groupUnit === 'REGULER') ?? 0;
   }, [addStartTime, addEndTime, groupUnit]);
 
-  const handleAddManualEntry = () => {
+  const translateReasonToZh = useCallback(
+    async (textId: string): Promise<string> => {
+      const trimmed = textId.trim();
+      if (!trimmed) return '';
+      const instant = matchOvertimeReasonZh(trimmed);
+      if (instant) return instant;
+      if (!user) return '';
+      try {
+        const token = await user.getIdToken();
+        if (!token) return '';
+        const res = await fetch('/api/ai/translate', {
+          method: 'POST',
+          credentials: 'same-origin',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ targetLang: 'zh', texts: [trimmed] }),
+        });
+        if (!res.ok) return '';
+        const json = (await res.json()) as { results?: unknown };
+        const first = Array.isArray(json?.results) ? json.results[0] : '';
+        return typeof first === 'string' ? first.trim() : '';
+      } catch {
+        return '';
+      }
+    },
+    [user]
+  );
+
+  const handleReasonIdChange = (val: string) => {
+    setAddReasonId(val);
+    const instant = matchOvertimeReasonZh(val);
+    if (instant !== null) {
+      setAddReasonZh(instant);
+    }
+  };
+
+  const handleTranslateAddReason = async () => {
+    if (!addReasonId.trim()) return;
+    setTranslatingAdd(true);
+    try {
+      const zh = await translateReasonToZh(addReasonId);
+      if (zh) {
+        setAddReasonZh(zh);
+      } else {
+        setErrorMsg(
+          tr(
+            'Terjemahan Mandarin otomatis belum tersedia saat ini. Anda dapat mengisinya secara manual.',
+            '当前暂时无法自动翻译，请手动填写中文理由。'
+          )
+        );
+      }
+    } finally {
+      setTranslatingAdd(false);
+    }
+  };
+
+  const handleTranslateRowReason = async (row: CollectiveOvertimeEntry) => {
+    if (!row.reasonId.trim()) return;
+    setTranslatingRowId(row.id);
+    try {
+      const zh = await translateReasonToZh(row.reasonId);
+      if (zh) {
+        updateRowField(row.id, 'reasonZh', zh);
+      }
+    } finally {
+      setTranslatingRowId(null);
+    }
+  };
+
+  const handleAddManualEntry = async () => {
     setErrorMsg(null);
     const chosen = selectableMembers.find((m) => m.id === selectedMemberId);
     if (!chosen) {
@@ -298,6 +374,11 @@ export function CollectiveOvertimeFormPanel({
       return;
     }
     const hrs = calcShiftDurationHours(addStartTime, addEndTime, groupUnit === 'REGULER') ?? 1;
+    let finalReasonZh = addReasonZh.trim();
+    if (!finalReasonZh && addReasonId.trim()) {
+      finalReasonZh = await translateReasonToZh(addReasonId);
+      if (finalReasonZh) setAddReasonZh(finalReasonZh);
+    }
     const newRow: CollectiveOvertimeEntry = {
       id: `man_${chosen.id}_${addDate}_${Date.now().toString(36)}`,
       memberId: chosen.id,
@@ -309,7 +390,7 @@ export function CollectiveOvertimeFormPanel({
       durationHours: hrs,
       durationLabel: formatDurationJamLabel(hrs),
       reasonId: addReasonId.trim(),
-      reasonZh: addReasonZh.trim(),
+      reasonZh: finalReasonZh,
       source: 'MANUAL',
     };
     setEntries((prev) =>
@@ -647,134 +728,191 @@ export function CollectiveOvertimeFormPanel({
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-12 gap-2 text-xs">
-              <select
-                value={selectedMemberId}
-                onChange={(e) => setSelectedMemberId(e.target.value)}
-                className="md:col-span-3 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-medium text-[#102A43]"
-              >
-                {selectableMembers.length === 0 && (
-                  <option value="">{tr('Belum ada data karyawan', '暂无员工')}</option>
-                )}
-                {selectableMembers.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName} ({m.idCardNumber || m.groupUnit})
-                  </option>
-                ))}
-              </select>
+              <label className="md:col-span-5 space-y-0.5">
+                <span className="block text-[10.5px] font-semibold text-slate-500">
+                  {tr('Nama Karyawan', '员工姓名')}
+                </span>
+                <select
+                  value={selectedMemberId}
+                  onChange={(e) => setSelectedMemberId(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-medium text-[#102A43]"
+                >
+                  {selectableMembers.length === 0 && (
+                    <option value="">{tr('Belum ada data karyawan', '暂无员工')}</option>
+                  )}
+                  {selectableMembers.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.fullName} ({m.idCardNumber || m.groupUnit})
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-              <select
-                value={addDate}
-                onChange={(e) => setAddDate(e.target.value)}
-                className="md:col-span-2 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-mono"
-              >
-                {availableAddDates.length === 0 && (
-                  <option value="">{tr('Tidak ada tanggal', '无可用日期')}</option>
-                )}
-                {availableAddDates.map((d) => (
-                  <option key={d.dateKey} value={d.dateKey}>
-                    {d.dateKey} ({d.dayFullId}){d.isRedDate ? ' [MERAH]' : ''}
-                  </option>
-                ))}
-              </select>
+              <label className="md:col-span-3 space-y-0.5">
+                <span className="block text-[10.5px] font-semibold text-slate-500">
+                  {tr('Tanggal Lembur', '加班日期')}
+                </span>
+                <select
+                  value={addDate}
+                  onChange={(e) => setAddDate(e.target.value)}
+                  className="w-full px-2.5 py-1.5 rounded-md border border-slate-300 bg-white font-mono"
+                >
+                  {availableAddDates.length === 0 && (
+                    <option value="">{tr('Tidak ada tanggal', '无可用日期')}</option>
+                  )}
+                  {availableAddDates.map((d) => (
+                    <option key={d.dateKey} value={d.dateKey}>
+                      {d.dateKey} ({d.dayFullId}){d.isRedDate ? ' [MERAH]' : ''}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-              <input
-                type="time"
-                value={addStartTime}
-                onChange={(e) => setAddStartTime(e.target.value)}
-                title={tr('Waktu Mulai Lembur', '加班开始时间')}
-                className="md:col-span-1 px-1.5 py-1.5 rounded-md border border-slate-300 bg-white font-mono"
-              />
-              <input
-                type="time"
-                value={addEndTime}
-                onChange={(e) => setAddEndTime(e.target.value)}
-                title={tr('Waktu Selesai Lembur', '加班结束时间')}
-                className="md:col-span-1 px-1.5 py-1.5 rounded-md border border-slate-300 bg-white font-mono"
-              />
-              <div className="md:col-span-1 flex items-center justify-center rounded-md border border-slate-200 bg-white font-bold text-[#102A43] px-1">
-                {formatDurationJamLabel(addDurationHours)}
+              <label className="md:col-span-1 space-y-0.5">
+                <span className="block text-[10.5px] font-semibold text-slate-500">
+                  {tr('Mulai', '开始')}
+                </span>
+                <input
+                  type="time"
+                  value={normalizeTimeForInput(addStartTime)}
+                  onChange={(e) => setAddStartTime(e.target.value)}
+                  title={tr('Waktu Mulai Lembur', '加班开始时间')}
+                  className="w-full px-1 py-1.5 rounded-md border border-slate-300 bg-white font-mono text-[11px]"
+                />
+              </label>
+              <label className="md:col-span-1 space-y-0.5">
+                <span className="block text-[10.5px] font-semibold text-slate-500">
+                  {tr('Selesai', '结束')}
+                </span>
+                <input
+                  type="time"
+                  value={normalizeTimeForInput(addEndTime)}
+                  onChange={(e) => setAddEndTime(e.target.value)}
+                  title={tr('Waktu Selesai Lembur', '加班结束时间')}
+                  className="w-full px-1 py-1.5 rounded-md border border-slate-300 bg-white font-mono text-[11px]"
+                />
+              </label>
+              <div className="md:col-span-2 space-y-0.5">
+                <span className="block text-[10.5px] font-semibold text-slate-500">
+                  {tr('Durasi', '时长')}
+                </span>
+                <div className="h-[30px] flex items-center justify-center rounded-md border border-slate-200 bg-white font-bold text-[#102A43] px-2">
+                  {formatDurationJamLabel(addDurationHours)}
+                </div>
               </div>
-
-              <input
-                value={addReasonId}
-                onChange={(e) => setAddReasonId(e.target.value)}
-                placeholder={tr('Alasan (Indonesia)', '加班理由(印尼语)')}
-                className="md:col-span-2 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white"
-              />
-              <input
-                value={addReasonZh}
-                onChange={(e) => setAddReasonZh(e.target.value)}
-                placeholder={tr('Alasan (Mandarin)', '加班理由(中文)')}
-                className="md:col-span-2 px-2.5 py-1.5 rounded-md border border-slate-300 bg-white"
-              />
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex flex-wrap items-center gap-1">
-                <span className="text-[10.5px] font-semibold text-slate-500">
-                  {tr('Template alasan:', '快捷理由:')}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-2 text-xs items-end">
+              <label className="md:col-span-5 space-y-0.5">
+                <span className="block text-[10.5px] font-semibold text-slate-600">
+                  {tr('Alasan / Keterangan Lembur (Manual - Indonesia)', '加班理由/备注（可手动填写 - 印尼语）')}
                 </span>
-                {OVERTIME_REASON_PRESETS.map((preset) => (
+                <input
+                  value={addReasonId}
+                  onChange={(e) => handleReasonIdChange(e.target.value)}
+                  onBlur={() => {
+                    if (addReasonId.trim() && !addReasonZh.trim()) {
+                      void handleTranslateAddReason();
+                    }
+                  }}
+                  placeholder={tr('Contoh: Bekerja di hari off, Rapat, atau keterangan lain...', '例：在休息日工作、开会或其他说明...')}
+                  className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white text-xs text-[#102A43]"
+                />
+              </label>
+              <div className="md:col-span-5 space-y-0.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-[10.5px] font-semibold text-slate-600">
+                    {tr('Terjemahan Mandarin (Otomatis menyesuaikan perihal)', '中文翻译（按事由自动匹配）')}
+                  </span>
                   <button
-                    key={preset.id}
                     type="button"
-                    onClick={() => {
-                      setAddReasonId(preset.id);
-                      setAddReasonZh(preset.zh);
-                    }}
-                    className="px-2 py-0.5 rounded border border-slate-200 bg-white hover:bg-sky-50 text-[10.5px] text-slate-700 cursor-pointer"
+                    onClick={() => void handleTranslateAddReason()}
+                    disabled={translatingAdd || !addReasonId.trim()}
+                    className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 border border-sky-300 text-[10px] font-semibold text-sky-900 disabled:opacity-50 cursor-pointer"
                   >
-                    {preset.id}
+                    <Languages className="w-3 h-3" />
+                    <span>{translatingAdd ? tr('Menerjemahkan...', '翻译中...') : tr('Translate ZH', '翻译中文')}</span>
                   </button>
-                ))}
-                {periodRedDates.map((rd) => {
-                  const shiftTimes = resolveWorkingShiftHours(rd, 'HL');
-                  const shiftHrs =
-                    calcShiftDurationHours(shiftTimes.mulai, shiftTimes.selesai, rd.isReguler) ?? 8;
-                  const holidayReason = buildHolidayOvertimeReason(rd.redDateLabel, shiftHrs);
-                  return (
-                    <button
-                      key={`rd_${rd.dateKey}`}
-                      type="button"
-                      title={`${rd.dateKey} (${rd.dayFullId}) · ${shiftTimes.mulai}–${shiftTimes.selesai}`}
-                      onClick={() => {
-                        setExcludeRedDates(false);
-                        setAddDate(rd.dateKey);
-                        setAddStartTime(shiftTimes.mulai);
-                        setAddEndTime(shiftTimes.selesai);
-                        setAddReasonId(holidayReason.id);
-                        setAddReasonZh(holidayReason.zh);
-                      }}
-                      className="px-2 py-0.5 rounded border border-rose-300 bg-rose-50 hover:bg-rose-100 text-[10.5px] font-semibold text-rose-800 cursor-pointer"
-                    >
-                      {holidayReason.id}
-                    </button>
-                  );
-                })}
-                {periodRedDates.length === 0 && (
+                </div>
+                <input
+                  value={addReasonZh}
+                  onChange={(e) => setAddReasonZh(e.target.value)}
+                  placeholder={tr('Terjemahan Mandarin otomatis...', '自动生成的中文理由...')}
+                  className="w-full px-2.5 py-2 rounded-md border border-slate-300 bg-white text-xs text-[#102A43]"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => void handleAddManualEntry()}
+                className="md:col-span-2 inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-[#102A43] hover:bg-[#1a3a5c] text-white text-xs font-semibold min-h-[34px] cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                <span>{tr('Tambah ke Form', '添加至表格')}</span>
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1 pt-0.5">
+              <span className="text-[10.5px] font-semibold text-slate-500 mr-0.5">
+                {tr('Template alasan:', '快捷理由:')}
+              </span>
+              {OVERTIME_REASON_PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  onClick={() => {
+                    setAddReasonId(preset.id);
+                    setAddReasonZh(preset.zh);
+                  }}
+                  className={`px-2 py-0.5 rounded border text-[10.5px] cursor-pointer ${
+                    addReasonId.toLowerCase() === preset.id.toLowerCase()
+                      ? 'border-sky-400 bg-sky-100 text-sky-950 font-semibold'
+                      : 'border-slate-200 bg-white hover:bg-sky-50 text-slate-700'
+                  }`}
+                >
+                  {preset.id}
+                </button>
+              ))}
+              {periodRedDates.map((rd) => {
+                const shiftTimes = resolveWorkingShiftHours(rd, 'HL');
+                const safeStart = normalizeTimeForInput(shiftTimes.mulai);
+                const safeEnd = normalizeTimeForInput(shiftTimes.selesai);
+                const shiftHrs =
+                  calcShiftDurationHours(safeStart, safeEnd, rd.isReguler) ?? 8;
+                const holidayReason = buildHolidayOvertimeReason(rd.redDateLabel, shiftHrs);
+                return (
                   <button
+                    key={`rd_${rd.dateKey}`}
                     type="button"
+                    title={`${rd.dateKey} (${rd.dayFullId}) · ${safeStart}–${safeEnd}`}
                     onClick={() => {
-                      const hrs = addDurationHours > 0 ? addDurationHours : 8;
-                      const holidayReason = buildHolidayOvertimeReason('Tanggal Merah', hrs);
                       setExcludeRedDates(false);
+                      setAddDate(rd.dateKey);
+                      setAddStartTime(safeStart);
+                      setAddEndTime(safeEnd);
                       setAddReasonId(holidayReason.id);
                       setAddReasonZh(holidayReason.zh);
                     }}
                     className="px-2 py-0.5 rounded border border-rose-300 bg-rose-50 hover:bg-rose-100 text-[10.5px] font-semibold text-rose-800 cursor-pointer"
                   >
-                    {`Bekerja pada hari lembur (Tanggal Merah, ${addDurationHours > 0 ? addDurationHours : 8} jam)`}
+                    {holidayReason.id}
                   </button>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={handleAddManualEntry}
-                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#102A43] hover:bg-[#1a3a5c] text-white text-xs font-semibold cursor-pointer"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span>{tr('Tambah ke Form', '添加至表格')}</span>
-              </button>
+                );
+              })}
+              {periodRedDates.length === 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    const hrs = addDurationHours > 0 ? addDurationHours : 8;
+                    const holidayReason = buildHolidayOvertimeReason('Tanggal Merah', hrs);
+                    setExcludeRedDates(false);
+                    setAddReasonId(holidayReason.id);
+                    setAddReasonZh(holidayReason.zh);
+                  }}
+                  className="px-2 py-0.5 rounded border border-rose-300 bg-rose-50 hover:bg-rose-100 text-[10.5px] font-semibold text-rose-800 cursor-pointer"
+                >
+                  {`Bekerja pada hari lembur (Tanggal Merah, ${addDurationHours > 0 ? addDurationHours : 8} jam)`}
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -1016,7 +1154,7 @@ export function CollectiveOvertimeFormPanel({
                       {editMode && canEditGroup ? (
                         <input
                           type="time"
-                          value={entry.startTime}
+                          value={normalizeTimeForInput(entry.startTime)}
                           onChange={(e) => updateRowField(entry.id, 'startTime', e.target.value)}
                           className="w-full text-[9.5px] font-mono bg-white border border-sky-300 rounded px-0.5"
                         />
@@ -1028,7 +1166,7 @@ export function CollectiveOvertimeFormPanel({
                       {editMode && canEditGroup ? (
                         <input
                           type="time"
-                          value={entry.endTime}
+                          value={normalizeTimeForInput(entry.endTime)}
                           onChange={(e) => updateRowField(entry.id, 'endTime', e.target.value)}
                           className="w-full text-[9.5px] font-mono bg-white border border-sky-300 rounded px-0.5"
                         />
@@ -1052,16 +1190,34 @@ export function CollectiveOvertimeFormPanel({
                         <div className="space-y-1">
                           <input
                             value={entry.reasonId}
-                            onChange={(e) => updateRowField(entry.id, 'reasonId', e.target.value)}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              updateRowField(entry.id, 'reasonId', val);
+                              const instant = matchOvertimeReasonZh(val);
+                              if (instant !== null) {
+                                updateRowField(entry.id, 'reasonZh', instant);
+                              }
+                            }}
                             className="w-full text-[9.5px] bg-white border border-sky-300 rounded px-1 py-0.5"
                             placeholder="Alasan ID"
                           />
-                          <input
-                            value={entry.reasonZh}
-                            onChange={(e) => updateRowField(entry.id, 'reasonZh', e.target.value)}
-                            className="w-full text-[9.5px] bg-white border border-sky-300 rounded px-1 py-0.5"
-                            placeholder="理由 ZH"
-                          />
+                          <div className="flex items-center gap-0.5">
+                            <input
+                              value={entry.reasonZh}
+                              onChange={(e) => updateRowField(entry.id, 'reasonZh', e.target.value)}
+                              className="w-full text-[9.5px] bg-white border border-sky-300 rounded px-1 py-0.5"
+                              placeholder="理由 ZH"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => void handleTranslateRowReason(entry)}
+                              disabled={translatingRowId === entry.id || !entry.reasonId.trim()}
+                              title={tr('Terjemahkan ke Mandarin', '翻译为中文')}
+                              className="no-print shrink-0 p-1 rounded bg-sky-50 hover:bg-sky-100 border border-sky-300 text-sky-900 disabled:opacity-50 cursor-pointer"
+                            >
+                              <Languages className="w-3 h-3" />
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <>

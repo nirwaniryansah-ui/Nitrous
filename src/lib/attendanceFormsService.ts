@@ -609,11 +609,67 @@ export const DEFAULT_OVERTIME_DEPT_LABEL =
   'Quality Management / Inspeksi Billet\n质量管理部 /钢坯检验科';
 
 export const OVERTIME_REASON_PRESETS: Array<{ id: string; zh: string }> = [
+  { id: 'Bekerja di hari off', zh: '在休息日工作' },
+  { id: 'Rapat', zh: '开会' },
   { id: 'lembur karena banyak pekerjaan', zh: '业务量较大安排加班' },
   { id: 'bekerja sesuai Surat Perintah Lembur (SPL)', zh: '按加班指令单安排加班' },
   { id: 'penyesuaian target inspeksi billet', zh: '钢坯检验任务调整加班' },
   { id: 'lembur overshift pergantian regu', zh: '换班连班加班' },
 ];
+
+/** Converts '24:00' to '00:00' so HTML <input type="time"> always displays a valid time instead of '--:--'. */
+export function normalizeTimeForInput(timeStr?: string): string {
+  const s = String(timeStr || '').trim();
+  if (s === '24:00') return '00:00';
+  if (/^\d{1,2}:\d{2}$/.test(s)) {
+    const [hh, mm] = s.split(':');
+    const hNum = Math.min(23, Math.max(0, Number(hh)));
+    return `${String(hNum).padStart(2, '0')}:${mm}`;
+  }
+  return '08:00';
+}
+
+/** Deterministic instant Indonesian -> Mandarin matcher for common overtime reasons. */
+export function matchOvertimeReasonZh(reasonId: string): string | null {
+  const clean = String(reasonId || '').trim();
+  if (!clean) return '';
+  const lower = clean.toLowerCase();
+
+  // Exact preset match
+  const preset = OVERTIME_REASON_PRESETS.find((p) => p.id.toLowerCase() === lower);
+  if (preset) return preset.zh;
+
+  // Holiday overtime pattern: "Bekerja pada hari lembur (<holiday>, <n> jam)"
+  const holidayMatch = clean.match(/bekerja pada hari lembur\s*\(([^,)]+)(?:,\s*([\d.]+)\s*jam)?\)/i);
+  if (holidayMatch) {
+    const label = holidayMatch[1].trim();
+    const hrs = holidayMatch[2] ? Number(holidayMatch[2]) : 8;
+    return buildHolidayOvertimeReason(label, Number.isFinite(hrs) ? hrs : 8).zh;
+  }
+
+  // Common shop-floor overtime phrases
+  const rules: Array<{ re: RegExp; zh: string }> = [
+    { re: /\bbekerja\s+di\s+hari\s+off\b|\bmasuk\s+hari\s+off\b|\blembur\s+hari\s+off\b|\bhari\s+off\b/i, zh: '在休息日工作' },
+    { re: /\brapat\b|\bmeeting\b/i, zh: '开会' },
+    { re: /\bpelatihan\b|\btraining\b/i, zh: '参加培训' },
+    { re: /\bbriefing\b|\bbrifing\b|\bapel\b/i, zh: '班前会/早会' },
+    { re: /\baudit\b/i, zh: '配合审核/稽核' },
+    { re: /\bbanyak\s+pekerjaan\b|\bpekerjaan\s+padat\b|\boverload\b/i, zh: '业务量较大安排加班' },
+    { re: /\bspl\b|surat\s+perintah\s+lembur/i, zh: '按加班指令单安排加班' },
+    { re: /\bovershift\b|\bpergantian\s+regu\b|\bdouble\s+shift\b/i, zh: '换班连班加班' },
+    { re: /\b5s\b|\bpembersihan\b|\bbersih-bersih\b|\bkerapihan\b/i, zh: '5S 现场清理加班' },
+    { re: /\binspeksi\b|\bpemeriksaan\b|\bbillet\b/i, zh: '钢坯检验加班' },
+    { re: /\bmaintenance\b|\bperbaikan\b|\brepair\b|\bservis\b/i, zh: '设备维修保养加班' },
+    { re: /\bganti\b|\bpengganti\b|\bbackup\b|\bback\s*up\b/i, zh: '顶岗替班加班' },
+    { re: /\bstock\s*opname\b|\binventaris\b|\brekap\b|\blaporan\b/i, zh: '盘点及报表统计加班' },
+    { re: /\btrial\b|\buji\s+coba\b/i, zh: '试生产/测试加班' },
+    { re: /\bmuat\b|\bbongkar\b|\bpengiriman\b|\bloading\b/i, zh: '装卸发运加班' },
+  ];
+  for (const r of rules) {
+    if (r.re.test(clean)) return r.zh;
+  }
+  return null;
+}
 
 export function formatDurationJamLabel(hours: number): string {
   if (!Number.isFinite(hours) || hours <= 0) return '0 JAM';
