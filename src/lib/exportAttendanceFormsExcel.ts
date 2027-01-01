@@ -187,10 +187,10 @@ export async function exportWeeklyAttendanceToExcel(params: {
     ws.getRow(1).height = 24;
     ws.getRow(2).height = 22;
 
-    // Row 3-4: Meta Header — separate label & ": value" columns so colons align vertically
+    // Row 3-4: Meta Header — separate label & ": value" columns; right block balanced with right edge
     const leftValEnd = Math.min(11, Math.max(6, dayStartCol + 5));
-    const rightLabelStart = dayStartCol + Math.max(3, days.length - 3) * 3;
-    const rightLabelEnd = Math.min(lastCol - 2, rightLabelStart + 1);
+    const rightLabelStart = Math.max(leftValEnd + 1, lastCol - 5);
+    const rightLabelEnd = Math.max(rightLabelStart, lastCol - 4);
     const rightValStart = rightLabelEnd + 1;
 
     ws.mergeCells(3, 1, 3, 2);

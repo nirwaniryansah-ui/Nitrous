@@ -662,35 +662,35 @@ export function WeeklyAttendanceFormPanel({
                 </div>
               </div>
 
-              {/* Meta Row — strictly aligned columns so colons & values line up vertically */}
-              <div className="grid grid-cols-2 gap-x-8 text-[10.5px] font-bold mb-1.5 leading-snug">
-                <table className="w-full border-collapse">
+              {/* Meta Row — left block flush left, right block flush right, colons aligned vertically */}
+              <div className="flex items-start justify-between gap-8 text-[10.5px] font-bold mb-1.5 leading-snug">
+                <table className="w-auto border-collapse">
                   <tbody>
                     <tr>
                       <td className="w-[108px] pr-1 py-0 align-top whitespace-nowrap">PT 公司</td>
                       <td className="w-[10px] py-0 align-top text-center">:</td>
-                      <td className="pl-1 py-0 align-top">{companyLabel}</td>
+                      <td className="pl-1 py-0 align-top whitespace-nowrap">{companyLabel}</td>
                     </tr>
                     <tr>
                       <td className="w-[108px] pr-1 py-0 align-top whitespace-nowrap">DEPARTEMENT 部</td>
                       <td className="w-[10px] py-0 align-top text-center">:</td>
-                      <td className="pl-1 py-0 align-top">{departmentLabel}</td>
+                      <td className="pl-1 py-0 align-top whitespace-nowrap">{departmentLabel}</td>
                     </tr>
                   </tbody>
                 </table>
-                <table className="w-full border-collapse">
+                <table className="w-auto border-collapse">
                   <tbody>
                     <tr>
                       <td className="w-[96px] pr-1 py-0 align-top whitespace-nowrap">DIVISI 车间</td>
                       <td className="w-[10px] py-0 align-top text-center">:</td>
-                      <td className="pl-1 py-0 align-top">
+                      <td className="pl-1 py-0 align-top whitespace-nowrap">
                         {divisionLabel} ({groupUnit})
                       </td>
                     </tr>
                     <tr>
                       <td className="w-[96px] pr-1 py-0 align-top whitespace-nowrap">PERIODE 周期</td>
                       <td className="w-[10px] py-0 align-top text-center">:</td>
-                      <td className="pl-1 py-0 align-top">{periodLabel || autoPeriodLabel}</td>
+                      <td className="pl-1 py-0 align-top whitespace-nowrap">{periodLabel || autoPeriodLabel}</td>
                     </tr>
                   </tbody>
                 </table>
