@@ -1,6 +1,7 @@
 import ExcelJS from 'exceljs';
 import type {
   AttendanceStatusCode,
+  CollectiveOvertimeFormDoc,
   EmployeePointFormDoc,
   WeeklyAttendanceCellEntry,
 } from '../types/qmgp';
@@ -12,8 +13,10 @@ import {
   type AttendanceRosterEntry,
 } from './attendanceUtils';
 import {
+  DEFAULT_OVERTIME_DEPT_LABEL,
   TTRI_LOGO_PATH,
   composeMemberRemark,
+  formatOvertimeDotDate,
   getDefaultShiftLabel,
   mapPositionToBilingual,
   resolveWeeklyCell,
@@ -165,22 +168,21 @@ export async function exportWeeklyAttendanceToExcel(params: {
     });
     ws.getColumn(remarkCol).width = 24;
 
-    // Row 1-2: Logo + Title
-    ws.mergeCells(1, 1, 2, 3);
+    // Row 1-2: Logo (floating top-left) + Title centered across FULL sheet width (cols 1..lastCol)
     if (logoId !== null) {
       ws.addImage(logoId, {
-        tl: { col: 0.1, row: 0.15 },
+        tl: { col: 0.08, row: 0.12 },
         ext: { width: 120, height: 50 },
       });
     }
-    ws.mergeCells(1, 4, 1, lastCol);
-    const titleCell = ws.getCell(1, 4);
+    ws.mergeCells(1, 1, 1, lastCol);
+    const titleCell = ws.getCell(1, 1);
     titleCell.value = 'ABSENSI LAPANGAN KARYAWAN';
     titleCell.font = { name: 'Times New Roman', bold: true, size: 16 };
     titleCell.alignment = { horizontal: 'center', vertical: 'bottom' };
 
-    ws.mergeCells(2, 4, 2, lastCol);
-    const zhTitleCell = ws.getCell(2, 4);
+    ws.mergeCells(2, 1, 2, lastCol);
+    const zhTitleCell = ws.getCell(2, 1);
     zhTitleCell.value = '员工现场考勤表';
     zhTitleCell.font = { name: 'Times New Roman', bold: true, size: 14 };
     zhTitleCell.alignment = { horizontal: 'center', vertical: 'top' };
@@ -484,38 +486,36 @@ export async function exportWeeklyAttendanceToExcel(params: {
     ws.getCell(spvRow, remarkCol).border = THIN_BLACK;
     ws.getRow(spvRow).height = 30;
 
-    // Add Legend + 5 Red Warning Notes on the last page
-    if (pageIdx === chunks.length - 1) {
-      let noteRow = spvRow + 1;
-      ATTENDANCE_LEGEND_PAIRS.forEach(([leftText, rightText]) => {
-        ws.mergeCells(noteRow, 1, noteRow, 5);
-        const lc = ws.getCell(noteRow, 1);
-        lc.value = leftText;
-        lc.font = { name: 'Times New Roman', bold: true, size: 8 };
-        lc.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
-        for (let c = 1; c <= 5; c++) ws.getCell(noteRow, c).border = THIN_BLACK;
+    // Add Legend + 5 Red Warning Notes on EVERY downloaded sheet
+    let noteRow = spvRow + 1;
+    ATTENDANCE_LEGEND_PAIRS.forEach(([leftText, rightText]) => {
+      ws.mergeCells(noteRow, 1, noteRow, 5);
+      const lc = ws.getCell(noteRow, 1);
+      lc.value = leftText;
+      lc.font = { name: 'Times New Roman', bold: true, size: 8 };
+      lc.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+      for (let c = 1; c <= 5; c++) ws.getCell(noteRow, c).border = THIN_BLACK;
 
-        ws.mergeCells(noteRow, 6, noteRow, 11);
-        const rc = ws.getCell(noteRow, 6);
-        rc.value = rightText;
-        rc.font = { name: 'Times New Roman', bold: true, size: 8 };
-        rc.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
-        for (let c = 6; c <= 11; c++) ws.getCell(noteRow, c).border = THIN_BLACK;
+      ws.mergeCells(noteRow, 6, noteRow, 11);
+      const rc = ws.getCell(noteRow, 6);
+      rc.value = rightText;
+      rc.font = { name: 'Times New Roman', bold: true, size: 8 };
+      rc.alignment = { horizontal: 'left', vertical: 'middle', indent: 1 };
+      for (let c = 6; c <= 11; c++) ws.getCell(noteRow, c).border = THIN_BLACK;
 
-        ws.getRow(noteRow).height = 14.5;
-        noteRow++;
-      });
+      ws.getRow(noteRow).height = 14.5;
+      noteRow++;
+    });
 
-      ATTENDANCE_BOTTOM_WARNINGS.forEach((line) => {
-        ws.mergeCells(noteRow, 1, noteRow, lastCol);
-        const wc = ws.getCell(noteRow, 1);
-        wc.value = line;
-        wc.font = { name: 'Times New Roman', size: 8.5, color: { argb: 'FFDC2626' } };
-        wc.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
-        ws.getRow(noteRow).height = 15;
-        noteRow++;
-      });
-    }
+    ATTENDANCE_BOTTOM_WARNINGS.forEach((line) => {
+      ws.mergeCells(noteRow, 1, noteRow, lastCol);
+      const wc = ws.getCell(noteRow, 1);
+      wc.value = line;
+      wc.font = { name: 'Times New Roman', size: 8.5, color: { argb: 'FFDC2626' } };
+      wc.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+      ws.getRow(noteRow).height = 15;
+      noteRow++;
+    });
   });
 
   const safePeriod = periodLabel.replace(/[^0-9a-zA-Z_-]+/g, '_');
@@ -706,5 +706,217 @@ export async function exportPointFormToExcel(form: EmployeePointFormDoc): Promis
   await downloadWorkbook(
     wb,
     `Form_Pemotongan_Poin_${safeName}_${safePeriod || form.groupUnit}.xlsx`
+  );
+}
+
+export async function exportCollectiveOvertimeToExcel(
+  form: CollectiveOvertimeFormDoc
+): Promise<void> {
+  const wb = new ExcelJS.Workbook();
+  wb.creator = 'QM-GP Intelligence PT. TTRI';
+  wb.created = new Date();
+
+  const logoBuf = await fetchLogoBuffer();
+  const logoId = logoBuf
+    ? wb.addImage({ buffer: logoBuf, extension: 'png' })
+    : null;
+
+  const ws = wb.addWorksheet('Form Lembur Kolektif', {
+    pageSetup: {
+      paperSize: 9, // A4
+      orientation: 'landscape',
+      fitToPage: true,
+      fitToWidth: 1,
+      fitToHeight: 1,
+      margins: { left: 0.3, right: 0.3, top: 0.3, bottom: 0.3, header: 0.1, footer: 0.1 },
+    },
+    views: [{ showGridLines: false }],
+  });
+
+  // 11 columns matching reference screenshot (Form Lembur Kolektif / 批量加班单)
+  ws.getColumn(1).width = 6;   // No.
+  ws.getColumn(2).width = 13;  // No ID
+  ws.getColumn(3).width = 20;  // Nama
+  ws.getColumn(4).width = 14;  // Tanggal Lembur
+  ws.getColumn(5).width = 11;  // Waktu Mulai
+  ws.getColumn(6).width = 11;  // Waktu Selesai
+  ws.getColumn(7).width = 11;  // Jumlah Jam
+  ws.getColumn(8).width = 28;  // Alasan Lembur
+  ws.getColumn(9).width = 13;  // TTD Karyawan
+  ws.getColumn(10).width = 14; // TTD Pimpinan Langsung
+  ws.getColumn(11).width = 14; // TTD Supervisor Divisi
+
+  const MINT_BG = solidFill('FFDCEFD9');
+
+  // Row 1-2: Logo (top-left floating) + Centered Title across cols 1..11
+  if (logoId !== null) {
+    ws.addImage(logoId, {
+      tl: { col: 0.12, row: 0.12 },
+      ext: { width: 118, height: 48 },
+    });
+  }
+  ws.mergeCells(1, 1, 1, 11);
+  const t1 = ws.getCell(1, 1);
+  t1.value = 'Form Lembur Kolektif';
+  t1.font = { name: 'Times New Roman', bold: true, size: 16 };
+  t1.alignment = { horizontal: 'center', vertical: 'bottom' };
+  t1.fill = MINT_BG;
+
+  ws.mergeCells(2, 1, 2, 11);
+  const t2 = ws.getCell(2, 1);
+  t2.value = '批量加班单';
+  t2.font = { name: 'Times New Roman', bold: true, size: 14 };
+  t2.alignment = { horizontal: 'center', vertical: 'top' };
+  t2.fill = MINT_BG;
+  for (let c = 1; c <= 11; c++) {
+    ws.getCell(1, c).fill = MINT_BG;
+    ws.getCell(2, c).fill = MINT_BG;
+    ws.getCell(1, c).border = { top: { style: 'thin' }, left: c === 1 ? { style: 'thin' } : undefined, right: c === 11 ? { style: 'thin' } : undefined };
+    ws.getCell(2, c).border = { bottom: { style: 'thin' }, left: c === 1 ? { style: 'thin' } : undefined, right: c === 11 ? { style: 'thin' } : undefined };
+  }
+  ws.getRow(1).height = 26;
+  ws.getRow(2).height = 24;
+
+  const setHeaderCell = (r: number, c: number, value: string, fontSize = 10) => {
+    const cell = ws.getCell(r, c);
+    cell.value = value;
+    cell.font = { name: 'Times New Roman', bold: true, size: fontSize };
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+    cell.fill = MINT_BG;
+    cell.border = THIN_BLACK;
+  };
+
+  // Header Row 3-4
+  ws.mergeCells(3, 1, 4, 1);
+  setHeaderCell(3, 1, 'No.\n序号');
+  ws.getCell(4, 1).border = THIN_BLACK;
+
+  ws.mergeCells(3, 2, 4, 2);
+  setHeaderCell(3, 2, 'No ID\n工号');
+  ws.getCell(4, 2).border = THIN_BLACK;
+
+  ws.mergeCells(3, 3, 4, 3);
+  setHeaderCell(3, 3, 'Nama\n姓名');
+  ws.getCell(4, 3).border = THIN_BLACK;
+
+  ws.mergeCells(3, 4, 4, 4);
+  setHeaderCell(3, 4, 'Tanggal\nLembur\n加班日期');
+  ws.getCell(4, 4).border = THIN_BLACK;
+
+  // Cols 5-7 Row 3: Departemen/Divisi
+  ws.mergeCells(3, 5, 3, 7);
+  setHeaderCell(3, 5, 'Departemen/Divisi\n部门/车间');
+  for (let c = 5; c <= 7; c++) ws.getCell(3, c).border = THIN_BLACK;
+
+  // Col 8 Row 3: Quality Management / Inspeksi Billet
+  setHeaderCell(3, 8, form.departmentLabel || DEFAULT_OVERTIME_DEPT_LABEL, 9.5);
+
+  // Col 9 Row 3: Periode
+  setHeaderCell(3, 9, 'Periode\n周期');
+
+  // Cols 10-11 Row 3: Date Range
+  const periodStr =
+    form.periodStart && form.periodEnd
+      ? `${formatOvertimeDotDate(form.periodStart)} - ${formatOvertimeDotDate(form.periodEnd)}`
+      : formatOvertimeDotDate(form.periodStart || form.periodEnd);
+  ws.mergeCells(3, 10, 3, 11);
+  setHeaderCell(3, 10, periodStr, 10);
+  ws.getCell(3, 11).border = THIN_BLACK;
+
+  // Row 4 Sub-headers
+  setHeaderCell(4, 5, 'Waktu\nMulai\nLembur\n加班开始\n时间', 9);
+  setHeaderCell(4, 6, 'Waktu\nSelesai\nLembur\n加班结束\n时间', 9);
+  setHeaderCell(4, 7, 'Jumlah\nJam\nLembur\n加班时长', 9);
+  setHeaderCell(4, 8, 'Alasan Lembur\n加班理由', 10);
+  setHeaderCell(4, 9, 'TTD\nKaryawan\n员工本人签字', 9.5);
+  setHeaderCell(4, 10, 'Tanda\nTangan\nPimpinan\nLangsung\n直接领导签字', 9);
+  setHeaderCell(4, 11, 'Tanda\nTangan\nSupervisor\nDivisi\n车间/科室主任签字', 9);
+
+  ws.getRow(3).height = 42;
+  ws.getRow(4).height = 68;
+
+  // Data Rows
+  const rows =
+    form.entries && form.entries.length > 0
+      ? form.entries
+      : [
+          {
+            id: 'empty_1',
+            employeeName: '',
+            employeeIdCard: '',
+            date: '',
+            startTime: '',
+            endTime: '',
+            durationHours: 0,
+            durationLabel: '',
+            reasonId: '',
+            reasonZh: '',
+            source: 'MANUAL' as const,
+          },
+        ];
+
+  const startDataRow = 5;
+  rows.forEach((entry, idx) => {
+    const r = startDataRow + idx;
+    const setDataCell = (c: number, value: string, bold = false) => {
+      const cell = ws.getCell(r, c);
+      cell.value = value;
+      cell.font = { name: 'Times New Roman', bold, size: 10 };
+      cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true };
+      cell.fill = MINT_BG;
+      cell.border = THIN_BLACK;
+    };
+
+    setDataCell(1, entry.employeeName ? String(idx + 1) : '');
+    setDataCell(2, entry.employeeIdCard || '');
+    setDataCell(3, entry.employeeName || '');
+    setDataCell(4, entry.date ? formatOvertimeDotDate(entry.date) : '');
+    setDataCell(5, entry.startTime || '');
+    setDataCell(6, entry.endTime || '');
+    setDataCell(7, entry.durationLabel || '');
+    const reasonText = [entry.reasonId, entry.reasonZh].filter(Boolean).join('\n');
+    setDataCell(8, reasonText);
+    setDataCell(9, '');
+
+    ws.getCell(r, 10).fill = MINT_BG;
+    ws.getCell(r, 10).border = THIN_BLACK;
+    ws.getCell(r, 11).fill = MINT_BG;
+    ws.getCell(r, 11).border = THIN_BLACK;
+
+    ws.getRow(r).height = 38;
+  });
+
+  const endDataRow = startDataRow + rows.length - 1;
+  // Vertically merge supervisor & direct leader signature columns across all employee rows
+  if (endDataRow > startDataRow) {
+    ws.mergeCells(startDataRow, 10, endDataRow, 10);
+    ws.mergeCells(startDataRow, 11, endDataRow, 11);
+  }
+  for (let r = startDataRow; r <= endDataRow; r++) {
+    ws.getCell(r, 10).border = THIN_BLACK;
+    ws.getCell(r, 11).border = THIN_BLACK;
+    ws.getCell(r, 10).fill = MINT_BG;
+    ws.getCell(r, 11).fill = MINT_BG;
+  }
+
+  // Footer Keterangan Row
+  const footerRow = endDataRow + 1;
+  ws.mergeCells(footerRow, 1, footerRow, 11);
+  const footCell = ws.getCell(footerRow, 1);
+  footCell.value =
+    'Keterangan：Isi sesuai dengan konten yang terkait, penanggung jawab departemen bertanggung jawab untuk mengawasi pekerjaan.\n注意：请准确填写相应内容，部门负责人负责监督工作。';
+  footCell.font = { name: 'Times New Roman', bold: true, size: 9.5 };
+  footCell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+  footCell.fill = MINT_BG;
+  for (let c = 1; c <= 11; c++) {
+    ws.getCell(footerRow, c).border = THIN_BLACK;
+    ws.getCell(footerRow, c).fill = MINT_BG;
+  }
+  ws.getRow(footerRow).height = 36;
+
+  const safePeriod = periodStr.replace(/[^0-9a-zA-Z_-]+/g, '_');
+  await downloadWorkbook(
+    wb,
+    `Form_Lembur_Kolektif_${form.groupUnit.replace(/\s+/g, '_')}_${safePeriod || form.yearMonth}.xlsx`
   );
 }

@@ -2132,3 +2132,36 @@ export interface EmployeePointFormDoc {
   createdAt?: unknown;
   updatedAt?: unknown;
 }
+
+// --- Collective Overtime Form / Surat Perintah Lembur (Form Lembur Kolektif / 批量加班单) ---
+
+export interface CollectiveOvertimeEntry {
+  id: string;
+  memberId?: string;
+  employeeName: string;
+  employeeIdCard: string;
+  date: string;           // YYYY-MM-DD
+  startTime: string;      // e.g. '16:00'
+  endTime: string;        // e.g. '17:00'
+  durationHours: number;  // e.g. 1
+  durationLabel: string;  // e.g. '1 JAM'
+  reasonId: string;       // e.g. 'lembur karena banyak pekerjaan'
+  reasonZh: string;       // e.g. '业务量较大安排加班'
+  source: 'SPL' | 'MANUAL';
+}
+
+export interface CollectiveOvertimeFormDoc {
+  id?: string;
+  organizationId: typeof ORG_ID;
+  yearMonth: string;             // Active monthly cycle e.g. '2026-12'
+  groupUnit: AttendanceGroupUnit;
+  departmentLabel: string;       // e.g. 'Quality Management / Inspeksi Billet\n质量管理部 / 钢坯检验科'
+  periodStart: string;           // YYYY-MM-DD
+  periodEnd: string;             // YYYY-MM-DD
+  excludeRedDates: boolean;      // Default true: non-red-date overtime only
+  entries: CollectiveOvertimeEntry[];
+  updatedBy: string;
+  updatedByName: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}

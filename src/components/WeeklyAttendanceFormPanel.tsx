@@ -1015,26 +1015,24 @@ export function WeeklyAttendanceFormPanel({
                 </tbody>
               </table>
 
-              {/* Legend + 5 Red Warning Notes on Final Page */}
-              {isLastPage && (
-                <div className="mt-1 space-y-1">
-                  <table className="w-[460px] border-collapse border border-black text-[8px] font-bold">
-                    <tbody>
-                      {ATTENDANCE_LEGEND_PAIRS.map(([leftText, rightText], i) => (
-                        <tr key={i}>
-                          <td className="border border-black px-1.5 py-0.5 w-[55%]">{leftText}</td>
-                          <td className="border border-black px-1.5 py-0.5 w-[45%]">{rightText}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                  <div className="text-[8px] leading-snug text-[#DC2626] font-medium space-y-0.5">
-                    {ATTENDANCE_BOTTOM_WARNINGS.map((line, idx) => (
-                      <div key={idx}>{line}</div>
+              {/* Legend + 5 Red Warning Notes on EVERY page */}
+              <div className="mt-1 space-y-1">
+                <table className="w-[460px] border-collapse border border-black text-[8px] font-bold">
+                  <tbody>
+                    {ATTENDANCE_LEGEND_PAIRS.map(([leftText, rightText], i) => (
+                      <tr key={i}>
+                        <td className="border border-black px-1.5 py-0.5 w-[55%]">{leftText}</td>
+                        <td className="border border-black px-1.5 py-0.5 w-[45%]">{rightText}</td>
+                      </tr>
                     ))}
-                  </div>
+                  </tbody>
+                </table>
+                <div className="text-[8px] leading-snug text-[#DC2626] font-medium space-y-0.5">
+                  {ATTENDANCE_BOTTOM_WARNINGS.map((line, idx) => (
+                    <div key={idx}>{line}</div>
+                  ))}
                 </div>
-              )}
+              </div>
             </div>
           );
         })}

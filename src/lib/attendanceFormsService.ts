@@ -17,12 +17,15 @@ import {
   SHIFT_VISUAL_META,
   getEffectiveCellStatus,
   type AttendanceDayInfo,
+  type AttendanceRosterEntry,
 } from './attendanceUtils';
 import {
   ORG_ID,
   sanitizeText,
   type AttendanceGroupUnit,
   type AttendanceStatusCode,
+  type CollectiveOvertimeEntry,
+  type CollectiveOvertimeFormDoc,
   type EmployeePointFormDoc,
   type EmployeePointFormEntry,
   type WeeklyAttendanceCellEntry,
@@ -33,6 +36,7 @@ export const TTRI_LOGO_PATH = '/assets/aistudio/image_b5949b1b.png';
 
 const WEEKLY_COLLECTION = 'weekly_attendance_forms';
 const POINT_FORMS_COLLECTION = 'employee_point_forms';
+const OVERTIME_FORMS_COLLECTION = 'collective_overtime_forms';
 
 export function getWeeklyFormDocId(
   yearMonth: string,
@@ -593,6 +597,242 @@ export async function deleteEmployeePointForm(id: string): Promise<void> {
   const path = `${POINT_FORMS_COLLECTION}/${id}`;
   try {
     await deleteDoc(doc(db, POINT_FORMS_COLLECTION, id));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+    throw error;
+  }
+}
+
+// ==================== COLLECTIVE OVERTIME FORM (FORM LEMBUR KOLEKTIF / SPL) ====================
+
+export const DEFAULT_OVERTIME_DEPT_LABEL =
+  'Quality Management / Inspeksi Billet\n质量管理部 /钢坯检验科';
+
+export const OVERTIME_REASON_PRESETS: Array<{ id: string; zh: string }> = [
+  { id: 'lembur karena banyak pekerjaan', zh: '业务量较大安排加班' },
+  { id: 'bekerja sesuai Surat Perintah Lembur (SPL)', zh: '按加班指令单安排加班' },
+  { id: 'penyesuaian target inspeksi billet', zh: '钢坯检验任务调整加班' },
+  { id: 'lembur overshift pergantian regu', zh: '换班连班加班' },
+];
+
+export function formatDurationJamLabel(hours: number): string {
+  if (!Number.isFinite(hours) || hours <= 0) return '0 JAM';
+  const clean = Number.isInteger(hours) ? String(hours) : String(Math.round(hours * 10) / 10);
+  return `${clean} JAM`;
+}
+
+export function formatOvertimeDotDate(dateKey: string): string {
+  const parts = String(dateKey || '').split('-');
+  if (parts.length !== 3) return dateKey;
+  return `${parts[0]}.${Number(parts[1])}.${parts[2].padStart(2, '0')}`;
+}
+
+const HOLIDAY_ZH_RULES: Array<{ test: RegExp; zh: string }> = [
+  { test: /natal/i, zh: '圣诞节' },
+  { test: /tahun baru masehi/i, zh: '元旦' },
+  { test: /imlek/i, zh: '春节' },
+  { test: /isra mikraj/i, zh: '登霄节' },
+  { test: /nyepi/i, zh: '安宁日' },
+  { test: /idul fitri/i, zh: '开斋节' },
+  { test: /idul adha/i, zh: '古尔邦节' },
+  { test: /wafat yesus/i, zh: '耶稣受难日' },
+  { test: /kebangkitan yesus/i, zh: '复活节' },
+  { test: /kenaikan yesus/i, zh: '耶稣升天节' },
+  { test: /buruh/i, zh: '国际劳动节' },
+  { test: /waisak/i, zh: '卫塞节' },
+  { test: /pancasila/i, zh: '建国五项原则日' },
+  { test: /tahun baru islam/i, zh: '伊斯兰历新年' },
+  { test: /kemerdekaan/i, zh: '印尼独立日' },
+  { test: /maulid/i, zh: '先知诞辰' },
+  { test: /minggu/i, zh: '周日' },
+];
+
+export function getHolidayLabelZh(labelId?: string): string {
+  const txt = String(labelId || '').trim();
+  for (const rule of HOLIDAY_ZH_RULES) {
+    if (rule.test.test(txt)) return rule.zh;
+  }
+  return '法定节假日';
+}
+
+export function buildHolidayOvertimeReason(
+  labelId: string | undefined,
+  hours: number
+): { id: string; zh: string } {
+  const cleanLabel = String(labelId || '').trim() || 'Tanggal Merah';
+  const hrsText = Number.isInteger(hours)
+    ? String(hours)
+    : String(Math.round(hours * 10) / 10);
+  const zhLabel = getHolidayLabelZh(cleanLabel);
+  return {
+    id: `Bekerja pada hari lembur (${cleanLabel}, ${hrsText} jam)`,
+    zh: `法定节假日加班（${zhLabel}，${hrsText}小时）`,
+  };
+}
+
+export function buildSplOvertimeEntries(params: {
+  days: AttendanceDayInfo[];
+  members: AttendanceRosterEntry[];
+  records: Record<string, AttendanceStatusCode>;
+  periodStart: string;
+  periodEnd: string;
+  excludeRedDates: boolean;
+  defaultReasonId?: string;
+  defaultReasonZh?: string;
+}): CollectiveOvertimeEntry[] {
+  const {
+    days,
+    members,
+    records,
+    periodStart,
+    periodEnd,
+    excludeRedDates,
+    defaultReasonId = 'bekerja sesuai Surat Perintah Lembur (SPL)',
+    defaultReasonZh = '按加班指令单安排加班',
+  } = params;
+
+  const entries: CollectiveOvertimeEntry[] = [];
+  const filteredDays = days.filter((d) => {
+    if (periodStart && d.dateKey < periodStart) return false;
+    if (periodEnd && d.dateKey > periodEnd) return false;
+    if (excludeRedDates && d.isRedDate) return false;
+    return true;
+  });
+
+  for (const day of filteredDays) {
+    for (const m of members) {
+      const status = getEffectiveCellStatus(records, m.id, day);
+      if (status !== 'SPL') continue;
+      const shiftHours = resolveWorkingShiftHours(day, status);
+      const hrs = calcShiftDurationHours(shiftHours.mulai, shiftHours.selesai, day.isReguler) ?? 8;
+      const reasonPair = day.isRedDate
+        ? buildHolidayOvertimeReason(day.redDateLabel, hrs)
+        : { id: defaultReasonId, zh: defaultReasonZh };
+      entries.push({
+        id: `spl_${m.id}_${day.dateKey}`,
+        memberId: m.id,
+        employeeName: m.fullName,
+        employeeIdCard: m.idCardNumber || '',
+        date: day.dateKey,
+        startTime: shiftHours.mulai,
+        endTime: shiftHours.selesai,
+        durationHours: hrs,
+        durationLabel: formatDurationJamLabel(hrs),
+        reasonId: reasonPair.id,
+        reasonZh: reasonPair.zh,
+        source: 'SPL',
+      });
+    }
+  }
+
+  return entries.sort(
+    (a, b) =>
+      a.date.localeCompare(b.date) ||
+      a.employeeName.localeCompare(b.employeeName, 'id-ID')
+  );
+}
+
+export async function listCollectiveOvertimeForms(
+  groupUnit?: AttendanceGroupUnit | 'ALL'
+): Promise<CollectiveOvertimeFormDoc[]> {
+  try {
+    const colRef = collection(db, OVERTIME_FORMS_COLLECTION);
+    const q = query(colRef, where('organizationId', '==', ORG_ID));
+    const snap = await getDocs(q);
+    const list = snap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as CollectiveOvertimeFormDoc),
+    }));
+    const filtered =
+      groupUnit && groupUnit !== 'ALL'
+        ? list.filter((item) => item.groupUnit === groupUnit)
+        : list;
+    return filtered.sort((a, b) => {
+      const aDate = a.periodEnd || a.periodStart || '';
+      const bDate = b.periodEnd || b.periodStart || '';
+      return bDate.localeCompare(aDate) || (a.groupUnit || '').localeCompare(b.groupUnit || '');
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.LIST, OVERTIME_FORMS_COLLECTION);
+    return [];
+  }
+}
+
+export async function saveCollectiveOvertimeForm(
+  form: Omit<CollectiveOvertimeFormDoc, 'organizationId' | 'updatedBy' | 'updatedByName' | 'createdAt' | 'updatedAt'>,
+  actor: { uid: string; name: string }
+): Promise<CollectiveOvertimeFormDoc> {
+  const isNew = !form.id;
+  const docId =
+    form.id || `otf_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+  const ref = doc(db, OVERTIME_FORMS_COLLECTION, docId);
+  const path = `${OVERTIME_FORMS_COLLECTION}/${docId}`;
+
+  const cleanEntries: CollectiveOvertimeEntry[] = (form.entries || [])
+    .slice(0, 200)
+    .map((e, idx) => {
+      const hrs = Number.isFinite(Number(e.durationHours))
+        ? Math.max(0, Number(e.durationHours))
+        : 0;
+      return {
+        id: sanitizeText(e.id || `row_${idx + 1}`, 120),
+        memberId: sanitizeText(e.memberId || '', 128),
+        employeeName: sanitizeText(e.employeeName || '', 120),
+        employeeIdCard: sanitizeText(e.employeeIdCard || '', 60),
+        date: sanitizeText(e.date || '', 20),
+        startTime: sanitizeText(e.startTime || '', 16),
+        endTime: sanitizeText(e.endTime || '', 16),
+        durationHours: hrs,
+        durationLabel: sanitizeText(e.durationLabel || formatDurationJamLabel(hrs), 30),
+        reasonId: sanitizeText(e.reasonId || '', 260),
+        reasonZh: sanitizeText(e.reasonZh || '', 260),
+        source: e.source === 'SPL' ? 'SPL' : 'MANUAL',
+      };
+    });
+
+  const payload = {
+    organizationId: ORG_ID,
+    yearMonth: sanitizeText(form.yearMonth || '', 7),
+    groupUnit: form.groupUnit,
+    departmentLabel: sanitizeText(form.departmentLabel || DEFAULT_OVERTIME_DEPT_LABEL, 160),
+    periodStart: sanitizeText(form.periodStart || '', 20),
+    periodEnd: sanitizeText(form.periodEnd || '', 20),
+    excludeRedDates: form.excludeRedDates !== false,
+    entries: cleanEntries,
+    updatedBy: actor.uid,
+    updatedByName: sanitizeText(actor.name || 'User', 120),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (isNew) {
+      await setDoc(ref, {
+        ...payload,
+        createdAt: serverTimestamp(),
+      });
+    } else {
+      const existing = await getDoc(ref);
+      if (existing.exists()) {
+        await updateDoc(ref, payload);
+      } else {
+        await setDoc(ref, {
+          ...payload,
+          createdAt: serverTimestamp(),
+        });
+      }
+    }
+    const refreshed = await getDoc(ref);
+    return { id: refreshed.id, ...(refreshed.data() as CollectiveOvertimeFormDoc) };
+  } catch (error) {
+    handleFirestoreError(error, OperationType.WRITE, path);
+    throw error;
+  }
+}
+
+export async function deleteCollectiveOvertimeForm(id: string): Promise<void> {
+  const path = `${OVERTIME_FORMS_COLLECTION}/${id}`;
+  try {
+    await deleteDoc(doc(db, OVERTIME_FORMS_COLLECTION, id));
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, path);
     throw error;

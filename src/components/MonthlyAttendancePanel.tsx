@@ -27,6 +27,7 @@ import {
 } from 'lucide-react';
 import { WeeklyAttendanceFormPanel } from './WeeklyAttendanceFormPanel';
 import { EmployeePointFormPanel } from './EmployeePointFormPanel';
+import { CollectiveOvertimeFormPanel } from './CollectiveOvertimeFormPanel';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
@@ -100,7 +101,7 @@ export function MonthlyAttendancePanel({
   const [rangeMode, setRangeMode] = useState<AttendanceRangeMode>('CYCLE_20_20');
   const [groupUnit, setGroupUnit] = useState<AttendanceGroup>('GRUP C');
   const [regulerUnitFilter, setRegulerUnitFilter] = useState<string>('ALL');
-  const [subTab, setSubTab] = useState<'monthly' | 'weekly' | 'points'>('monthly');
+  const [subTab, setSubTab] = useState<'monthly' | 'weekly' | 'overtime' | 'points'>('monthly');
 
   const [allOrgMembers, setAllOrgMembers] = useState<OrgMember[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -972,6 +973,18 @@ export function MonthlyAttendancePanel({
         </button>
         <button
           type="button"
+          onClick={() => setSubTab('overtime')}
+          className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[38px] ${
+            subTab === 'overtime'
+              ? 'bg-[#102A43] text-white'
+              : 'text-slate-600 hover:bg-slate-100 hover:text-[#102A43]'
+          }`}
+        >
+          <Clock className="w-3.5 h-3.5" />
+          <span>{tr('Form Lembur Kolektif (SPL)', '批量加班单 (SPL)')}</span>
+        </button>
+        <button
+          type="button"
           onClick={() => setSubTab('points')}
           className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer min-h-[38px] ${
             subTab === 'points'
@@ -986,6 +999,22 @@ export function MonthlyAttendancePanel({
 
       {subTab === 'weekly' && (
         <WeeklyAttendanceFormPanel
+          yearMonth={yearMonth}
+          groupUnit={groupUnit}
+          onSelectGroup={(g) => {
+            setGroupUnit(g);
+            setRegulerUnitFilter('ALL');
+          }}
+          days={days}
+          members={allGroupMembers}
+          records={records}
+          allOrgMembers={allOrgMembers}
+          canEditGroup={isAdminFullAccess || canApprove || (canEdit && !isGroupRestricted)}
+        />
+      )}
+
+      {subTab === 'overtime' && (
+        <CollectiveOvertimeFormPanel
           yearMonth={yearMonth}
           groupUnit={groupUnit}
           onSelectGroup={(g) => {
